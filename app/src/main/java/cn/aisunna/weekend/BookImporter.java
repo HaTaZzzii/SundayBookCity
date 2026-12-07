@@ -354,25 +354,18 @@ public final class BookImporter {
             if (!pkg.title.isEmpty())meta.put("title",pkg.title);
             if (!pkg.author.isEmpty())meta.put("author",pkg.author);
             if (pkg.spine.isEmpty()) throw error("EPUB 没有可用的阅读顺序。");
+            Map<String,Map<String,String>> contents = readContents(archive, opf, pkg);
             int number=0;
             for(String id:pkg.spine) {
                 Item item=pkg.manifest.get(id);
                 if(item==null)throw error("EPUB 阅读顺序引用了不存在的文件。");
                 if (!item.type.equals("application/xhtml+xml")&&!item.type.equals("text/html")&&!item.type.equals("application/xml"))continue;
                 String path=resolve(opf,item.path);
-                Body body=new Body();
+                Body body=new Body(contents.getOrDefault(path, Collections.emptyMap()));
                 parseXml(archive.xml(path,XML_LIMIT),body);
                 if (trimSpace(body.text.toString()).isEmpty()) continue;
                 number++;
-                String title=firstNonEmpty(body.heading.toString(),body.title.toString(),"第 "+number+" 节");
-                pages.heading(title);
-                int start=0;
-                for (int i=0;i<=body.text.length();i++) {
-                    if (i<body.text.length() && body.text.charAt(i)!='\n')continue;
-                    String line=trimSpace(body.text.substring(start,i));
-                    if (!line.isEmpty()) pages.paragraph(line);
-                    start=i+1;
-                }
+                body.writeChapters(pages, number);
             }
         } catch (java.util.zip.ZipException e) { throw new IOException("EPUB 压缩文件损坏或已加密。",e); }
     }
@@ -552,16 +545,91 @@ public final class BookImporter {
         final String path,type;
         Item(String path,String type){this.path=path;this.type=type;}
     }
+
+    private static Map<String,Map<String,String>> readContents(Archive archive, String opf, PackageDoc pkg) {
+        // The navigation file supplies labels and anchors. The spine remains the reading order.
+        for (String id : new String[]{pkg.navId, pkg.ncxId}) {
+            Item item = pkg.manifest.get(id);
+            if (item == null) continue;
+            try {
+                String path = resolve(opf, item.path);
+                Navigation toc = new Navigation(path, id.equals(pkg.ncxId));
+                parseXml(archive.xml(path, XML_LIMIT), toc);
+                if (!toc.entries.isEmpty()) return toc.entries;
+            } catch (IOException ignored) {
+                // A missing or malformed optional navigation file should not hide readable chapters.
+            }
+        }
+        return Collections.emptyMap();
+    }
+
+    private static final class Navigation extends Elements {
+        final Map<String,Map<String,String>> entries = new HashMap<>();
+        final String document;
+        final boolean ncx;
+        final StringBuilder label = new StringBuilder();
+        int navDepth, labelDepth, numLinks;
+        String href;
+
+        Navigation(String document, boolean ncx) {
+            this.document = document;
+            this.ncx = ncx;
+        }
+
+        @Override void start(String tag, Attributes a) throws SAXException {
+            if (ncx ? tag.equals("navmap") : tag.equals("nav") && hasTocType(a)) navDepth = depth;
+            if (navDepth == 0) return;
+            if (ncx ? tag.equals("navlabel") : tag.equals("a")) {
+                labelDepth = depth;
+                label.setLength(0);
+                href = attr(a, "href");
+            } else if (ncx && tag.equals("content")) {
+                add(attr(a, "src"));
+            }
+        }
+
+        private boolean hasTocType(Attributes a) {
+            String type = a.getValue("http://www.idpf.org/2007/ops", "type");
+            return type != null && Arrays.asList(type.split("\\s+")).contains("toc")
+                || "doc-toc".equals(attr(a, "role"));
+        }
+
+        @Override public void characters(char[] c, int s, int n) {
+            if (labelDepth > 0 && label.length() < 256) label.append(c, s, Math.min(n, 256-label.length()));
+        }
+
+        @Override void end(String tag) throws SAXException {
+            if (depth == labelDepth) {
+                if (!ncx) add(href);
+                labelDepth = 0;
+            }
+            if (depth == navDepth) navDepth = 0;
+        }
+
+        private void add(String link) throws SAXException {
+            String caption = shortText(label.toString().replaceAll("\\s+", " "), 110);
+            if (link.isEmpty() || caption.isEmpty()) return;
+            if (++numLinks > MAX_CHAPTERS) throw new SAXException("EPUB 目录超过上限。");
+            try {
+                URI uri = new URI(link.replace(" ", "%20"));
+                String path = link.startsWith("#") ? document : resolve(document, link);
+                String anchor = uri.getFragment() == null ? "" : uri.getFragment();
+                entries.computeIfAbsent(path, key -> new HashMap<>()).putIfAbsent(anchor, caption);
+            } catch (IOException | java.net.URISyntaxException ignored) { /* Ignore non-local navigation links. */ }
+        }
+    }
+
     private static final class PackageDoc extends Elements {
         final Map<String,Item> manifest=new HashMap<>();
         final List<String> spine=new ArrayList<>();
         int metadataDepth, manifestDepth, spineDepth, captureDepth;
         String title="",author="",field="";
+        String navId="", ncxId="";
         final StringBuilder captured=new StringBuilder();
         @Override void start(String tag,Attributes a)throws SAXException{
             if(tag.equals("metadata"))metadataDepth=depth;
             if(tag.equals("manifest"))manifestDepth=depth;
-            if(tag.equals("spine"))spineDepth=depth;
+            if(tag.equals("spine")){spineDepth=depth;ncxId=attr(a,"toc");}
             if(metadataDepth>0 && captureDepth==0 && ((tag.equals("title")&&title.isEmpty())||(tag.equals("creator")&&author.isEmpty()))){
                 captureDepth=depth;field=tag;captured.setLength(0);
             }
@@ -569,6 +637,7 @@ public final class BookImporter {
                 if(manifest.size()>=MAX_ENTRIES)throw new SAXException("EPUB 清单超过上限。");
                 String id=attr(a,"id");
                 if(id.isEmpty()||manifest.put(id,new Item(attr(a,"href"),attr(a,"media-type")))!=null)throw new SAXException("EPUB 清单标识无效。");
+                if(Arrays.asList(attr(a,"properties").split("\\s+")).contains("nav"))navId=id;
             }
             if(spineDepth>0 && tag.equals("itemref")){
                 if(spine.size()>=MAX_CHAPTERS)throw new SAXException("EPUB 阅读顺序超过上限。");
@@ -587,8 +656,39 @@ public final class BookImporter {
         static final Set<String> SKIP=new HashSet<>(Arrays.asList("script","style","noscript","iframe","object","svg","math","canvas","form","template","audio","video"));
         static final Set<String> BLOCK=new HashSet<>(Arrays.asList("p","br","div","section","article","li","tr","td","th","blockquote","h1","h2","h3","h4","h5","h6","hr","pre","dt","dd"));
         final StringBuilder text=new StringBuilder(),title=new StringBuilder(),heading=new StringBuilder();
+        final Map<String,String> anchors;
+        final SortedMap<Integer,String> sections = new TreeMap<>();
         int bodyDepth,skipDepth,titleDepth,headingDepth;
         boolean space;
+        Body(Map<String,String> anchors) { this.anchors = new HashMap<>(anchors); }
+
+        void writeChapters(Pages pages, int number) throws IOException, JSONException {
+            String first = firstNonEmpty(anchors.getOrDefault("", ""), heading.toString(), title.toString(), "第 "+number+" 节");
+            sections.putIfAbsent(0, first);
+            int start = 0;
+            String name = sections.get(0);
+            for (Map.Entry<Integer,String> next : sections.entrySet()) {
+                writeSection(pages, name, start, next.getKey());
+                start = next.getKey();
+                name = next.getValue();
+            }
+            writeSection(pages, name, start, text.length());
+        }
+
+        private void writeSection(Pages pages, String name, int start, int end) throws IOException, JSONException {
+            boolean started = false;
+            for (int i = start; i <= end; i++) {
+                if (i < end && text.charAt(i) != '\n') continue;
+                String line = trimSpace(text.substring(start, i));
+                if (!line.isEmpty()) {
+                    if (!started) pages.heading(name);
+                    started = true;
+                    pages.paragraph(line);
+                }
+                start = i+1;
+            }
+        }
+
         @Override void start(String tag,Attributes a){
             if(skipDepth>0)return;
             if(SKIP.contains(tag)||a.getValue("hidden")!=null||"true".equalsIgnoreCase(attr(a,"aria-hidden"))){skipDepth=depth;return;}
@@ -596,6 +696,12 @@ public final class BookImporter {
             if(tag.equals("body"))bodyDepth=depth;
             if(bodyDepth>0){
                 if(BLOCK.contains(tag))newline();
+                String id = attr(a, "id");
+                if (id.isEmpty() && tag.equals("a")) id = attr(a, "name");
+                if (!id.isEmpty()) {
+                    String label = anchors.remove(id);
+                    if (label != null) sections.putIfAbsent(text.length(), label);
+                }
                 if((tag.equals("h1")||tag.equals("h2"))&&headingDepth==0&&heading.length()==0)headingDepth=depth;
             }
         }

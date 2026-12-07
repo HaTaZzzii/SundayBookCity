@@ -61,3 +61,20 @@
 .rdEncodingOptions .on{background:#dbe8df;border-color:#749887}.rdSmallNotice{font-size:12px;line-height:1.7;color:#596f63;margin:12px 0}.rdChoiceText b{overflow-wrap:anywhere}
 .rdReadBody,.rdHome,.rdPad{-webkit-overflow-scrolling:touch}.rdReadBody p{user-select:text}
 @media (max-width:340px){.rdHome{padding-inline:16px}.rdFeature{padding:14px;grid-template-columns:minmax(0,1fr) 85px}.rdGrid{gap:15px 8px}}
+
+/* Keep the reader controls still while the paper turns inside this viewport. */
+.rdPageStage{position:relative;flex:1;min-height:0;overflow:hidden;isolation:isolate;background:var(--page-face,#faf8f2)}
+.rdMist{--page-face:#e5eee7}.rdDark{--page-face:#202a2b}
+.rdPageStage>.rdReadBody,.rdPageStage>.wrPreviewWrap,.rdLeaf>.rdReadBody,.rdLeaf>.wrPreviewWrap{
+  position:absolute;inset:0;overflow:auto;touch-action:pan-y pinch-zoom;overflow-anchor:none
+}
+.rdLeaf{position:absolute;inset:0;pointer-events:none;overflow:hidden;background:var(--page-face,#faf8f2);backface-visibility:hidden;
+  box-shadow:0 0 15px #18232350;animation:rdTurnPaper 300ms cubic-bezier(.38,.05,.64,.98) both}
+.rdLeafForward{transform-origin:left center;--leaf-angle:-88deg;--leaf-edge:right}
+.rdLeafBack{transform-origin:right center;--leaf-angle:88deg;--leaf-edge:left}
+.rdLeaf:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to var(--leaf-edge),transparent 2%,#16262136 63%,#fff2 89%,#2431293d)}
+@keyframes rdTurnPaper{
+  from{transform:perspective(1500px) rotateY(0deg)}
+  to{transform:perspective(1500px) rotateY(var(--leaf-angle))}
+}
+@media(prefers-reduced-motion:reduce){.rdLeaf{display:none}}

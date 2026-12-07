@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
 
-const scripts = ['icons','app','account','write','read'].map(name => new vm.Script(
+const scripts = ['icons','app','account','chapter-surface','editor-layout','write','read'].map(name => new vm.Script(
   fs.readFileSync(path.join(__dirname,'../app/src/main/assets', name + '.js'),'utf8'), { filename:name+'.js' }
 ));
 const base = 'https://reader.example.test';
@@ -18,7 +18,7 @@ function device(records = new Map(), onlineBase = base) {
   const document = {
     hidden:false, addEventListener() {}, querySelector() { return null; },
     getElementById(id) {
-      if (!elements.has(id)) elements.set(id,{ isConnected:true, value:'', querySelector:() => null });
+      if (!elements.has(id)) elements.set(id,{ isConnected:true, value:'', childNodes:[], dataset:{}, querySelector:() => null });
       return elements.get(id);
     }
   };
@@ -90,6 +90,41 @@ test('reader and shelf count explicit actions and never send search, file or boo
   assert.doesNotMatch(JSON.stringify(d.queue()),/私人|秘密|笔名|token-/);
 });
 
+test('horizontal swipes advance one viewport and persist its offset without treating scroll, selection or pinch as a turn',() => {
+  const d=device(), a=d.ctx;
+  d.login('first');
+  a.rdOpen('sample-mountain');
+  const events={};
+  const body={
+    dataset:{book:'sample-mountain',page:'0'},clientWidth:360,clientHeight:500,scrollHeight:1160,scrollTop:0,
+    addEventListener(name,handler){events[name]=handler;},classList:{contains:()=>false},
+    querySelector:()=>null,closest:()=>null,parentElement:{querySelector:()=>null}
+  };
+  a.document.querySelector=()=>body;
+  a.matchMedia=()=>({matches:true});
+  let selected=false;
+  a.getSelection=()=>({isCollapsed:!selected});
+  a.rdBindSwipe(body);
+  const target={closest:()=>null};
+  const point=(x,y)=>({identifier:1,clientX:x,clientY:y});
+  const start=()=>events.touchstart({target,touches:[point(240,180)]});
+  const end=(x,y)=>events.touchend({touches:[],changedTouches:[point(x,y)]});
+  start();end(224,182); // tap or small drift
+  start();events.touchmove({touches:[point(238,217)]});end(70,220); // started vertically
+  start();events.touchstart({target,touches:[point(240,180),point(30,30)]});end(60,180);
+  start();events.touchcancel();end(60,180);
+  selected=true;start();end(60,180);selected=false;
+  assert.equal(body.scrollTop,0);
+  start();end(60,184);
+  const position=()=>JSON.parse(d.records.get(a.rdKey())).positions['sample-mountain'];
+  assert.deepEqual(position(),{page:0,offset:468});
+  start();end(60,184);assert.deepEqual(position(),{page:0,offset:660});
+  start();end(340,180);assert.deepEqual(position(),{page:0,offset:468});
+  start();end(340,180);assert.deepEqual(position(),{page:0,offset:0});
+  start();end(340,180); // already at the beginning of the book
+  assert.equal(d.actions().filter(action=>action==='page_turn').length,4);
+});
+
 test('manuscript mutations count once on durable success, and an editor session counts only its first change',() => {
   const d = device(), a = d.ctx;
   d.login('first'); a.go('studio');
@@ -98,9 +133,9 @@ test('manuscript mutations count once on durable success, and an editor session 
   const book = a.wrBook(), id = book.id, c1 = book.chapters[0].id;
   a.wrAdd();
   const c2 = a.wrChapter().id;
-  d.node('wr-title').value = a.wrChapter().title; d.node('wr-text').value = '';
+  d.node('wr-title').value = a.wrChapter().title; d.node('wr-text').childNodes = [];
   a.wrTyping();
-  d.node('wr-text').value = '这段私密正文不能联网传输';
+  d.node('wr-text').childNodes = [{nodeName:'#text',nodeType:3,data:'这段私密正文不能联网传输'}];
   const save = d.Android.saveData;
   d.Android.saveData = () => false;
   a.wrTyping(); a.wrReorder(c2,-1);
@@ -245,4 +280,56 @@ test('the USB loopback service can receive events when Android reports no intern
   await d.ctx.acFlush();
   assert.deepEqual(d.requests.map(r => r.body.action),['app_open']);
   d.offline();
+});
+
+test('custom manuscript covers persist across picker recreation, shelf, account switches and backups', () => {
+  const d = device(), a = d.ctx;
+  const jpeg = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/cover.jpg')).toString('base64');
+  const image = 'data:image/jpeg;base64,' + jpeg;
+  const preview = {innerHTML:'', querySelector:() => ({})};
+  a.document.querySelector = () => preview;
+  d.Android.pickCover = () => {};
+  d.login('first');
+  a.wrNew();
+  d.node('wr-new-title').value = '林间';
+  d.node('wr-new-author').value = '白露';
+  a.wrNewCoverLive();
+  a.wrPickCover();
+  const picker = JSON.parse(JSON.stringify(a.capturePicker()));
+  a.wrSwitchUser();
+  assert.equal(a.resumePicker(picker), true);
+  assert.match(d.node('screen').innerHTML, /林间/);
+  a.coverPicked(image, '');
+  assert.ok(preview.innerHTML.includes(image));
+  assert.equal(a.wrShelfBooks().length, 0);
+  a.wrCreate({preventDefault() {}});
+  assert.equal(a.wrBook().coverImage, image);
+  const originalId = a.wrBook().id;
+  a.wrSwitchUser();
+  const tile = a.rdEntries().find(b => b.id === 'wr__' + originalId);
+  assert.ok(a.rdCover(tile).includes(image));
+  a.wrOpenBook(originalId);
+  a.wrEditCover();
+  a.wrPickCover(); a.coverPicked('', ''); // system picker canceled
+  a.wrCreate({preventDefault() {}});
+  assert.equal(a.wrBook().coverImage, image);
+  a.wrEditCover(); a.wrSetColor('sand'); a.wrBack('editCover'); // discard form changes
+  assert.equal(a.wrBook().coverImage, image);
+  let backup;
+  d.Android.createDocument = (name, mime, data) => { backup = data; };
+  a.wrBackupWrite(); a.documentSaved(true, 'backup.json');
+  a.wrPickBackup(); a.backupPicked(backup);
+  assert.equal(a.wrBook().coverImage, image);
+  assert.ok(a.wrShelfBooks().find(b => b.id !== originalId && b.coverImage === image));
+  assert.throws(() => a.wrCloneBackupBook({...a.wrBook(), coverImage:'https://example.invalid/remote.png'}));
+  a.wrOpenBook(originalId); a.wrEditCover(); a.wrSetColor('clay');
+  a.wrCreate({preventDefault() {}});
+  assert.equal(a.wrBook().color, 'clay');
+  assert.equal(a.wrBook().coverImage, undefined);
+  a.wrEditCover(); a.wrPickCover();
+  d.login('second');
+  a.coverPicked(image, '');
+  assert.equal(a.wrShelfBooks().length, 0);
+  assert.equal(a.resumePicker(picker), false);
+  assert.ok(!JSON.stringify(d.queue('first')).includes(jpeg.slice(0, 48)));
 });

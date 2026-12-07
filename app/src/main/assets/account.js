@@ -331,13 +331,39 @@ function acRow(icon,title,target,detail='',origin=''){
   return '<button class="ac-row" onclick="'+action+'"><span class="ac-rowicon">'+ic(icon,20)+'</span><span>'+title+'</span><small>'+acEsc(detail)+'</small>'+ic('chevron-right',16)+'</button>';
 }
 function acTitle(title,subtitle){return '<div class="ac-title"><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'</div>';}
+function acMePage() {
+  const workCount = wrEnsureAccount() ? wrState.books.length : null;
+  const shelfCount = acShelfCount();
+  return `<main class="pagebody ac-me">
+    <h1>我的书房</h1>
+    <button type="button" class="ac-reader-card" onclick="acGo('account')">
+      <span class="ac-reader-identity">
+        <span class="ac-reader-label">读者账号</span>
+        <strong>${acEsc(acLabel())}</strong>
+        <span class="ac-reader-link">账号信息 ${ic('arrow-right',15)}</span>
+      </span>
+      <span class="ac-reader-portrait" aria-hidden="true"><img src="${logo}" alt=""></span>
+    </button>
+    <div class="ac-library-counts">
+      <button type="button" onclick="acGo('home')"><strong>${rdReadFault || workCount === null ? '—' : shelfCount}</strong><span>书架藏书 ${ic('chevron-right',14)}</span></button>
+      <button type="button" onclick="acGo('studio')"><strong>${workCount ?? '—'}</strong><span>我的作品 ${ic('chevron-right',14)}</span></button>
+    </div>
+    <section class="ac-services">
+      <h2>书房服务</h2>
+      ${acRow('hard-drive','本机存储','storage','书库与备份')}
+      ${acRow('trash-2','回收站','trash')}
+      ${acRow('message-square','意见反馈','feedback')}
+    </section>
+    <button type="button" class="ac-signout" onclick="acOpenLogout('me')">${ic('log-out',17)}退出登录</button>
+  </main>${tabs('me')}`;
+}
 Object.assign(pages,{
   splash:()=>'<button class="ac-splash" aria-label="进入周末读书" onclick="go(acSessionActive()?\'home\':\'login\')">'+acBrand('ac-splashmark')+'<span class="ac-splashfoot">轻点进入 '+ic('arrow-right',14)+'</span></button>',
   login:()=>'<main class="pagebody ac-auth ac-login">'+acBrand('ac-loginmark')+acTitle('登录周末读书',(acBase?'登录后，继续读书或写作。':'使用本机账号，继续读书或写作。'))+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
   register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'注册后可在联网设备上验证账号。书稿保存在本机。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账号',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
   recoveryCode:()=>'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('key-round',26)+'</div>'+acTitle('保存你的恢复码','忘记密码时，用账号和这组恢复码重设密码。')+'<div class="ac-code">'+acEsc(acRecovery)+'</div><p class="ac-note">请抄下或截图保存，离开此页后将隐藏恢复码。</p><button class="primary ac-full ac-submit" onclick="acRecovery=\'\';acGo(\'home\')">已保存，进入书架</button></main>',
   recover:()=>topbar('找回密码',acRecoverBack)+'<main class="pagebody ac-auth">'+acTitle('重设密码','使用注册时保存的恢复码验证身份。')+'<form onsubmit="event.preventDefault();acReset(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('recovery','恢复码',{placeholder:'输入保存的四组字符',max:24})+acField('password','新密码',{placeholder:'设置至少 8 位新密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">重设密码</button></form></main>',
-  me:()=>'<main class="pagebody ac-me"><div class="ac-mehead"><div class="ac-mehair"></div><h1>我的</h1></div><button class="ac-profile" onclick="acGo(\'account\')"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>账号 '+acEsc(acCurrent())+'</small></span>'+ic('chevron-right',18)+'</button><div class="ac-group"><h2>本机资料</h2>'+acRow('hard-drive','本机存储','storage')+acRow('trash-2','回收站','trash')+'</div><div class="ac-group"><h2>账号与帮助</h2>'+acRow('user-round','账号信息','account')+acRow('message-square','意见反馈','feedback')+'</div><button class="ac-signout" onclick="acOpenLogout(\'me\')">'+ic('log-out',17)+'退出登录</button></main>'+tabs('me'),
+  me:acMePage,
   account:()=>topbar('账号信息','me')+'<main class="pagebody ac-detail"><div class="ac-profile ac-noclick"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>当前登录账号</small></span></div><dl class="ac-dl"><div><dt>账号</dt><dd>'+acEsc(acCurrent())+'</dd></div><div><dt>登录方式</dt><dd>账号密码</dd></div></dl>'+(acBase?'<p class="ac-note">运营后台会记录此账号使用功能的时间、操作类别，以及导入或导出失败时的错误类型。书名、搜索词和正文保存在本机。</p>':'')+'<button class="ac-row ac-plainrow" onclick="acOpenRecover(\'account\')"><span>重设密码</span>'+ic('chevron-right',16)+'</button><button class="secondary ac-full ac-submit" onclick="acOpenLogout(\'account\')">退出登录</button></main>',
   logout:()=>topbar('退出登录',acLogoutBack)+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('log-out',26)+'</div>'+acTitle('退出当前账号？','书架、阅读进度和草稿将保留在这台设备。再次登录 '+acEsc(acCurrent())+' 即可继续。')+'<button class="primary ac-full ac-submit" onclick="acLogout()">确认退出</button><button class="secondary ac-full ac-follow" onclick="acGo(acLogoutBack)">留在这里</button></main>',
   storage:()=>topbar('本机存储','me')+'<main class="pagebody ac-detail"><div class="ac-storagehead"><span class="ac-storageico">'+ic('hard-drive',27)+'</span><div><h1>本机书库</h1><p>归属账号 '+acEsc(acCurrent())+'</p></div></div><div class="ac-group"><h2>资料管理</h2>'+acRow('book-open','书架藏书','home',acShelfCount()+' 本')+acRow('notebook-pen','我的草稿','studio')+acRow('archive','作品备份','wrBackup')+acRow('trash-2','回收站','trash','','storage')+'</div><p class="ac-note">书和草稿保存在当前设备。换账号会打开各自的书库，清除应用数据会移除本机资料。</p></main>',

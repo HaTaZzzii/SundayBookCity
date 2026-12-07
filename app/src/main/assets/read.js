@@ -69,7 +69,7 @@ function rdSet(k,v,to){
 }
 function rdEntries(){
   const own=typeof wrShelfBooks==='function'?wrShelfBooks():[];
-  return [...rdState().books,...own.map(b=>({id:'wr__'+b.id,title:b.title,author:b.author,kind:'自制',skin:'journal'}))];
+  return [...rdState().books,...own.map(b=>({...b,id:'wr__'+b.id,kind:'自制',skin:'journal'}))];
 }
 function rdBook(id=rdState().selected){return rdState().books.find(b=>b.id===id)||(id===rdSampleBook.id?rdSampleBook:null);}
 function rdCurrentBook(){return rdBook()||rdSampleBook;}
@@ -87,6 +87,7 @@ function rdPercent(b){return Math.round((rdLocation(b).page+1)/b.pageCount*100);
 function rdNumber(i){return ['一','二','三','四','五','六','七','八','九','十'][i]||String(i+1);}
 function rdIco(name,label,act,cls=''){return `<button type="button" class="rdIco ${cls}" aria-label="${label}" title="${label}" onclick="${act}">${ic(name,20)}</button>`;}
 function rdCover(b,cls=''){
+  if(b.kind==='自制' && b.id.startsWith('wr__')) return `<div class="rdCover rdOwnCover ${cls}">${wrCover(b)}</div>`;
   const skin=b.skin||['river','rain','journal'][parseInt(b.id.slice(0,2),16)%3]||'river';
   const art=skin==='pine'&&typeof coverArt==='string'&&coverArt;
   return `<div class="rdCover ${skin} ${cls} ${art?'rdIllustrated':''}" aria-hidden="true"><div class="rdPattern" ${art?'style="background-image:url('+rdEsc(coverArt)+')"':''}><i></i><i></i><i></i><b></b></div><span class="rdCoverTitle">${rdEsc(b.title)}</span><small>${rdEsc(b.author)}</small></div>`;
@@ -160,7 +161,7 @@ function rdErrorCode(message){
 }
 function rdStartImport(){rdReleasePending();rdIssue='';rdDuplicateId='';go('importBook');}
 function rdImportPage(){
-  return topbar('导入图书','home')+`<section class="rdPad rdImport"><div class="rdIntroArt">${ic('files',35)}</div><h1>把书放进书架</h1><p>从设备选择 EPUB 或 TXT。导入后，图书可在本机离线阅读。</p><button class="primary rdWide" ${rdPicking?'disabled':''} onclick="rdChooseFile()">${ic('folder-open',18)}${rdPicking?'正在读取文件…':'选择文件'}</button></section>`;
+  return topbar('导入图书','home')+`<section class="rdPad rdImport"><div class="rdIntroArt">${ic('files',35)}</div><h1>把书放进书架</h1><p>选择本机的文字版 .epub（48 MB 以内）或 .txt（16 MB 以内），导入后即可离线阅读。</p><button class="primary rdWide" ${rdPicking?'disabled':''} onclick="rdChooseFile()">${ic('folder-open',18)}${rdPicking?'正在读取文件…':'选择文件'}</button></section>`;
 }
 function rdChooseFile(){
   if(rdPicking)return;
@@ -251,8 +252,118 @@ function rdDoScrollSave(){
   const pos=rd.positions[el.dataset.book];if(!pos||Number(el.dataset.page)!==pos.page||Math.abs(pos.offset-el.scrollTop)<2)return;
   pos.offset=Math.round(el.scrollTop);rdSave();
 }
-function rdScroll(){clearTimeout(rdScrollTask);rdScrollTask=setTimeout(rdDoScrollSave,220);}
+function rdScroll(el){rdUpdatePager(el);clearTimeout(rdScrollTask);rdScrollTask=setTimeout(rdDoScrollSave,220);}
 function rdLeave(id){rdDoScrollSave();go(id);}
+// Imported pages are stable storage positions. A large font or a short screen can
+// spread one stored page over several viewports. Keep a line in view at each turn.
+function rdViewport(el){
+  const prose=el.querySelector('article,.wrProse');
+  const line=prose && parseFloat(getComputedStyle(prose).lineHeight);
+  const step=Math.max(1,el.clientHeight-Math.min(el.clientHeight/3,Math.ceil(line||32)));
+  return {step,max:Math.max(0,el.scrollHeight-el.clientHeight),offset:el.scrollTop};
+}
+function rdUpdatePager(el){
+  if(!el?.dataset.book)return;
+  const pager=el.closest('.rdReading')?.querySelector('.rdPager');
+  if(!pager)return;
+  const {max,offset,step}=rdViewport(el),page=Number(el.dataset.page),count=rdCurrentBook().pageCount;
+  const last=page===count-1 && offset>=max-1;
+  const previous=pager.querySelector('[data-previous]'),next=pager.querySelector('[data-next]');
+  previous.disabled=page===0 && offset<=1;
+  if(next.dataset.end!==String(last)){
+    next.dataset.end=String(last);
+    next.innerHTML=last?'回书架'+ic('library',16):'下一页'+ic('chevron-right',16);
+  }
+  const screens=max>1?1+Math.ceil((max-1)/step):1;
+  const screen=offset>=max-1?screens:Math.min(screens,1+Math.floor((offset+1)/step));
+  const label=(page+1)+' / '+count+' 页'+(screens>1?' · '+screen+' / '+screens+' 屏':'');
+  const counter=pager.querySelector('[data-location]');
+  if(counter.textContent!==label)counter.textContent=label;
+}
+function rdTurn(direction){
+  const body=document.querySelector('.rdPageStage > .rdReadBody,.rdPageStage > .wrPreviewWrap');
+  if(!body||!body.clientHeight||body.parentElement.querySelector('.rdLeaf'))return;
+  const preview=body.classList.contains('wrPreviewWrap');
+  if(preview && wrPreviewToc)return;
+  const {max,offset,step}=rdViewport(body);
+  let target=offset;
+  if(direction>0 && offset<max-1)target=Math.min(max,(Math.floor((offset+1)/step)+1)*step);
+  if(direction<0 && offset>1)target=Math.max(0,(Math.ceil((offset-1)/step)-1)*step);
+  const samePage=target!==offset;
+  let next;
+  if(!samePage){
+    if(preview){
+      const book=wrBook(),index=book.chapters.indexOf(wrChapter(book));
+      next=book.chapters[index+direction];
+    }else{
+      next=Number(body.dataset.page)+direction;
+      if(next<0||next>=rdCurrentBook().pageCount)return;
+    }
+    if(next==null)return;
+  }
+
+  const animate=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Reuse the old element on chapter changes. On a tall manuscript page, render
+  // only the turning sheet's reverse side rather than laying out the entire draft twice.
+  const face=animate && (!samePage || body.scrollHeight<12*body.clientHeight)
+    ? (samePage?body.cloneNode(true):body) : null;
+  let result=body;
+  if(samePage){
+    body.scrollTop=target;
+  }else{
+    if(preview)wrPreviewChapter(next.id);
+    else rdGoPage(next,'page_turn');
+    result=document.querySelector('.rdPageStage > .rdReadBody,.rdPageStage > .wrPreviewWrap');
+    if(!result)return;
+    if(direction<0)result.scrollTop=result.scrollHeight;
+  }
+  if(!preview){
+    rdDoScrollSave();
+    rdUpdatePager(result);
+    if(samePage)acUsage('page_turn');
+  }
+  if(!animate)return;
+  const leaf=document.createElement('div');
+  leaf.className='rdLeaf '+(direction>0?'rdLeafForward':'rdLeafBack');
+  leaf.setAttribute('aria-hidden','true');
+  leaf.setAttribute('inert','');
+  if(face){
+    face.removeAttribute('data-book');face.removeAttribute('onscroll');
+    leaf.appendChild(face);
+  }
+  result.parentElement.appendChild(leaf);
+  if(face)face.scrollTop=offset;
+  const remove=()=>leaf.remove();
+  leaf.addEventListener('animationend',remove,{once:true});
+  setTimeout(remove,430);
+}
+function rdBindSwipe(body){
+  let start=null;
+  const options={passive:true};
+  body.addEventListener('touchstart',event=>{
+    start=null;
+    if(event.touches.length!==1 || event.target.closest('button,input,textarea,a') ||
+       window.getSelection()?.isCollapsed===false)return;
+    const p=event.touches[0];
+    start={id:p.identifier,x:p.clientX,y:p.clientY};
+  },options);
+  body.addEventListener('touchmove',event=>{
+    if(!start)return;
+    const p=event.touches[0];
+    if(event.touches.length!==1 || p.identifier!==start.id ||
+       (Math.abs(p.clientY-start.y)>12 && Math.abs(p.clientY-start.y)>Math.abs(p.clientX-start.x)))start=null;
+  },options);
+  body.addEventListener('touchcancel',()=>{start=null;},options);
+  body.addEventListener('touchend',event=>{
+    if(!start)return;
+    const origin=start,p=event.changedTouches[0];start=null;
+    if(event.touches.length || p.identifier!==origin.id || window.getSelection()?.isCollapsed===false)return;
+    const dx=p.clientX-origin.x,dy=p.clientY-origin.y;
+    if(Math.abs(dx)>=Math.max(36,Math.min(64,body.clientWidth*.13)) && Math.abs(dx)>1.4*Math.abs(dy)){
+      rdTurn(dx<0?1:-1);
+    }
+  },options);
+}
 function rdGoPage(page,action){
   const b=rdCurrentBook(),previous=rdLocation(b).page;
   if(!Number.isInteger(page)||page<0||page>=b.pageCount)return;
@@ -281,8 +392,8 @@ function rdReader(){
   let content='';try{content=rdText(b,p.page);}catch(e){}
   const first=p.page===sec.start,heading=b.noChapters?b.title:sec.title;
   return `<div class="rdReading ${rdSkin(s.theme)}"><div class="rdReadHead">${rdIco('arrow-left','回到书架','rdBack()')}<span>${rdEsc(b.title)}</span>${rdIco('bookmark',marked?'移除本页书签':'添加本页书签','rdToggleMark()',marked?'rdMarked':'')}</div>
-  <div class="rdReadBody" data-book="${rdEsc(b.id)}" data-page="${p.page}" onscroll="rdScroll()"><div class="rdReadMeta"><span>${b.id===rdSampleBook.id?'示例试读 · ':''}${b.noChapters?'全文阅读':'第'+rdNumber(sec.index)+'章'}</span></div><h1 class="${first?'':'rdContinued'}">${rdEsc(heading)}</h1><div class="rdShortRule"></div><article class="rdTextBody" style="font-size:${s.size}px;line-height:${s.leading}">${content?content.split(/\n+/).filter(t=>t.trim()).map(t=>`<p>${rdEsc(t)}</p>`).join(''):'<p>此页无法读取。请重新导入原文件。</p>'}</article></div>
-  <div class="rdReadFoot">${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}<div class="rdPager"><button aria-label="上一页" ${p.page===0?'disabled':''} onclick="rdGoPage(${p.page-1},'page_turn')">${ic('chevron-left',16)}上一页</button><span>${p.page+1} / ${b.pageCount} 页</span>${p.page===b.pageCount-1?`<button onclick="rdBack()">回书架${ic('library',16)}</button>`:`<button aria-label="下一页" onclick="rdGoPage(${p.page+1},'page_turn')">下一页${ic('chevron-right',16)}</button>`}</div><div class="rdReadActions"><button onclick="rdLeave('toc')">${ic('list-tree',19)}目录</button><button onclick="rdLeave('bookmarks')">${ic('book-marked',19)}书签</button><button onclick="rdLeave('readSettings')">${ic('settings-2',19)}阅读设置</button></div></div></div>`;
+  <div class="rdPageStage"><div class="rdReadBody" data-book="${rdEsc(b.id)}" data-page="${p.page}" onscroll="rdScroll(this)"><div class="rdReadMeta"><span>${b.id===rdSampleBook.id?'示例试读 · ':''}${b.noChapters?'全文阅读':'第'+rdNumber(sec.index)+'章'}</span></div><h1 class="${first?'':'rdContinued'}">${rdEsc(heading)}</h1><div class="rdShortRule"></div><article class="rdTextBody" style="font-size:${s.size}px;line-height:${s.leading}">${content?content.split(/\n+/).filter(t=>t.trim()).map(t=>`<p>${rdEsc(t)}</p>`).join(''):'<p>此页无法读取。请重新导入原文件。</p>'}</article></div></div>
+  <div class="rdReadFoot">${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}<div class="rdPager"><button data-previous ${p.page===0?'disabled':''} onclick="rdTurn(-1)">${ic('chevron-left',16)}上一页</button><span data-location aria-live="polite">${p.page+1} / ${b.pageCount} 页</span><button data-next onclick="this.dataset.end==='true'?rdBack():rdTurn(1)">下一页${ic('chevron-right',16)}</button></div><div class="rdReadActions"><button onclick="rdLeave('toc')">${ic('list-tree',19)}目录</button><button onclick="rdLeave('bookmarks')">${ic('book-marked',19)}书签</button><button onclick="rdLeave('readSettings')">${ic('settings-2',19)}阅读设置</button></div></div></div>`;
 }
 function rdToc(){
   const b=rdCurrentBook(),p=rdLocation(b),active=rdSection(b,p.page);
@@ -340,9 +451,11 @@ function rdAfterRender(id){
   if(id!=='bookSearch')rdSearchTurn++;
   if(id==='reader'||id==='nightReader'){
     const el=document.querySelector('.rdReadBody'),b=rdCurrentBook();
-    if(el)el.scrollTop=rdLocation(b).offset;
+    if(el){el.scrollTop=rdLocation(b).offset;rdUpdatePager(el);rdBindSwipe(el);}
   }
+  if(id==='preview'){const el=document.querySelector('.rdPageStage > .wrPreviewWrap');if(el)rdBindSwipe(el);}
 }
+window.addEventListener('resize',()=>rdUpdatePager(document.querySelector('.rdPageStage > .rdReadBody')));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')rdDoScrollSave();});
 window.addEventListener('pagehide',rdDoScrollSave);
 Object.assign(pages,{

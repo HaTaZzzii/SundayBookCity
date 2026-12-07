@@ -1,6 +1,7 @@
 // Works are stored in one atomic, account-scoped document in the app's private directory.
 const wrStorageKey = 'manuscripts-v1';
 const wrColors = ['teal', 'sand', 'clay'];
+const wrMaxPhotoLength = 'data:image/jpeg;base64,'.length + 4 * Math.ceil(128 * 1024 / 3);
 let wrState,
   wrOwnerKey = '',
   wrSnapshot = '',
@@ -12,7 +13,7 @@ let wrPreviewBack = 'editor',
 let wrExportBack = 'chapters',
   wrExportComplete = '',
   wrFileRequest = null,
-  wrColor = 'teal';
+  wrCoverDraft = null;
 let wrBookId = '',
   wrChapterId = '',
   wrEditingId = '',
@@ -33,6 +34,11 @@ function wrValidChapter(c) {
   return c && wrStoredId(c.id) && typeof c.title === 'string' && typeof c.body === 'string';
 }
 
+function wrValidPhoto(value) {
+  return typeof value === 'string' && value.length <= wrMaxPhotoLength &&
+    /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+
 function wrValidBook(b) {
   return (
     b &&
@@ -40,6 +46,7 @@ function wrValidBook(b) {
     typeof b.title === 'string' &&
     typeof b.author === 'string' &&
     wrColors.includes(b.color) &&
+    (b.coverImage === undefined || wrValidPhoto(b.coverImage)) &&
     Array.isArray(b.chapters) &&
     b.chapters.every(wrValidChapter)
   );
@@ -79,6 +86,7 @@ function wrSwitchUser() {
   wrExportBack = 'chapters';
   wrExportComplete = '';
   wrFileRequest = null;
+  wrCoverDraft = null;
   wrBackupNote = '';
   wrExportNote = '';
   try {
@@ -128,7 +136,7 @@ function wrEsc(s) {
 }
 function wrShelfBooks() {
   if (!wrEnsureAccount()) return [];
-  return wrState.books.map(({ id, title, author }) => ({ id, title, author }));
+  return wrState.books.map(({ id, title, author, color, coverImage }) => ({ id, title, author, color, coverImage }));
 }
 function wrShelfBook() {
   return wrShelfBooks()[0] || null;
@@ -161,6 +169,7 @@ function wrEmptyBook() {
   );
 }
 function wrCover(b, small = false) {
+  if (b.coverImage) return `<div class="wrCover ${small ? 'wrCoverSmall' : ''}" aria-hidden="true"><img class="wrCoverImage" src="${wrEsc(b.coverImage)}" alt=""></div>`;
   return `<div class="wrCover ${b.color || 'teal'} ${small ? 'wrCoverSmall' : ''}" aria-hidden="true"><div class="wrCoverLines"><i></i><i></i><i></i><i></i><i></i></div><b>${wrEsc(b.title || '新作品')}</b><span>${wrEsc(b.author || '佚名')}</span></div>`;
 }
 
@@ -191,16 +200,23 @@ function wrContinue(id) {
   c ? wrEdit(c.id) : go('chapters');
 }
 function wrNew() {
-  wrColor = 'teal';
+  wrCoverDraft = { id: '', title: '', author: acCurrent(), color: 'teal' };
   go('newBook');
+}
+function wrEditCover() {
+  const {id, title, author, color, coverImage} = wrBook();
+  wrCoverDraft = {id, title, author, color, coverImage};
+  go('editCover');
 }
 function wrOpenTrash(from) {
   wrTrashBack = from || 'studio';
   go('trash');
 }
-function wrPreview(from) {
+function wrPreview(from, button) {
   if (from === 'editor' && wrUnsaved && !wrTyping()) return;
   if (!wrBook()) return;
+  if (from === 'editor') wrRememberPreviewPlace(button);
+  else wrEditorPlace = null;
   wrPreviewBack = from;
   wrPreviewToc = false;
   go('preview');
@@ -228,30 +244,64 @@ function wrStudio() {
   ${wrState.books.map(wrEntry).join('') || '<p class="wrHint">你的第一本作品会出现在这里。</p>'}
   <button class="wrUtility" onclick="wrOpenTrash('studio')">${ic('archive-restore', 17)} 回收站 <span>${wrState.trash.length}</span>${ic('chevron-right', 15)}</button></div>${tabs('studio')}`;
 }
+function wrCoverControls() {
+  const draft = wrCoverDraft;
+  const swatches = wrColors.map((color, i) => {
+    const chosen = !draft.coverImage && draft.color === color;
+    return `<button type="button" aria-label="${['墨绿', '沙金', '陶红'][i]}书衣" aria-pressed="${chosen}" class="${color} ${chosen ? 'on' : ''}" onclick="wrSetColor('${color}')">${ic('check', 14)}</button>`;
+  }).join('');
+  return `${wrCover(draft)}<div class="wrCoverChoices"><h2>作品封面</h2>
+    <button type="button" class="wrPickCover" onclick="wrPickCover()">${draft.coverImage ? '更换图片' : '从手机选图'}</button>
+    <div class="wrSwatches" role="group" aria-label="使用纯色书衣">${swatches}</div></div>`;
+}
 function wrNewBook() {
+  const d = wrCoverDraft;
+  if (!d) return wrEmptyBook();
+  const editing = Boolean(d.id);
   return (
-    topbar('新建作品', 'studio') +
-    `<form class="wrBody wrForm" onsubmit="return wrCreate(event)"><div class="wrNewCover">${wrCover({ title: '新作品', author: acCurrent(), color: wrColor })}<div><h2>作品封面</h2><p>选择书衣颜色</p><div class="wrSwatches">${['teal', 'sand', 'clay'].map((k, i) => `<button type="button" aria-label="${['墨绿', '沙金', '陶红'][i]}" aria-pressed="${wrColor === k}" class="${k} ${wrColor === k ? 'on' : ''}" onclick="wrSetColor('${k}',this)">${ic('check', 14)}</button>`).join('')}</div></div></div>
-  <label>书名 <input id="wr-new-title" maxlength="50" required placeholder="为这本书起个名字" oninput="wrNewCoverLive()"></label>
-  <label>作者 <input id="wr-new-author" maxlength="40" value="${wrEsc(acCurrent())}" placeholder="输入笔名" oninput="wrNewCoverLive()"></label>
-  <p class="wrHint">${ic('book-open', 16)} 创建后可以添加章节，并在书架上预览。</p><button type="submit" class="primary wrAction">创建作品 ${ic('arrow-right', 16)}</button></form>`
+    topbar(editing ? '编辑封面' : '新建作品', editing ? 'chapters' : 'studio') +
+    `<form class="wrBody wrForm" onsubmit="return wrCreate(event)"><div class="wrNewCover">${wrCoverControls()}</div>
+    <p id="wr-cover-note" class="wrHint" role="status"></p>
+    <label>书名 <input id="wr-new-title" maxlength="50" required value="${wrEsc(d.title)}" placeholder="为这本书起个名字" oninput="wrNewCoverLive()"></label>
+    <label>作者 <input id="wr-new-author" maxlength="40" value="${wrEsc(d.author)}" placeholder="输入笔名" oninput="wrNewCoverLive()"></label>
+    <button type="submit" class="primary wrAction">${editing ? '保存修改' : '创建作品'} ${ic(editing ? 'check' : 'arrow-right', 16)}</button></form>`
   );
 }
-function wrSetColor(k, el) {
-  wrColor = k;
-  el.closest('.wrNewCover').querySelector('.wrCover').className = 'wrCover ' + k;
-  el.parentElement.querySelectorAll('button').forEach((x) => {
-    x.classList.toggle('on', el === x);
-    x.setAttribute('aria-pressed', el === x);
-  });
+function wrSetColor(color) {
+  wrCoverDraft.color = color;
+  delete wrCoverDraft.coverImage;
+  document.querySelector('.wrNewCover').innerHTML = wrCoverControls();
+  document.getElementById('wr-cover-note').textContent = '';
 }
 function wrNewCoverLive() {
+  wrCoverDraft.title = document.getElementById('wr-new-title').value;
+  wrCoverDraft.author = document.getElementById('wr-new-author').value;
+  if (wrCoverDraft.coverImage) return;
   const card = document.querySelector('.wrNewCover .wrCover');
-  card.querySelector(':scope > b').textContent =
-    document.getElementById('wr-new-title').value.trim() || '新作品';
-  card.querySelector(':scope > span').textContent =
-    document.getElementById('wr-new-author').value.trim() || '佚名';
+  card.querySelector(':scope > b').textContent = wrCoverDraft.title.trim() || '新作品';
+  card.querySelector(':scope > span').textContent = wrCoverDraft.author.trim() || '佚名';
 }
+
+function wrPickCover() {
+  if (!wrCoverDraft || wrFileRequest) return;
+  wrFileRequest = {kind: 'cover', owner: wrOwnerKey, draft: wrCoverDraft};
+  try { Android.pickCover(); }
+  catch (e) { window.coverPicked('', '无法打开系统图片选择器。'); }
+}
+window.coverPicked = function (image, message) {
+  const req = wrFileRequest;
+  if (!req || req.kind !== 'cover') return;
+  wrFileRequest = null;
+  if (req.owner !== acLocalKey(wrStorageKey) || req.draft !== wrCoverDraft ||
+      (current !== 'newBook' && current !== 'editCover')) return;
+  if (image && wrValidPhoto(image)) {
+    wrCoverDraft.coverImage = image;
+    document.querySelector('.wrNewCover').innerHTML = wrCoverControls();
+  } else if (image) {
+    message = '图片无法读取，请重新选择。';
+  }
+  document.getElementById('wr-cover-note').textContent = message || '';
+};
 
 function wrCreate(event) {
   event.preventDefault();
@@ -263,18 +313,31 @@ function wrCreate(event) {
     input.setCustomValidity('');
     return false;
   }
+  const author = document.getElementById('wr-new-author').value.trim() || '佚名';
+  const color = wrCoverDraft?.color || 'teal';
+  const coverImage = wrCoverDraft?.coverImage;
+  if (wrCoverDraft?.id) {
+    const book = wrState.books.find(b => b.id === wrCoverDraft.id);
+    if (!book) return false;
+    Object.assign(book, {title, author, color, coverImage, edited: Date.now()});
+    if (wrPersist()) {
+      wrCoverDraft = null;
+      wrOpenBook(book.id);
+    }
+    return false;
+  }
   const first = { id: wrId(), title: '第一章', body: '' };
   const book = {
     id: wrId(),
     title,
-    author: document.getElementById('wr-new-author').value.trim() || '佚名',
-    color: wrColor,
+    author, color, coverImage,
     chapters: [first],
     edited: Date.now(),
     lastChapterId: first.id,
   };
   wrState.books.unshift(book);
   if (wrPersist()) {
+    wrCoverDraft = null;
     window.acUsage?.('work_create');
     wrOpenBook(book.id);
   }
@@ -360,7 +423,7 @@ function wrChapters() {
   const manage = wrManage === 'chapters';
   return (
     topbar('作品目录', 'studio', wrBtn('file-output', '导出 TXT', "wrOpenExport('chapters')")) +
-    `<div class="wrBody"><div class="wrBookHead">${wrCover(b, true)}<div><h1>${wrEsc(b.title)}</h1><p>${wrEsc(b.author)}</p><small>${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div></div>
+    `<div class="wrBody"><div class="wrBookHead">${wrCover(b, true)}<div><h1>${wrEsc(b.title)}</h1><p>${wrEsc(b.author)}</p><small>${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div><button class="wrEditCover" type="button" onclick="wrEditCover()">编辑封面</button></div>
   <div class="wrSection"><h2>章节目录</h2><button class="wrText" onclick="wrManage=wrManage==='chapters'?'':'chapters';go('chapters')">${ic(manage ? 'check' : 'list-ordered', 15)}${manage ? '完成' : '管理章节'}</button></div>
   <div class="wrChapterList">${
     b.chapters
@@ -385,9 +448,12 @@ function wrTyping() {
   const input = document.getElementById('wr-text');
   if (!c || !input) return false;
   const title = document.getElementById('wr-title').value.trim() || '无题';
-  const changed = c.title !== title || c.body !== input.value;
+  const body = wrSurfaceText(input);
+  input.dataset.empty = String(body.length === 0);
+  const changedBody = c.body !== body && c.body.replace(/\r\n?/g, '\n') !== body;
+  const changed = c.title !== title || changedBody;
   c.title = title;
-  c.body = input.value;
+  if (changedBody) c.body = body;
   b.edited = Date.now();
   b.lastChapterId = c.id;
   const count = wrCount(c.body);
@@ -397,9 +463,13 @@ function wrTyping() {
     window.acUsage?.('chapter_edit');
   }
   document.getElementById('wr-count').textContent = count + ' 字';
-  document.getElementById('wr-saved').innerHTML = wrUnsaved
-    ? '<button class="wrSaveRetry" onclick="wrTyping()">未能保存 · 重试</button>'
-    : ic('check', 14) + ' 已自动保存';
+  const status = document.getElementById('wr-saved');
+  if (status.saveFailed !== wrUnsaved) {
+    status.saveFailed = wrUnsaved;
+    status.innerHTML = wrUnsaved
+      ? '<button class="wrSaveRetry" onclick="wrTyping()">未能保存 · 重试</button>'
+      : ic('check', 14) + '已自动保存';
+  }
   return !wrUnsaved;
 }
 
@@ -408,14 +478,29 @@ function wrEditor() {
     c = wrChapter(b);
   if (!b) return wrEmptyBook();
   if (!c) return wrChapters();
-  return (
-    wrTopBack('编辑章节', 'editor', wrBtn('book-open', '读者预览', "wrPreview('editor')")) +
-    `<div class="wrBody wrEditor"><div class="wrEditorMeta"><span>${wrEsc(b.title)} · 第${wrNum(b.chapters.indexOf(c) + 1)}章</span><span id="wr-saved" role="status">${ic('check', 14)} 已自动保存</span></div>
-  <input aria-label="章节标题" id="wr-title" class="wrEditTitle" maxlength="60" oninput="wrTyping()" value="${wrEsc(c.title)}" placeholder="章节标题">
-  <textarea id="wr-text" aria-label="章节正文" class="wrEditBody" oninput="wrTyping()" placeholder="从这里写下第一行……">
-${wrEsc(c.body)}</textarea>
-  <div class="wrEditorFoot"><span id="wr-count">${wrCount(c.body)} 字</span><button onclick="wrPreview('editor')">${ic('book-open', 16)}读者预览</button></div></div>`
-  );
+  return `<main class="wrDesk">
+    <header class="wrDeskBar">
+      <button type="button" class="wrDeskBack" onclick="wrBack('editor')">${ic('chevron-left',19)}目录</button>
+      <h1>编辑章节</h1>
+      <button type="button" aria-label="读者预览" onpointerdown="wrRememberEditorSelection(this)"
+        onclick="wrPreview('editor',this)">${ic('book-open',17)}预览</button>
+    </header>
+    <div class="wrDeskScroll">
+      <div class="wrDeskPage">
+        <div class="wrDeskFolio"><span>第${wrNum(b.chapters.indexOf(c)+1)}章</span><span>${wrEsc(b.title)}</span></div>
+        <textarea id="wr-title" rows="1" class="wrDeskTitle" aria-label="章节标题" placeholder="章节标题"
+          maxlength="60" enterkeyhint="next" onkeydown="wrTitleKey(event)" oninput="wrTitleInput(this)">${wrEsc(c.title)}</textarea>
+        <div class="wrDeskRule" aria-hidden="true"></div>
+        ${wrSurfaceMarkup(c.body)}
+      </div>
+    </div>
+    <footer class="wrDeskFoot">
+      <div class="wrDeskStatus"><span id="wr-saved" role="status">${ic('check',14)}已自动保存</span><span id="wr-count">${wrCount(c.body)} 字</span></div>
+      <button id="wr-layout-open" class="wrDeskLayoutOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="wr-layout"
+        onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('settings-2',17)}排版</button>
+    </footer>
+    ${wrLayoutPanel()}
+  </main>`;
 }
 function wrPreviewChapter(id) {
   wrChapterId = id;
@@ -430,7 +515,7 @@ function wrPreviewPage() {
     back = wrPreviewBack || 'editor';
   return (
     wrTopBack('读者预览', 'preview', wrBtn('list', '查看目录', "wrPreviewToc=!wrPreviewToc;go('preview')")) +
-    `<div class="wrPreviewWrap">
+    `<div class="rdPageStage"><div class="wrPreviewWrap">
   ${wrPreviewToc ? `<div class="wrPreviewMenu"><b>章节目录</b>${b.chapters.map((entry, j) => `<button class="${entry === c ? 'on' : ''}" onclick="wrPreviewChapter('${entry.id}')">第${wrNum(j + 1)}章　${wrEsc(entry.title)}</button>`).join('')}</div>` : ''}
   <div class="wrPreviewHead"><span>${wrEsc(b.title)}</span><small>${wrEsc(b.author)} 著</small></div>
   ${
@@ -446,7 +531,7 @@ function wrPreviewPage() {
   <div class="wrPreviewFoot"><button ${i === 0 ? 'disabled' : ''} onclick="${i > 0 ? `wrPreviewChapter('${b.chapters[i - 1].id}')` : ''}">${ic('chevron-left', 15)} 上一章</button><span>${i + 1} / ${b.chapters.length}</span><button ${i >= b.chapters.length - 1 ? 'disabled' : ''} onclick="${i < b.chapters.length - 1 ? `wrPreviewChapter('${b.chapters[i + 1].id}')` : ''}">下一章 ${ic('chevron-right', 15)}</button></div>`
       : '<p class="wrHint">这本作品还没有章节。</p>'
   }
-  ${back !== 'home' ? wrAction('导出 TXT', "wrOpenExport('preview')", 'file-output', 'secondary') : ''}</div>`
+  ${back !== 'home' ? wrAction('导出 TXT', "wrOpenExport('preview')", 'file-output', 'secondary') : ''}</div></div>`
   );
 }
 function wrTrash() {
@@ -528,7 +613,7 @@ function wrExportDone() {
 function wrBackupPage() {
   return (
     topbar('作品备份', 'storage') +
-    `<div class="wrBody wrExport"><h1>作品备份</h1><p>备份当前账号创作台内的书名、作者、封面颜色、章节顺序和正文。</p>
+    `<div class="wrBody wrExport"><h1>作品备份</h1><p>备份当前账号创作台内的书名、作者、封面图片或配色、章节顺序和正文。</p>
     <div class="wrFileCard"><div class="wrTintIcon">${ic('archive', 25)}</div><div><b>我的作品集</b><small>${wrState.books.length} 本作品 · JSON 备份</small></div></div>
     <button type="button" class="primary wrAction" onclick="wrBackupWrite()" ${wrState.books.length ? '' : 'disabled'}>${ic('download', 17)} 保存备份</button>
     <div class="wrSection"><h2>从备份恢复</h2></div><p>选择以前保存的作品备份。每本书会恢复为新副本，现有作品会保留。</p>
@@ -565,6 +650,7 @@ function wrCloneBackupBook(b) {
     typeof b.title !== 'string' ||
     !b.title.trim() ||
     typeof b.author !== 'string' ||
+    (b.coverImage !== undefined && !wrValidPhoto(b.coverImage)) ||
     !Array.isArray(b.chapters)
   )
     throw Error();
@@ -580,6 +666,7 @@ function wrCloneBackupBook(b) {
     title: b.title + '（恢复）',
     author: b.author || '佚名',
     color: wrColors.includes(b.color) ? b.color : 'teal',
+    coverImage: b.coverImage,
     edited: Date.now(),
     chapters,
     lastChapterId,
@@ -628,6 +715,10 @@ function wrTopBack(title, page, tools) {
 }
 
 function wrBack(page) {
+  if (page === 'editor' && document.querySelector('#wr-layout[open]')) {
+    document.getElementById('wr-layout').close();
+    return true;
+  }
   if (page === 'editor' && wrUnsaved && !wrTyping()) {
     if (!confirm('正文未能保存。要离开并放弃未保存的修改吗？')) return true;
     wrUnsaved = false;
@@ -639,6 +730,7 @@ function wrBack(page) {
   }
   if (page === 'preview' && wrPreviewBack === 'editor') wrChapterId = wrEditingId;
   const back = {
+    editCover: 'chapters',
     newBook: 'studio',
     chapters: 'studio',
     editor: 'chapters',
@@ -664,6 +756,7 @@ function wrLoadFailure() {
 const wrPages = {
   studio: wrStudio,
   newBook: wrNewBook,
+  editCover: wrNewBook,
   chapters: wrChapters,
   editor: wrEditor,
   preview: wrPreviewPage,

@@ -1,0 +1,118 @@
+.wrDesk {
+  --desk-paper: #fbf9f3;
+  --desk-ink: #284541;
+  --desk-muted: #5e7066;
+  --desk-rule: #dcded2;
+  --desk-brass: #997448;
+  --wr-serif: var(--serif);
+  --we-font-size: 1.125rem;
+  --we-leading: 1.9;
+  --we-ink: #303632;
+  --we-indent: 2em;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--desk-paper);
+  color: var(--desk-ink);
+}
+.wrDesk button {color: inherit}
+.wrDeskBar, .wrDeskFoot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 clamp(12px,3.2vw,22px);
+}
+.wrDeskBar {min-height: 52px; border-bottom: 1px solid var(--desk-rule)}
+.wrDeskBar h1 {margin: 0; font: 600 1rem/1.4 var(--sans)}
+.wrDeskBar button, .wrDeskLayoutOpen {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: none; border: 0; min-height: 48px; padding: 0 8px; font-size: .875rem;
+}
+.wrDeskBar button:active, .wrDeskLayoutOpen:active {background: #e9eee6}
+.wrDeskScroll {flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-block: 12px}
+.wrDeskPage {
+  width: 100%; max-width: 650px; min-height: 100%; margin-inline: auto;
+  display: flex; flex-direction: column;
+  padding: clamp(24px,5.5vw,44px) clamp(18px,5.5vw,38px) 20px;
+}
+.wrDeskFolio {
+  display: flex; align-items: baseline; gap: 10px; color: var(--desk-muted);
+  font-size: .8125rem; line-height: 1.5;
+}
+.wrDeskFolio span:first-child {flex: none; color: #805e36; font-weight: 600; letter-spacing: .06em}
+.wrDeskFolio span+span {min-width: 0; padding-left: 10px; border-left: 1px solid #c9cbbd; overflow-wrap: anywhere}
+.wrDeskTitle {
+  appearance: none; display: block; flex: none; width: 100%; margin: 12px 0 0; padding: 0;
+  overflow: hidden; resize: none; background: transparent; border: 0; border-radius: 0;
+  font: 600 clamp(1.65rem,6.8vw,2.125rem)/1.38 var(--serif);
+  color: var(--desk-ink); caret-color: var(--desk-ink);
+}
+.wrDeskTitle:focus {outline: none}
+.wrDeskTitle::placeholder {color: #728076; font-weight: 400}
+.wrDeskRule {
+  flex: none; height: 1px; margin: 16px 0 20px;
+  background: linear-gradient(to right,var(--desk-brass) 0 32px,var(--desk-rule) 32px);
+}
+.wrDeskPage:focus-within .wrDeskRule {background: linear-gradient(to right,var(--desk-ink) 0 48px,var(--desk-rule) 48px)}
+.wrDeskFoot {
+  min-height: 54px; border-top: 1px solid var(--desk-rule); background: #f6f5ed;
+  padding-inline: clamp(12px,4.2vw,28px);
+}
+.wrDeskStatus, #wr-saved, .wrDeskLayoutOpen {display: inline-flex; align-items: center}
+.wrDeskStatus {flex-wrap: wrap; gap: 3px 10px; font-size: .75rem; line-height: 1.45; color: var(--desk-muted)}
+#wr-saved {gap: 4px}
+#wr-count {border-inline-start: 1px solid #c7ccbf; padding-inline-start: 10px; font-variant-numeric: tabular-nums}
+.wrDesk .wrSaveRetry {min-height: 48px; border: 0; background: transparent; color: #81462e}
+.wrDeskLayoutOpen {flex: none; font-weight: 600}
+.wrLayoutSheet {
+  position: fixed; inset: auto 0 0; margin: 0 auto; padding: 0;
+  width: min(100%,560px); max-width: 100%; max-height: 88%; overflow: auto;
+  border: 1px solid var(--desk-rule); border-bottom: 0; border-radius: 18px 18px 0 0;
+  background: var(--desk-paper); color: var(--desk-ink);
+  box-shadow: 0 -8px 40px #17272116;
+}
+.wrLayoutSheet::backdrop {background: rgb(27 40 37 / 32%)}
+.wrLayoutInner {padding: 8px clamp(16px,4.8vw,26px) 14px}
+.wrLayoutInner header {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 58px; border-bottom: 1px solid var(--desk-rule); margin-bottom: 4px;
+}
+.wrLayoutInner h2 {margin: 0; font: 600 1.35rem/1.4 var(--serif)}
+.wrLayoutInner header button {
+  border: 0; border-radius: 9px; min-width: 48px; min-height: 48px;
+  background: transparent; color: #31594c; font-weight: 600; font-size: .9375rem;
+}
+.wrLayoutRow, .wrLayoutSwitch {
+  width: 100%; min-height: 54px; display: flex; align-items: center;
+  justify-content: space-between; gap: 8px; font-size: .875rem;
+}
+.wrLayoutOptions {min-width: 0; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end}
+.wrLayoutOptions button {
+  min-width: 48px; min-height: 48px; padding: 0 9px; color: var(--desk-muted);
+  border: 0; background: transparent; position: relative; isolation: isolate;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: .8125rem;
+}
+.wrLayoutOptions [aria-pressed="true"] {color: #234a3e; font-weight: 650}
+.wrLayoutOptions [aria-pressed="true"]::before {
+  content: ''; position: absolute; inset: 6px 1px; background: #e4ece1; z-index: -1; border-radius: 8px;
+}
+.wrLayoutOptions i {width: 10px; height: 10px; flex: none; border-radius: 50%}
+.wrLayoutSwitch {text-align: left; background: transparent; padding: 0; border: 0; border-top: 1px solid var(--desk-rule)}
+.wrLayoutSwitch small {font-size: .75rem; color: var(--desk-muted); margin-left: 5px}
+.wrLayoutSwitch i {width: 38px; height: 24px; flex: none; border-radius: 99px; border: 1px solid #838d80; background: #e8e9de; padding: 3px}
+.wrLayoutSwitch i::before {content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: #69766a}
+.wrLayoutSwitch[aria-checked="true"] i {background: #365f50; border-color: #365f50}
+.wrLayoutSwitch[aria-checked="true"] i::before {background: white; transform: translateX(14px)}
+#wr-layout-note {color: #86452e; font-size: .8125rem}
+#wr-layout-note:empty {display: none}
+@media (max-height: 480px) {
+  .wrDeskBar {min-height: 48px}
+  .wrDeskPage {padding-top: 12px}
+  .wrDeskTitle {margin-top: 5px}
+  .wrDeskRule {margin-block: 8px 12px}
+  .wrDeskFoot {min-height: 48px}
+  .wrLayoutInner header {position: sticky; top: -8px; z-index: 1; background: var(--desk-paper)}
+}

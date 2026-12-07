@@ -34,6 +34,10 @@ function go(id) {
     current = id;
     screen.innerHTML = pages[id]();
     screen.scrollTop = 0;
+    if (id === 'editor') {
+        wrInitEditor();
+        if (previous === 'preview') wrRestorePreviewPlace();
+    }
     window.rdAfterRender?.(id);
     const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight'));
     Android.setBarsDark(dark);
@@ -69,6 +73,11 @@ function resumePicker(context) {
     wrBookId = context.bookId;
     wrChapterId = context.chapterId;
     wrFileRequest = context.write;
+    if (context.write.kind === 'cover') {
+        wrCoverDraft = context.write.draft;
+        go(wrCoverDraft.id ? 'editCover' : 'newBook');
+        return true;
+    }
     go(context.write.kind === 'txt' ? 'exportBook' : 'wrBackup');
     return true;
 }

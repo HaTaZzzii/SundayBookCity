@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
     private static final Uri ASSET_ORIGIN = Uri.parse(BuildConfig.LOCAL_OPERATIONS ?
             BuildConfig.API_BASE : "https://appassets.androidplatform.net");
     private static final String START = ASSET_ORIGIN + "/assets/index.html";
-    private static final int BOOK = 11, BACKUP = 12, EXPORT = 13;
+    private static final int BOOK = 11, BACKUP = 12, EXPORT = 13, COVER = 14;
     private static final int BACKUP_LIMIT = 32 * 1024 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private WebView web;
@@ -175,6 +175,7 @@ public final class MainActivity extends Activity {
     }
     private String failureCall(int request, String message) {
         String quoted = JSONObject.quote(message == null ? "" : message);
+        if (request == COVER) return "coverPicked(''," + quoted + ")";
         String call = request == EXPORT ? "documentSaved(false," + quoted + ")" :
                 (request == BOOK ? "bookPickFailed(" : "backupPickFailed(") + quoted + ")";
         return call;
@@ -211,9 +212,24 @@ public final class MainActivity extends Activity {
         return uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment();
     }
 
+    private String bookName(Uri uri) {
+        String name = documentName(uri);
+        // Some document providers expose a title or an opaque ID without the extension.
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.endsWith(".epub") && !lower.endsWith(".txt")) {
+            try {
+                String mime = getContentResolver().getType(uri);
+                if ("application/epub+zip".equalsIgnoreCase(mime)) {
+                    return (name.trim().isEmpty() ? "未命名图书" : name) + ".epub";
+                }
+            } catch (RuntimeException ignored) { /* Use the supplied filename. */ }
+        }
+        return name;
+    }
+
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if (request != BOOK && request != BACKUP && request != EXPORT) return;
+        if (request != BOOK && request != BACKUP && request != EXPORT && request != COVER) return;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null) {
             if (request == EXPORT) exportBuffer.delete();
@@ -239,7 +255,11 @@ public final class MainActivity extends Activity {
                     result("documentSaved(true," + JSONObject.quote(documentName(uri)) + ")");
                 } else try (InputStream input = getContentResolver().openInputStream(uri)) {
                     if (input == null) throw new IOException("所选文件无法打开。");
-                    if (request == BOOK) result("bookPicked(" + bookTarget.prepare(input,documentName(uri)).toString() + ")");
+                    if (request == COVER) {
+                        result("coverPicked(" + JSONObject.quote(CoverImage.read(input, getCacheDir())) + ",'')");
+                        return;
+                    }
+                    if (request == BOOK) result("bookPicked(" + bookTarget.prepare(input,bookName(uri)).toString() + ")");
                     else {
                         ByteArrayOutputStream content = new ByteArrayOutputStream();
                         copy(input,content,BACKUP_LIMIT);
@@ -284,6 +304,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void setBarsDark(boolean dark) {runOnUiThread(() -> setBars(dark));}
         @JavascriptInterface public void pickBook() { runOnUiThread(() -> startPicker(BOOK,"*/*","")); }
         @JavascriptInterface public void pickBackup() { runOnUiThread(() -> startPicker(BACKUP,"*/*","")); }
+        @JavascriptInterface public void pickCover() { runOnUiThread(() -> startPicker(COVER,"image/*","")); }
         @JavascriptInterface public void createDocument(String name,String mime,String text) {
             if (text == null || name == null || !("application/json".equals(mime) || "text/plain".equals(mime))) {
                 failed(EXPORT,"导出格式无效。"); return;
