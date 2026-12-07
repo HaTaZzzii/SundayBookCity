@@ -1,0 +1,24 @@
+name: 周末读书自动测试
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22'
+      - name: 运行后台和 App 集成测试
+        run: node --test server/*.test.mjs tests/*.test.cjs
