@@ -1,0 +1,656 @@
+package cn.aisunna.weekend;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.SAXParserFactory;
+import java.io.*;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** Imports only local text. The reading store contains indexed UTF-8 text, never WebView HTML. */
+public final class BookImporter {
+    private static final int MB = 1024 * 1024;
+    private static final int TXT_LIMIT = 16 * MB, EPUB_LIMIT = 48 * MB;
+    private static final int XML_LIMIT = 6 * MB, MAX_ENTRIES = 4096, MAX_CHAPTERS = 6000;
+    private static final int MAX_PAGE_CHARS = 640;
+    private static final Charset UTF8 = StandardCharsets.UTF_8;
+    private static final Pattern HEADING = Pattern.compile(
+        "^.{0,6}第[〇零一二两三四五六七八九十百千万0-9０-９壹贰叁肆伍陆柒捌玖拾廿卅]+[章卷回节部篇](?:.{0,60})$|^(?:序章|楔子|尾声|后记|序言|前言|附录)(?:[：: \\t　].{0,50})?$|^chapter\\s+(?:[0-9]+|[ivxlcdm]+)\\b.{0,55}$",Pattern.CASE_INSENSITIVE);
+    private static final Pattern XML_ENCODING = Pattern.compile("^\\s*<\\?xml[^?]*?encoding\\s*=\\s*['\"]([^'\"]+)['\"]",Pattern.CASE_INSENSITIVE);
+    private final File shelf, staging;
+    private String activeId;
+
+    public BookImporter(File filesDir) {
+        File library = new File(filesDir,"reader-v1");
+        shelf = new File(library,"books");
+        staging = new File(library,"pending");
+    }
+
+    /** The caller owns the input stream. A second prepare replaces an uncommitted selection. */
+    public synchronized JSONObject prepare(InputStream source, String filename) throws IOException {
+        String name = safeName(filename), ext = name.toLowerCase(Locale.ROOT);
+        boolean txt = ext.endsWith(".txt");
+        if (!txt && !ext.endsWith(".epub")) throw error("请选择 TXT 或 EPUB 图书。");
+        mkdir(staging); mkdir(shelf);
+        if (activeId != null) discard(activeId);
+        cleanExpired();
+        File incoming = File.createTempFile("pick-", ".tmp", staging);
+        File work = null;
+        try {
+            MessageDigest digest = sha256();
+            long size = 0;
+            byte[] buffer = new byte[16384];
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(incoming))) {
+                int n;
+                while ((n = source.read(buffer)) != -1) {
+                    if (n == 0) continue;
+                    size += n;
+                    if (size > (txt ? TXT_LIMIT : EPUB_LIMIT)) throw error(txt ? "TXT 超过 16 MB 导入上限。" : "EPUB 超过 48 MB 导入上限。");
+                    digest.update(buffer,0,n); out.write(buffer,0,n);
+                }
+            }
+            if (size == 0) throw error("这个文件是空的。");
+            String id = hex(digest.digest());
+            File existing = new File(shelf,id);
+            if (existing.isDirectory()) {
+                activeId = id;
+                return metadata(existing, false);
+            }
+            work = new File(staging,id);
+            clear(work); mkdir(work);
+            File original = new File(work,"source");
+            move(incoming, original);
+            File index = new File(work,"index");
+            JSONObject meta = build(index, original, id, name, txt, null);
+            activeId = id;
+            return meta;
+        } catch (IOException | RuntimeException ex) {
+            if (work != null) clear(work);
+            throw ex;
+        } finally { if (incoming.exists()) incoming.delete(); }
+    }
+
+    public synchronized JSONObject recode(String id, String encoding) throws IOException {
+        validateId(id);
+        if (!id.equals(activeId)) throw error("请重新选择 TXT 文件。");
+        File dir = new File(staging,id);
+        if (!dir.isDirectory()) throw error("这本书已入库。");
+        JSONObject previous = metadata(new File(dir,"index"), true);
+        if (!"TXT".equals(previous.optString("kind"))) throw error("只有 TXT 支持切换编码。");
+        String charset = checkedEncoding(encoding);
+        File next = new File(dir,"next"), index = new File(dir,"index"), backup = new File(dir,"old");
+        clear(next); clear(backup);
+        try {
+            JSONObject result = build(next,new File(dir,"source"),id,previous.optString("filename"),true,charset);
+            move(index,backup);
+            try { move(next,index); }
+            catch (IOException ex) { move(backup,index); throw ex; }
+            clear(backup);
+            return result;
+        } finally { clear(next); }
+    }
+
+    public synchronized void commit(String id) throws IOException {
+        validateId(id);
+        File dest = new File(shelf,id);
+        if (!dest.isDirectory()) {
+            if (!id.equals(activeId)) throw error("请重新选择文件。");
+            move(new File(new File(staging,id),"index"), dest);
+        }
+        discard(id);
+    }
+
+    public synchronized String readPage(String id, int page) throws IOException {
+        validateId(id);
+        if (page < 0) throw error("页码无效。");
+        File dir = new File(shelf,id);
+        try (RandomAccessFile offsets = new RandomAccessFile(new File(dir,"offsets"),"r");
+             RandomAccessFile text = new RandomAccessFile(new File(dir,"text"),"r")) {
+            long at = 8L*page;
+            if (at+16 > offsets.length()) throw error("页码无效。");
+            offsets.seek(at); long begin = offsets.readLong(), length = offsets.readLong()-begin;
+            if (length < 0 || length > MAX_PAGE_CHARS*4L+16 || begin < 0 || begin+length > text.length()) throw error("书页已损坏。");
+            byte[] bytes = new byte[(int)length];
+            text.seek(begin); text.readFully(bytes);
+            return new String(bytes,UTF8);
+        }
+    }
+
+    public synchronized void discard(String id) {
+        if (id == null || !id.matches("[0-9a-f]{64}")) return;
+        clear(new File(staging,id));
+        if (id.equals(activeId)) activeId = null;
+    }
+
+    /** Called only once the account indices have no remaining references. */
+    public synchronized void delete(String id) throws IOException {
+        validateId(id);
+        if (id.equals(activeId) || new File(staging,id).exists()) return;
+        File dir = new File(shelf,id);
+        clear(dir);
+        if (dir.exists()) throw error("暂时无法移除本机图书。");
+    }
+
+    private void cleanExpired() {
+        File[] files = staging.listFiles();
+        long cutoff = System.currentTimeMillis()-86400000L;
+        if (files != null) for (File f : files) if (f.lastModified() < cutoff) clear(f);
+    }
+
+    private static JSONObject build(File dir, File source, String id, String name, boolean txt, String encoding) throws IOException {
+        mkdir(dir);
+        JSONObject meta = new JSONObject();
+        try (Pages pages = new Pages(dir)) {
+            meta.put("id",id).put("filename",name).put("title",name.substring(0,name.lastIndexOf('.')))
+                .put("author","佚名").put("kind",txt?"TXT":"EPUB").put("size",source.length());
+            if (txt) parseTxt(source,encoding,meta,pages);
+            else parseEpub(source,meta,pages);
+            pages.finish();
+            if (pages.count == 0) throw error("没有可阅读的文字内容。");
+            meta.put("preview",pages.preview).put("pageCount",pages.count).put("chapters",pages.chapters)
+                .put("chapterCount",pages.chapters.length()).put("noChapters",pages.chapters.length()==0)
+                .put("canRecode",txt);
+            try (OutputStream os = new FileOutputStream(new File(dir,"metadata"))) {
+                os.write(meta.toString().getBytes(UTF8));
+            }
+        } catch (JSONException ex) { throw new IOException("图书信息有误。",ex); }
+        return meta;
+    }
+
+    private static JSONObject metadata(File dir, boolean recode) throws IOException {
+        try (InputStream is = new FileInputStream(new File(dir,"metadata"))) {
+            JSONObject m = new JSONObject(new String(slurp(is,4*MB),UTF8));
+            m.put("canRecode",recode && "TXT".equals(m.optString("kind"))); return m;
+        } catch (JSONException ex) { throw error("图书索引损坏。"); }
+    }
+
+    private static final class Pages implements Closeable {
+        final DataOutputStream offsets;
+        final OutputStream text;
+        final JSONArray chapters = new JSONArray();
+        final StringBuilder buf = new StringBuilder();
+        String preview = "";
+        int count;
+        long offset;
+        Pages(File dir) throws IOException {
+            offsets = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(new File(dir,"offsets"))));
+            try { text = new BufferedOutputStream(new FileOutputStream(new File(dir,"text"))); }
+            catch (IOException e) { offsets.close(); throw e; }
+        }
+        void heading(String name) throws IOException, JSONException {
+            flushPage();
+            if (chapters.length() >= MAX_CHAPTERS) throw error("章节数量超过导入上限。");
+            String title = shortText(name,110);
+            chapters.put(new JSONObject().put("title",title).put("start",count));
+        }
+        void paragraph(String line) throws IOException { appendText(line,true); }
+        void appendText(String line, boolean startParagraph) throws IOException {
+            if (line.isEmpty()) return;
+            if (startParagraph && buf.length() > 0) buf.append('\n');
+            int i = 0;
+            while (i < line.length()) {
+                int room = MAX_PAGE_CHARS-buf.length();
+                if (room < 2) { flushPage(); continue; }
+                int end = Math.min(i+room,line.length());
+                if (end < line.length() && Character.isHighSurrogate(line.charAt(end-1))) end--;
+                if (end < line.length()) {
+                    int lo = Math.max(i+1,end-64);
+                    for (int j=end-1;j>=lo;j--) if ("，。！？；、,.!?; ".indexOf(line.charAt(j))>=0) { end=j+1; break; }
+                }
+                buf.append(line,i,end); i=end;
+                if (i < line.length()) flushPage();
+            }
+        }
+        void flushPage() throws IOException {
+            if (buf.length()==0) return;
+            if (preview.isEmpty()) preview=shortText(buf.toString(),180);
+            byte[] bytes=buf.toString().getBytes(UTF8);
+            offsets.writeLong(offset); text.write(bytes); offset += bytes.length; count++; buf.setLength(0);
+        }
+        void finish() throws IOException { flushPage(); offsets.writeLong(offset); }
+        public void close() throws IOException { try { text.close(); } finally { offsets.close(); } }
+    }
+
+    private static void parseTxt(File source, String chosen, JSONObject meta, Pages pages) throws IOException,JSONException {
+        int sampleLength = (int) Math.min(source.length(), 4096);
+        byte[] prefix = new byte[sampleLength];
+        try (DataInputStream in = new DataInputStream(new FileInputStream(source))) {
+            in.readFully(prefix);
+        }
+        String bom = bomEncoding(prefix);
+        String charset = chosen != null ? chosen : bom;
+        if (charset == null && (source.length() & 1) == 0) charset = guessUtf16(prefix);
+        if (charset == null) {
+            // NUL-padded ASCII is valid UTF-8, so try the UTF-16 byte pattern before this pass.
+            charset = "UTF-8";
+            try (Reader check = txtReader(source, charset, 0)) {
+                char[] chunk = new char[8192];
+                while (check.read(chunk) >= 0) { }
+            } catch (CharacterCodingException e) { charset = "GB18030"; }
+        }
+        int skip = bom!=null && bom.equals(charset) ? (bom.equals("UTF-8")?3:2) : 0;
+        meta.put("encoding",charset);
+        TxtLines lines = new TxtLines(pages);
+        try (Reader input = txtReader(source,charset,skip)) {
+            char[] chunk = new char[8192];
+            int n;
+            while ((n=input.read(chunk)) >= 0) for(int i=0;i<n;i++) lines.accept(chunk[i]);
+            lines.finish();
+        } catch (CharacterCodingException e) { throw error("无法按 "+charset+" 解码，请将文件另存为 UTF-8 或 GB18030。"); }
+    }
+    private static Reader txtReader(File source,String encoding,int skip) throws IOException {
+        InputStream in = new BufferedInputStream(new FileInputStream(source));
+        try {
+            for (int i=0;i<skip;i++) if(in.read()<0) throw error("文件不完整。");
+            return new InputStreamReader(in,Charset.forName(encoding).newDecoder());
+        } catch(IOException|RuntimeException e) { in.close(); throw e; }
+    }
+    private static final class TxtLines {
+        final Pages pages;
+        final StringBuilder line = new StringBuilder();
+        String pendingHeading;
+        boolean anyBody, hadHeading, continuation;
+        int bad;
+        TxtLines(Pages pages){this.pages=pages;}
+        void accept(char c) throws IOException,JSONException {
+            if(c=='\0')throw error("文件包含二进制数据，无法作为 TXT 阅读。");
+            if(c=='\r'||c=='\n'){emit(true);return;}
+            if(c<32 && c!='\t' && c!='\f' && ++bad>12)throw error("文本编码或格式无法识别。");
+            line.append(c);
+            if(line.length()>=8192 && !Character.isHighSurrogate(c))emit(false);
+        }
+        void emit(boolean newline)throws IOException,JSONException{
+            String value=line.toString(),trimmed=trimSpace(value);line.setLength(0);
+            if (!trimmed.isEmpty()) {
+                if (!continuation && newline && trimmed.length()<=80 && HEADING.matcher(trimmed).matches()){
+                    if(pendingHeading!=null){pages.heading(pendingHeading);pages.paragraph(pendingHeading);}
+                    if(!hadHeading && anyBody)pages.chapters.put(new JSONObject().put("title","开篇").put("start",0));
+                    pendingHeading=trimmed;hadHeading=true;
+                } else {
+                    if(pendingHeading!=null){pages.heading(pendingHeading);pendingHeading=null;}
+                    pages.appendText(value,!continuation);anyBody=true;
+                }
+            }
+            continuation=!newline;
+        }
+        void finish()throws IOException,JSONException{
+            emit(true);
+            if(pendingHeading!=null){pages.heading(pendingHeading);pages.paragraph(pendingHeading);}
+        }
+    }
+    private static String decode(byte[] bytes,String charset,int offset) throws CharacterCodingException {
+        CharsetDecoder decoder=Charset.forName(charset).newDecoder();
+        return decoder.decode(ByteBuffer.wrap(bytes,offset,bytes.length-offset)).toString();
+    }
+    private static String checkedEncoding(String value) throws IOException {
+        if (value!=null) for(String encoding:new String[]{"UTF-8","GB18030","UTF-16LE","UTF-16BE"}) if (encoding.equalsIgnoreCase(value))return encoding;
+        throw error("不支持这种文字编码。");
+    }
+    private static String guessUtf16(byte[] sample) {
+        int pairs = sample.length / 2;
+        if (pairs == 0) return null;
+        int leText = 0, beText = 0;
+        for (int i = 0; i < pairs * 2; i += 2) {
+            int even = sample[i] & 0xff, odd = sample[i + 1] & 0xff;
+            if (even == 0 && odd == 0) return null;
+            if (odd == 0 && asciiText(even)) leText++;
+            if (even == 0 && asciiText(odd)) beText++;
+        }
+        // Consistent aligned ASCII code units provide evidence of both text and byte order.
+        if (leText * 3 >= pairs * 2 && beText == 0) return "UTF-16LE";
+        if (beText * 3 >= pairs * 2 && leText == 0) return "UTF-16BE";
+        return null;
+    }
+    private static boolean asciiText(int value) {
+        return (value >= 32 && value <= 126) || value == 9 || value == 10 || value == 12 || value == 13;
+    }
+    private static String bomEncoding(byte[] b) {
+        if (b.length>=3 && b[0]==(byte)0xEF && b[1]==(byte)0xBB && b[2]==(byte)0xBF) return "UTF-8";
+        if (b.length>=2 && b[0]==(byte)0xFF && b[1]==(byte)0xFE)return "UTF-16LE";
+        if (b.length>=2 && b[0]==(byte)0xFE && b[1]==(byte)0xFF)return "UTF-16BE";
+        return null;
+    }
+
+    private static void parseEpub(File source, JSONObject meta, Pages pages) throws IOException,JSONException {
+        try (ZipFile zip=new ZipFile(source)) {
+            Archive archive=new Archive(zip);
+            if (archive.entries.containsKey("META-INF/encryption.xml")) {
+                parseXml(archive.xml("META-INF/encryption.xml",MB),new Elements() {
+                    @Override void start(String name,Attributes a) throws SAXException {
+                        if (name.equals("encryptionmethod")) {
+                            String algorithm=attr(a,"Algorithm");
+                            if (!algorithm.equals("http://www.idpf.org/2008/embedding") && !algorithm.equals("http://ns.adobe.com/pdf/enc#RC"))
+                                throw new SAXException("这本 EPUB 受 DRM 保护，无法导入。");
+                        }
+                    }
+                });
+            }
+            final String[] root={null};
+            parseXml(archive.xml("META-INF/container.xml",MB),new Elements(){
+                @Override void start(String name,Attributes a) {
+                    if (name.equals("rootfile") && root[0]==null) {
+                        String path=attr(a,"full-path"); if (!path.isEmpty()) root[0]=path;
+                    }
+                }
+            });
+            if (root[0]==null) throw error("EPUB 缺少内容清单。");
+            String opf=resolve("",root[0]);
+            PackageDoc pkg=new PackageDoc();
+            parseXml(archive.xml(opf,MB),pkg);
+            if (!pkg.title.isEmpty())meta.put("title",pkg.title);
+            if (!pkg.author.isEmpty())meta.put("author",pkg.author);
+            if (pkg.spine.isEmpty()) throw error("EPUB 没有可用的阅读顺序。");
+            int number=0;
+            for(String id:pkg.spine) {
+                Item item=pkg.manifest.get(id);
+                if(item==null)throw error("EPUB 阅读顺序引用了不存在的文件。");
+                if (!item.type.equals("application/xhtml+xml")&&!item.type.equals("text/html")&&!item.type.equals("application/xml"))continue;
+                String path=resolve(opf,item.path);
+                Body body=new Body();
+                parseXml(archive.xml(path,XML_LIMIT),body);
+                if (trimSpace(body.text.toString()).isEmpty()) continue;
+                number++;
+                String title=firstNonEmpty(body.heading.toString(),body.title.toString(),"第 "+number+" 节");
+                pages.heading(title);
+                int start=0;
+                for (int i=0;i<=body.text.length();i++) {
+                    if (i<body.text.length() && body.text.charAt(i)!='\n')continue;
+                    String line=trimSpace(body.text.substring(start,i));
+                    if (!line.isEmpty()) pages.paragraph(line);
+                    start=i+1;
+                }
+            }
+        } catch (java.util.zip.ZipException e) { throw new IOException("EPUB 压缩文件损坏或已加密。",e); }
+    }
+
+    private static final class Archive {
+        final ZipFile zip;
+        final Map<String,ZipEntry> entries=new HashMap<>();
+        long consumed;
+        Archive(ZipFile zip) throws IOException {
+            this.zip=zip;
+            if (zip.size()>MAX_ENTRIES)throw error("EPUB 中的文件数量超过上限。");
+            Enumeration<? extends ZipEntry> all=zip.entries();
+            long total=0;
+            while(all.hasMoreElements()){
+                ZipEntry z=all.nextElement();
+                if(z.isDirectory())continue;
+                if(z.getSize()<0 || z.getSize()>128L*MB || (total+=z.getSize())>128L*MB)throw error("EPUB 解压后的大小超过上限。");
+                if(entries.put(z.getName(),z)!=null)throw error("EPUB 内部存在重名文件。");
+            }
+        }
+        String xml(String name,int limit)throws IOException {
+            ZipEntry entry=entries.get(name);
+            if(entry==null)throw error("EPUB 缺少必要文件。");
+            if(entry.getSize()>limit || consumed+entry.getSize()>48L*MB)throw error("EPUB 正文或目录超过导入上限。");
+            byte[] bytes;
+            try(InputStream in=zip.getInputStream(entry)){bytes=slurp(in,limit);}
+            java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(bytes);
+            if(bytes.length!=entry.getSize() || crc.getValue()!=entry.getCrc())throw error("EPUB 文件校验失败。");
+            consumed+=bytes.length;
+            String encoding=bomEncoding(bytes);
+            int skip=encoding==null?0:encoding.equals("UTF-8")?3:2;
+            if(encoding==null){
+                String beginning=new String(bytes,0,Math.min(256,bytes.length),StandardCharsets.ISO_8859_1);
+                Matcher decl=XML_ENCODING.matcher(beginning);
+                encoding=decl.find()?decl.group(1):"UTF-8";
+            }
+            try{return decode(bytes,encoding,skip);}
+            catch(IllegalArgumentException | CharacterCodingException e){throw error("EPUB 正文的文字编码无效。");}
+        }
+    }
+    private static String resolve(String document,String href)throws IOException {
+        if(href.isEmpty() || href.startsWith("/") || href.contains("\\"))throw error("EPUB 文档路径无效。");
+        try {
+            URI ref=new URI(href.replace(" ","%20"));
+            String path=ref.getPath();
+            if(ref.isAbsolute()||ref.getAuthority()!=null||path==null||path.startsWith("/")||path.contains("\\")||path.indexOf('\0')>=0)throw error("EPUB 引用了外部文件。");
+            ArrayList<String> parts=new ArrayList<>();
+            String joined=document.substring(0,document.lastIndexOf('/')+1)+path;
+            for(String part:joined.split("/")) {
+                if(part.isEmpty()||part.equals("."))continue;
+                if(part.equals("..")){
+                    if(parts.isEmpty())throw error("EPUB 文档路径无效。");
+                    parts.remove(parts.size()-1);
+                } else parts.add(part);
+            }
+            StringBuilder out=new StringBuilder();
+            for(String part:parts){if(out.length()>0)out.append('/');out.append(part);}
+            return out.toString();
+        } catch(java.net.URISyntaxException ex){throw error("EPUB 文档路径无效。");}
+    }
+
+    private static abstract class Elements extends DefaultHandler {
+        int depth;
+        void start(String name,Attributes a)throws SAXException{}
+        void end(String name)throws SAXException{}
+        @Override public final void startElement(String uri,String local,String q,Attributes a)throws SAXException {
+            if(++depth>128 || a.getLength()>512)throw new SAXException("EPUB 标签嵌套或属性数量超过上限。");
+            start(tag(local,q),a);
+        }
+        @Override public final void endElement(String uri,String local,String q)throws SAXException{end(tag(local,q));depth--;}
+        @Override public InputSource resolveEntity(String publicId,String systemId)throws SAXException {throw new SAXException("EPUB 包含外部实体。");}
+        @Override public void fatalError(org.xml.sax.SAXParseException e)throws SAXException{throw e;}
+        @Override public void error(org.xml.sax.SAXParseException e)throws SAXException{throw e;}
+    }
+    private static String tag(String local,String q){
+        String s=local.isEmpty()?q:local;
+        int split=s.indexOf(':');
+        return s.substring(split+1).toLowerCase(Locale.ROOT);
+    }
+    private static String attr(Attributes a,String name){String value=a.getValue(name);return value==null?"":value;}
+    // HTML 4 named character references, excluding XML's predefined references.
+    private static final Map<String, String> HTML_REFERENCES = htmlReferences();
+    private static Map<String, String> htmlReferences() {
+        String declarations = "AElig=198 Aacute=193 Acirc=194 Agrave=192 Alpha=913 Aring=197 Atilde=195 Auml=196 "
+            + "Beta=914 Ccedil=199 Chi=935 Dagger=8225 Delta=916 ETH=208 Eacute=201 Ecirc=202 "
+            + "Egrave=200 Epsilon=917 Eta=919 Euml=203 Gamma=915 Iacute=205 Icirc=206 Igrave=204 "
+            + "Iota=921 Iuml=207 Kappa=922 Lambda=923 Mu=924 Ntilde=209 Nu=925 OElig=338 "
+            + "Oacute=211 Ocirc=212 Ograve=210 Omega=937 Omicron=927 Oslash=216 Otilde=213 Ouml=214 "
+            + "Phi=934 Pi=928 Prime=8243 Psi=936 Rho=929 Scaron=352 Sigma=931 THORN=222 "
+            + "Tau=932 Theta=920 Uacute=218 Ucirc=219 Ugrave=217 Upsilon=933 Uuml=220 Xi=926 "
+            + "Yacute=221 Yuml=376 Zeta=918 aacute=225 acirc=226 acute=180 aelig=230 agrave=224 "
+            + "alefsym=8501 alpha=945 and=8743 ang=8736 aring=229 asymp=8776 atilde=227 auml=228 "
+            + "bdquo=8222 beta=946 brvbar=166 bull=8226 cap=8745 ccedil=231 cedil=184 cent=162 "
+            + "chi=967 circ=710 clubs=9827 cong=8773 copy=169 crarr=8629 cup=8746 curren=164 "
+            + "dArr=8659 dagger=8224 darr=8595 deg=176 delta=948 diams=9830 divide=247 eacute=233 "
+            + "ecirc=234 egrave=232 empty=8709 emsp=8195 ensp=8194 epsilon=949 equiv=8801 eta=951 "
+            + "eth=240 euml=235 euro=8364 exist=8707 fnof=402 forall=8704 frac12=189 frac14=188 "
+            + "frac34=190 frasl=8260 gamma=947 ge=8805 hArr=8660 harr=8596 hearts=9829 hellip=8230 "
+            + "iacute=237 icirc=238 iexcl=161 igrave=236 image=8465 infin=8734 int=8747 iota=953 "
+            + "iquest=191 isin=8712 iuml=239 kappa=954 lArr=8656 lambda=955 lang=9001 laquo=171 "
+            + "larr=8592 lceil=8968 ldquo=8220 le=8804 lfloor=8970 lowast=8727 loz=9674 lrm=8206 "
+            + "lsaquo=8249 lsquo=8216 macr=175 mdash=8212 micro=181 middot=183 minus=8722 mu=956 "
+            + "nabla=8711 nbsp=160 ndash=8211 ne=8800 ni=8715 not=172 notin=8713 nsub=8836 "
+            + "ntilde=241 nu=957 oacute=243 ocirc=244 oelig=339 ograve=242 oline=8254 omega=969 "
+            + "omicron=959 oplus=8853 or=8744 ordf=170 ordm=186 oslash=248 otilde=245 otimes=8855 "
+            + "ouml=246 para=182 part=8706 permil=8240 perp=8869 phi=966 pi=960 piv=982 "
+            + "plusmn=177 pound=163 prime=8242 prod=8719 prop=8733 psi=968 rArr=8658 radic=8730 "
+            + "rang=9002 raquo=187 rarr=8594 rceil=8969 rdquo=8221 real=8476 reg=174 rfloor=8971 "
+            + "rho=961 rlm=8207 rsaquo=8250 rsquo=8217 sbquo=8218 scaron=353 sdot=8901 sect=167 "
+            + "shy=173 sigma=963 sigmaf=962 sim=8764 spades=9824 sub=8834 sube=8838 sum=8721 "
+            + "sup=8835 sup1=185 sup2=178 sup3=179 supe=8839 szlig=223 tau=964 there4=8756 "
+            + "theta=952 thetasym=977 thinsp=8201 thorn=254 tilde=732 times=215 trade=8482 uArr=8657 "
+            + "uacute=250 uarr=8593 ucirc=251 ugrave=249 uml=168 upsih=978 upsilon=965 uuml=252 "
+            + "weierp=8472 xi=958 yacute=253 yen=165 yuml=255 zeta=950 zwj=8205 zwnj=8204";
+        Map<String, String> result = new HashMap<>();
+        for (String declaration : declarations.split(" ")) {
+            int split = declaration.indexOf('=');
+            result.put(declaration.substring(0,split), "&#" + declaration.substring(split + 1) + ";");
+        }
+        return result;
+    }
+    private static String expandNamedReferences(String xml) {
+        if (xml.indexOf('&') < 0) return xml;
+        int copied = 0;
+        StringBuilder rewritten = null;
+        for (int i = 0; i < xml.length(); i++) {
+            char ch = xml.charAt(i);
+            if (ch == '<') {
+                String close = xml.startsWith("<![CDATA[",i) ? "]]>" :
+                               xml.startsWith("<!--",i) ? "-->" : xml.startsWith("<?",i) ? "?>" : null;
+                if (close != null) {
+                    int end = xml.indexOf(close, i + 2);
+                    if (end < 0) break;  // Let the XML parser report the malformed section.
+                    i = end + close.length() - 1;
+                }
+                continue;
+            }
+            if (ch != '&') continue;
+            int end = i + 1;
+            // HTML 4 entity names are ASCII alphanumerics of at most eight characters.
+            while (end < xml.length() && end - i <= 8 && isEntityNameChar(xml.charAt(end))) end++;
+            if (end >= xml.length() || xml.charAt(end) != ';' || end == i + 1) continue;
+            String ref = HTML_REFERENCES.get(xml.substring(i + 1,end));
+            if (ref != null) {
+                if (rewritten == null) rewritten = new StringBuilder(xml.length());
+                rewritten.append(xml,copied,i).append(ref);
+                copied = end + 1;
+            }
+            i = end;
+        }
+        // Numeric references preserve quoted attribute values and are resolved once by SAX.
+        return rewritten == null ? xml : rewritten.append(xml,copied,xml.length()).toString();
+    }
+    private static boolean isEntityNameChar(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    }
+    private static void parseXml(String xml,Elements handler)throws IOException {
+        // Strictly remove only a declaration without an internal subset. No DTD reaches any parser.
+        int start=xml.indexOf("<!DOCTYPE");
+        if(start>=0){
+            int end=xml.indexOf('>',start);
+            if(end<0 || end-start>1024 || xml.substring(start,end).indexOf('[')>=0)throw error("EPUB 包含不支持的文档类型定义。");
+            xml=xml.substring(0,start)+xml.substring(end+1);
+        }
+        if(xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY"))throw error("EPUB 包含不支持的实体定义。");
+        xml = expandNamedReferences(xml);
+        try {
+            SAXParserFactory factory=SAXParserFactory.newInstance();factory.setNamespaceAware(true);factory.setValidating(false);
+            factory.newSAXParser().parse(new InputSource(new StringReader(xml)),handler);
+        } catch(SAXException e){
+            String msg=e.getMessage();
+            if(msg!=null && (msg.contains("DRM")||msg.startsWith("EPUB ")))throw new IOException(msg,e);
+            throw new IOException("EPUB 内部文档不完整或格式有误。",e);
+        } catch(javax.xml.parsers.ParserConfigurationException e){throw new IOException("设备无法解析 EPUB。",e);}
+    }
+    private static final class Item {
+        final String path,type;
+        Item(String path,String type){this.path=path;this.type=type;}
+    }
+    private static final class PackageDoc extends Elements {
+        final Map<String,Item> manifest=new HashMap<>();
+        final List<String> spine=new ArrayList<>();
+        int metadataDepth, manifestDepth, spineDepth, captureDepth;
+        String title="",author="",field="";
+        final StringBuilder captured=new StringBuilder();
+        @Override void start(String tag,Attributes a)throws SAXException{
+            if(tag.equals("metadata"))metadataDepth=depth;
+            if(tag.equals("manifest"))manifestDepth=depth;
+            if(tag.equals("spine"))spineDepth=depth;
+            if(metadataDepth>0 && captureDepth==0 && ((tag.equals("title")&&title.isEmpty())||(tag.equals("creator")&&author.isEmpty()))){
+                captureDepth=depth;field=tag;captured.setLength(0);
+            }
+            if(manifestDepth>0 && tag.equals("item")){
+                if(manifest.size()>=MAX_ENTRIES)throw new SAXException("EPUB 清单超过上限。");
+                String id=attr(a,"id");
+                if(id.isEmpty()||manifest.put(id,new Item(attr(a,"href"),attr(a,"media-type")))!=null)throw new SAXException("EPUB 清单标识无效。");
+            }
+            if(spineDepth>0 && tag.equals("itemref")){
+                if(spine.size()>=MAX_CHAPTERS)throw new SAXException("EPUB 阅读顺序超过上限。");
+                spine.add(attr(a,"idref"));
+            }
+        }
+        @Override public void characters(char[] c,int s,int n){if(captureDepth>0 && captured.length()<256)captured.append(c,s,Math.min(n,256-captured.length()));}
+        @Override void end(String tag){
+            if(depth==captureDepth){if(field.equals("title"))title=shortText(captured.toString(),100);else author=shortText(captured.toString(),80);captureDepth=0;}
+            if(depth==metadataDepth)metadataDepth=0;
+            if(depth==manifestDepth)manifestDepth=0;
+            if(depth==spineDepth)spineDepth=0;
+        }
+    }
+    private static final class Body extends Elements {
+        static final Set<String> SKIP=new HashSet<>(Arrays.asList("script","style","noscript","iframe","object","svg","math","canvas","form","template","audio","video"));
+        static final Set<String> BLOCK=new HashSet<>(Arrays.asList("p","br","div","section","article","li","tr","td","th","blockquote","h1","h2","h3","h4","h5","h6","hr","pre","dt","dd"));
+        final StringBuilder text=new StringBuilder(),title=new StringBuilder(),heading=new StringBuilder();
+        int bodyDepth,skipDepth,titleDepth,headingDepth;
+        boolean space;
+        @Override void start(String tag,Attributes a){
+            if(skipDepth>0)return;
+            if(SKIP.contains(tag)||a.getValue("hidden")!=null||"true".equalsIgnoreCase(attr(a,"aria-hidden"))){skipDepth=depth;return;}
+            if(tag.equals("title")&&bodyDepth==0&&title.length()==0)titleDepth=depth;
+            if(tag.equals("body"))bodyDepth=depth;
+            if(bodyDepth>0){
+                if(BLOCK.contains(tag))newline();
+                if((tag.equals("h1")||tag.equals("h2"))&&headingDepth==0&&heading.length()==0)headingDepth=depth;
+            }
+        }
+        @Override void end(String tag){
+            if(skipDepth>0){if(depth==skipDepth)skipDepth=0;return;}
+            if(bodyDepth>0 && BLOCK.contains(tag))newline();
+            if(depth==titleDepth)titleDepth=0;
+            if(depth==headingDepth)headingDepth=0;
+            if(depth==bodyDepth)bodyDepth=0;
+        }
+        @Override public void characters(char[] c,int start,int n){
+            if(skipDepth>0)return;
+            if(titleDepth>0 && title.length()<110)title.append(c,start,Math.min(n,110-title.length()));
+            if(headingDepth>0 && heading.length()<110)heading.append(c,start,Math.min(n,110-heading.length()));
+            if(bodyDepth<=0)return;
+            for(int i=start;i<start+n;i++){
+                char ch=c[i];
+                if(ch==' '||ch=='\n'||ch=='\r'||ch=='\t'){space=true;continue;}
+                if(space&&text.length()>0&&text.charAt(text.length()-1)!='\n')text.append(' ');
+                text.append(ch);space=false;
+            }
+        }
+        private void newline(){space=false;if(text.length()>0&&text.charAt(text.length()-1)!='\n')text.append('\n');}
+    }
+
+    private static String firstNonEmpty(String... options){for(String s:options)if(!trimSpace(s).isEmpty())return shortText(s,110);return "";}
+    private static String trimSpace(String value){
+        int start=0,end=value.length();
+        while(start<end && (Character.isWhitespace(value.charAt(start))||value.charAt(start)=='\u00a0'))start++;
+        while(end>start && (Character.isWhitespace(value.charAt(end-1))||value.charAt(end-1)=='\u00a0'))end--;
+        return value.substring(start,end);
+    }
+    private static String shortText(String s,int n){
+        String str=trimSpace(s);
+        if(str.length()<=n)return str;
+        int cut=Character.isHighSurrogate(str.charAt(n-1))?n-1:n;
+        return str.substring(0,cut);
+    }
+    private static String safeName(String filename)throws IOException {
+        if(filename==null)throw error("无法识别文件名。");
+        String path=filename.replace('\\','/');
+        String name=path.substring(path.lastIndexOf('/')+1).trim();
+        if(name.length()<5||name.length()>240)throw error("文件名长度无效。");
+        return name;
+    }
+    private static MessageDigest sha256(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException ex){throw new AssertionError(ex);}}
+    private static String hex(byte[] bytes){char[] digits="0123456789abcdef".toCharArray();StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(digits[(b&255)>>>4]).append(digits[b&15]);return out.toString();}
+    private static byte[] slurp(InputStream is,int limit)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
+        while((n=is.read(buf))!=-1){if(n==0)continue;if(n>limit-out.size())throw error("图书数据超过读取上限。");out.write(buf,0,n);}
+        return out.toByteArray();
+    }
+    private static void validateId(String id)throws IOException{if(id==null||!id.matches("[0-9a-f]{64}"))throw error("图书标识无效。");}
+    private static void mkdir(File dir)throws IOException{if(!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())throw error("无法创建本机书库。");}
+    private static void move(File from,File to)throws IOException{if(!from.renameTo(to))throw error("无法保存到本机书库，请检查剩余空间。");}
+    private static void clear(File f){if(f.isDirectory()){File[] children=f.listFiles();if(children!=null)for(File c:children)clear(c);}if(f.exists())f.delete();}
+    private static IOException error(String message){return new IOException(message);}
+}

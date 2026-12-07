@@ -1,0 +1,346 @@
+'use strict';
+
+const acBase = Android.apiBase().replace(/\/+$/, '');
+const acSessionKey = 'auth.session.' + (acBase ? 'remote' : 'device');
+const acUserKey = 'auth.device.accounts';
+function acRead(key, fallback) {
+  const value = Android.loadData(key);
+  return value ? JSON.parse(value) : fallback;
+}
+function acStore(key, value) {
+  if (!Android.saveData(key, JSON.stringify(value))) throw new Error('本机存储空间不足，未能保存。');
+}
+let acSession = acRead(acSessionKey, null);
+if (acSession && (acSession.base !== acBase || (acBase && acSession.expires <= Date.now()))) acSession = null;
+let acLoginName = acSession?.name || '', acRecovery = '', acHint = '', acFeedbackStatus = '';
+// A register request may finish after the user navigates away. Show its code
+// on the next successful sign-in to the same server account in this run.
+const acPendingRecovery = new Map();
+let acRecoverBack = 'login', acLogoutBack = 'me';
+
+function acSessionActive() {
+  return Boolean(acSession && (!acBase || acSession.expires > Date.now()));
+}
+function acCurrent() { return acSessionActive() ? acSession.name : ''; }
+function acLocalKey(key) {
+  return key + ':' + (acSessionActive() ? (acBase ? 'remote.' + acSession.id : 'device.' + acSession.name) : 'signedout');
+}
+function acRefreshLibrary() {
+  if (typeof rdSwitchUser === 'function') rdSwitchUser();
+  if (typeof wrSwitchUser === 'function') wrSwitchUser();
+}
+function acSwitch(next) {
+  acStore(acSessionKey, next);
+  acSession = next;
+  acRefreshLibrary();
+  if (next && acBase) acScheduleFlush(0);
+}
+function acEsc(text) {
+  return String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function acLabel() { return acCurrent(); }
+function acNode(field) { return document.getElementById('ac-' + field); }
+function acMessage(message) {
+  const node = acNode('message');
+  if (node) { node.textContent = message; node.hidden = !message; }
+}
+function acRandom(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), n => n.toString(16).padStart(2, '0')).join('');
+}
+async function acProof(value, salt) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(value), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({name:'PBKDF2',salt:encoder.encode(salt),iterations:210000,hash:'SHA-256'}, key, 256);
+  return Array.from(new Uint8Array(bits), n => n.toString(16).padStart(2,'0')).join('');
+}
+function acGo(id) { acHint = ''; go(id); }
+function acOpenRecover(origin) { acRecoverBack = origin; acGo('recover'); }
+function acOpenLogout(origin) { acLogoutBack = origin; acGo('logout'); }
+
+async function acApi(path, body, session = null) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (session) headers.Authorization = 'Bearer ' + session.token;
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(acBase + '/api/' + path, {
+      method:body === undefined ? 'GET':'POST', headers, body:JSON.stringify(body), signal:controller.signal, cache:'no-store', credentials:'omit', redirect:'error'
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (session && session === acSession && [401,403].includes(response.status)) {
+        acSwitch(null); acHint = result.error || '登录状态已失效。'; go('login');
+      }
+      throw Object.assign(new Error(result.error || '请求未完成。'), {status:response.status});
+    }
+    return result;
+  } catch (error) {
+    if (!error.status) throw new Error('暂时无法连接账号服务，请检查网络后重试。');
+    throw error;
+  } finally { clearTimeout(timeout); }
+}
+function acOnlineSession(data) {
+  return {base:acBase, id:data.id, name:data.name, token:data.token, expires:data.expires};
+}
+async function acSubmit(form, run) {
+  const button = form.querySelector('[type=submit]');
+  if (button.disabled) return;
+  button.disabled = true;
+  try { await run(); }
+  catch (error) { if (form.isConnected) acMessage(error.message); }
+  finally { button.disabled = false; }
+}
+function acSignIn(form) {
+  return acSubmit(form, async () => {
+    const name = form.elements.user.value.trim().toLowerCase(), password = form.elements.password.value;
+    let next;
+    if (acBase) {
+      const data = await acApi('login', {name,password});
+      next = acOnlineSession(data);
+      if (!form.isConnected) { acApi('logout',{},next).catch(() => {}); return; }
+    } else {
+      const row = acRead(acUserKey, {})[name];
+      const proof = row?.salt && await acProof(password,row.salt);
+      if (!form.isConnected) return;
+      if (!proof || proof !== acRead(acUserKey,{})[name]?.password) throw new Error('账号或密码有误，请重新输入。');
+      next = {base:'',name};
+    }
+    acSwitch(next); acLoginName = name;
+    acRecovery = acPendingRecovery.get(next.id) || '';
+    acPendingRecovery.delete(next.id);
+    acGo(acRecovery ? 'recoveryCode' : 'home'); acFlush();
+  });
+}
+function acSignUp(form) {
+  return acSubmit(form, async () => {
+    const name = form.elements.user.value.trim().toLowerCase(), password = form.elements.password.value;
+    if (!/^[a-z0-9_]{4,24}$/.test(name) || ['constructor','prototype','__proto__'].includes(name)) throw new Error('请用 4–24 位字母、数字或下划线设置账号。');
+    if (password.length < 8 || password.length > 96) throw new Error('请设置 8–96 位密码。');
+    if (password !== form.elements.confirmation.value) throw new Error('两次输入的密码不同。');
+    let next;
+    if (acBase) {
+      const data = await acApi('register',{name,password});
+      next = acOnlineSession(data);
+      if (!form.isConnected) {
+        acPendingRecovery.set(next.id,data.recovery);
+        acApi('logout',{},next).catch(() => {}); return;
+      }
+      acRecovery = data.recovery;
+    } else {
+      const salt = acRandom(16), code = acRandom(8).toUpperCase().match(/.{4}/g).join('-');
+      const [secret,recovery] = await Promise.all([acProof(password,salt),acProof(code,salt)]);
+      if (!form.isConnected) return;
+      const users = acRead(acUserKey, {});
+      if (Object.prototype.hasOwnProperty.call(users,name)) throw new Error('这个账号已经存在，请换一个账号名。');
+      users[name] = {salt,password:secret,recovery};
+      acStore(acUserKey,users); acRecovery = code; next = {base:'',name};
+    }
+    acLoginName = name;
+    try { acSwitch(next); } finally { acGo('recoveryCode'); }
+  });
+}
+function acReset(form) {
+  return acSubmit(form, async () => {
+    const name = form.elements.user.value.trim().toLowerCase(), recovery = form.elements.recovery.value.trim().toUpperCase();
+    const password = form.elements.password.value;
+    if (password.length < 8 || password.length > 96) throw new Error('请设置 8–96 位新密码。');
+    if (acBase) await acApi('recover',{name,recovery,password});
+    else {
+      const row = acRead(acUserKey,{})[name];
+      if (!row?.salt || await acProof(recovery,row.salt) !== row.recovery) throw new Error('请核对账号和恢复码。');
+      const secret = await acProof(password,row.salt);
+      if (!form.isConnected) return;
+      const users = acRead(acUserKey,{}), latest = users[name];
+      if (latest?.salt !== row.salt || latest.recovery !== row.recovery || latest.password !== row.password) throw new Error('账号信息已更新，请重新提交。');
+      latest.password = secret; acStore(acUserKey,users);
+    }
+    if (!form.isConnected) return;
+    acLoginName = name; acSwitch(null); acHint = '密码已更新，请用新密码登录。'; go('login');
+  });
+}
+function acLogout() {
+  const old = acSession;
+  try {
+    acLoginName = acCurrent(); acRecovery = ''; acSwitch(null);
+    acHint = '已退出登录。'; go('login');
+    if (acBase && old) acApi('logout',{},old).catch(() => {});
+  } catch (e) { acHint = e.message; }
+}
+const acUsageActions = new Set([
+  'app_open','shelf_search','shelf_filter','shelf_sort','book_remove','import_start','encoding_change',
+  'read_open','page_turn','toc_jump','book_search','bookmark_add','bookmark_remove','bookmark_jump',
+  'theme_change','font_change','spacing_change','work_create','chapter_add','chapter_edit','chapter_reorder',
+  'work_trash','chapter_trash','work_restore','chapter_restore','work_preview','export_start',
+  'backup_save','backup_restore','storage_open'
+]);
+const acOpenedAccounts = new Set();
+const acFlushing = new Map(), acRetry = new Map();
+const acUsageMaxAge = 31 * 86400000, acUsageLimit = 2000;
+let acFlushTimer, acFlushDue = 0;
+function acCanFlush() {
+  // adb reverse reaches the local operations service over USB even with Wi-Fi off.
+  const reachable = window.navigator?.onLine !== false || acBase === 'http://127.0.0.1:8787';
+  return acBase && acSessionActive() && !document.hidden && reachable;
+}
+function acScheduleFlush(delay) {
+  if (!acCanFlush()) return;
+  const due = Date.now() + delay;
+  if (acFlushDue && acFlushDue <= due) return;
+  clearTimeout(acFlushTimer);
+  acFlushDue = due;
+  acFlushTimer = setTimeout(() => {
+    acFlushDue = 0;
+    acFlush().catch(() => {});
+  }, delay);
+}
+function acUsage(action) {
+  if (!acBase || !acSessionActive() || !acUsageActions.has(action)) return false;
+  try {
+    const key = acLocalKey('auth.outbox'), entries = acRead(key,[]);
+    entries.push({path:'usage', body:{event:acRandom(16), action, at:new Date().toISOString()}});
+    acStore(key, acTrimUsage(entries));
+    acScheduleFlush(100);
+    return true;
+  } catch { return false; }
+}
+function acVisit(id, previous) {
+  if (!acBase || !acSessionActive()) return;
+  if ((!publicPages.has(id) || id === 'recoveryCode') && !acOpenedAccounts.has(acSession.id) && acUsage('app_open')) {
+    acOpenedAccounts.add(acSession.id);
+  }
+  if (id === 'storage' && id !== previous) acUsage('storage_open');
+}
+function acValidUsage(body) {
+  const at = Date.parse(body?.at);
+  return body && /^[a-f0-9]{32}$/.test(body.event) && acUsageActions.has(body.action)
+    && Number.isFinite(at) && Date.now() - at <= acUsageMaxAge;
+}
+// Limit only the usage backlog, even when the device stays offline for weeks.
+function acTrimUsage(entries) {
+  const kept = [];
+  let count = 0;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry) continue;
+    if (entry.path === 'usage') {
+      if (count >= acUsageLimit || !acValidUsage(entry.body)) continue;
+      count++;
+    }
+    kept.push(entry);
+  }
+  return kept.reverse();
+}
+async function acDrain(key, session) {
+  while (acCanFlush() && session === acSession) {
+    const entries = acRead(key,[]);
+    const pending = acTrimUsage(entries);
+    if (pending.length !== entries.length) acStore(key,pending);
+    const now = Date.now();
+    let wait = Infinity, entry;
+    for (const path of ['feedback','metrics','usage']) {
+      const head = pending.find(e => e.path === path);
+      if (!head) continue;
+      const delay = (acRetry.get(key + '/' + path)?.after || 0) - now;
+      if (delay <= 0) { entry = head; break; }
+      wait = Math.min(wait, delay);
+    }
+    if (!entry) {
+      if (Number.isFinite(wait)) acScheduleFlush(wait);
+      break;
+    }
+    const channel = key + '/' + entry.path;
+    try {
+      const {event, action, at} = entry.body;
+      await acApi(entry.path,entry.path === 'usage' ? {event, action, at} : entry.body,session);
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) break;
+      const permanent = [400,404,409,413,422].includes(error.status);
+      if (entry.path !== 'usage' || !permanent) {
+        const delay = error.status === 429 ? 60000 : Math.min(60000,(acRetry.get(channel)?.delay || 1000)*2);
+        acRetry.set(channel,{delay, after:Date.now()+delay});
+        continue;
+      }
+    }
+    if (entry.path === 'usage') acRetry.set(channel,{after:Date.now()+400});
+    else acRetry.delete(channel);
+    // Another operation or a new session can append to this account's queue during the request.
+    acStore(key, acRead(key,[]).filter(e => e.path !== entry.path || e.body?.event !== entry.body.event));
+  }
+}
+async function acFlush() {
+  if (!acCanFlush()) return;
+  const key = acLocalKey('auth.outbox'), session = acSession;
+  if (acFlushing.has(key)) return acFlushing.get(key);
+  const flush = acDrain(key,session);
+  acFlushing.set(key,flush);
+  try { await flush; } finally {
+    acFlushing.delete(key);
+    if (session !== acSession && acSessionActive() && key === acLocalKey('auth.outbox')) acScheduleFlush(0);
+  }
+}
+function acSendFeedback(form) {
+  return acSubmit(form, async () => {
+    const content = form.elements.feedback.value.trim(), category = form.elements.category.value;
+    if (!content || content.length > 500) throw new Error('请填写 1–500 字的反馈内容。');
+    const key = acLocalKey(acBase ? 'auth.outbox' : 'auth.feedback'), entries = acRead(key,[]);
+    const event = acRandom(16);
+    if (acBase) entries.push({path:'feedback',body:{event,category,content}});
+    else entries.push({event,category,content,created:Date.now()});
+    acStore(key,entries);
+    const session = acSession;
+    await acFlush();
+    if (!form.isConnected || session !== acSession) return;
+    acFeedbackStatus = !acBase ? '反馈已保存在此设备的当前账号下。' : acRead(key,[]).some(x => x.body.event === event) ? '反馈已暂存，联网后会自动提交。' : '反馈已提交，运营人员可以查看并处理。';
+    acGo('feedbackDone');
+  });
+}
+function acMetric(kind, code) {
+  if (!acBase || !acSessionActive() || !['import','export'].includes(kind)) return;
+  const known = ['ok','invalid_epub','empty_txt','unsupported','storage','io','invalid','encoding','limit','other'];
+  const key = acLocalKey('auth.outbox'), entries = acRead(key,[]);
+  entries.push({path:'metrics',body:{event:acRandom(16),kind,code:known.includes(code)?code:'other'}});
+  try { acStore(key,entries); acFlush().catch(() => {}); } catch {}
+}
+function acCheckSession() {
+  if (!acCanFlush()) return;
+  acApi('session',undefined,acSession).catch(() => {});
+  acScheduleFlush(0);
+}
+document.addEventListener('DOMContentLoaded', () => { acRefreshLibrary(); acCheckSession(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) acCheckSession(); });
+window.addEventListener('online',acCheckSession);
+function acShelfCount() { return typeof rdEntries === 'function' ? rdEntries().length : 0; }
+function acReveal(button){
+  const input=button.parentNode.querySelector('input');
+  const show=input.type==='password';
+  input.type=show?'text':'password';
+  button.innerHTML=ic(show?'eye-off':'eye',18);
+  button.setAttribute('aria-label',show?'隐藏密码':'显示密码');
+}
+function acField(name,label,opts={}){
+  let type=opts.password?'password':'text';
+  return '<label class="ac-field" for="ac-'+name+'">'+label+'</label><div class="ac-fieldbox"><input type="'+type+'" id="ac-'+name+'" name="'+name+'" value="'+acEsc(opts.value||'')+'" placeholder="'+acEsc(opts.placeholder||'')+'" autocomplete="'+(opts.complete||'off')+'" '+(opts.min?'minlength="'+opts.min+'" ':'')+'maxlength="'+(opts.max||96)+'" spellcheck="false" required>'+(opts.password?'<button type="button" class="ac-reveal" aria-label="显示密码" onclick="acReveal(this)">'+ic('eye',18)+'</button>':'')+'</div>';
+}
+function acAlert(){return '<p id="ac-message" class="ac-alert" role="status" '+(acHint?'':'hidden')+'>'+acEsc(acHint)+'</p>';}
+function acBrand(cls){return '<img class="'+cls+'" src="'+logo+'" alt="周末读书">';}
+function acTrash(origin){
+  if(typeof wrOpenTrash === 'function') wrOpenTrash(origin); else acGo('trash');
+}
+function acRow(icon,title,target,detail='',origin=''){
+  const action = target==='trash' ? "acTrash('"+(origin||'me')+"')" : "acGo('"+target+"')";
+  return '<button class="ac-row" onclick="'+action+'"><span class="ac-rowicon">'+ic(icon,20)+'</span><span>'+title+'</span><small>'+acEsc(detail)+'</small>'+ic('chevron-right',16)+'</button>';
+}
+function acTitle(title,subtitle){return '<div class="ac-title"><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'</div>';}
+Object.assign(pages,{
+  splash:()=>'<button class="ac-splash" aria-label="进入周末读书" onclick="go(acSessionActive()?\'home\':\'login\')">'+acBrand('ac-splashmark')+'<span class="ac-splashfoot">轻点进入 '+ic('arrow-right',14)+'</span></button>',
+  login:()=>'<main class="pagebody ac-auth ac-login">'+acBrand('ac-loginmark')+acTitle('登录周末读书',(acBase?'登录后，继续读书或写作。':'使用本机账号，继续读书或写作。'))+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
+  register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'注册后可在联网设备上验证账号。书稿保存在本机。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账号',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
+  recoveryCode:()=>'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('key-round',26)+'</div>'+acTitle('保存你的恢复码','忘记密码时，用账号和这组恢复码重设密码。')+'<div class="ac-code">'+acEsc(acRecovery)+'</div><p class="ac-note">请抄下或截图保存，离开此页后将隐藏恢复码。</p><button class="primary ac-full ac-submit" onclick="acRecovery=\'\';acGo(\'home\')">已保存，进入书架</button></main>',
+  recover:()=>topbar('找回密码',acRecoverBack)+'<main class="pagebody ac-auth">'+acTitle('重设密码','使用注册时保存的恢复码验证身份。')+'<form onsubmit="event.preventDefault();acReset(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('recovery','恢复码',{placeholder:'输入保存的四组字符',max:24})+acField('password','新密码',{placeholder:'设置至少 8 位新密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">重设密码</button></form></main>',
+  me:()=>'<main class="pagebody ac-me"><div class="ac-mehead"><div class="ac-mehair"></div><h1>我的</h1></div><button class="ac-profile" onclick="acGo(\'account\')"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>账号 '+acEsc(acCurrent())+'</small></span>'+ic('chevron-right',18)+'</button><div class="ac-group"><h2>本机资料</h2>'+acRow('hard-drive','本机存储','storage')+acRow('trash-2','回收站','trash')+'</div><div class="ac-group"><h2>账号与帮助</h2>'+acRow('user-round','账号信息','account')+acRow('message-square','意见反馈','feedback')+'</div><button class="ac-signout" onclick="acOpenLogout(\'me\')">'+ic('log-out',17)+'退出登录</button></main>'+tabs('me'),
+  account:()=>topbar('账号信息','me')+'<main class="pagebody ac-detail"><div class="ac-profile ac-noclick"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>当前登录账号</small></span></div><dl class="ac-dl"><div><dt>账号</dt><dd>'+acEsc(acCurrent())+'</dd></div><div><dt>登录方式</dt><dd>账号密码</dd></div></dl>'+(acBase?'<p class="ac-note">运营后台会记录此账号使用功能的时间、操作类别，以及导入或导出失败时的错误类型。书名、搜索词和正文保存在本机。</p>':'')+'<button class="ac-row ac-plainrow" onclick="acOpenRecover(\'account\')"><span>重设密码</span>'+ic('chevron-right',16)+'</button><button class="secondary ac-full ac-submit" onclick="acOpenLogout(\'account\')">退出登录</button></main>',
+  logout:()=>topbar('退出登录',acLogoutBack)+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('log-out',26)+'</div>'+acTitle('退出当前账号？','书架、阅读进度和草稿将保留在这台设备。再次登录 '+acEsc(acCurrent())+' 即可继续。')+'<button class="primary ac-full ac-submit" onclick="acLogout()">确认退出</button><button class="secondary ac-full ac-follow" onclick="acGo(acLogoutBack)">留在这里</button></main>',
+  storage:()=>topbar('本机存储','me')+'<main class="pagebody ac-detail"><div class="ac-storagehead"><span class="ac-storageico">'+ic('hard-drive',27)+'</span><div><h1>本机书库</h1><p>归属账号 '+acEsc(acCurrent())+'</p></div></div><div class="ac-group"><h2>资料管理</h2>'+acRow('book-open','书架藏书','home',acShelfCount()+' 本')+acRow('notebook-pen','我的草稿','studio')+acRow('archive','作品备份','wrBackup')+acRow('trash-2','回收站','trash','','storage')+'</div><p class="ac-note">书和草稿保存在当前设备。换账号会打开各自的书库，清除应用数据会移除本机资料。</p></main>',
+  feedback:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth">'+acTitle('写下你的反馈','遇到问题时，请说明你刚才在哪一页、做了什么操作。')+'<form onsubmit="event.preventDefault();acSendFeedback(this)"><label class="ac-field" for="ac-category">反馈类型</label><select class="ac-select" name="category" id="ac-category"><option>使用问题</option><option>功能建议</option><option>其他</option></select><label class="ac-field" for="ac-feedback">反馈内容</label><textarea class="ac-textarea" name="feedback" id="ac-feedback" placeholder="请输入反馈内容" maxlength="500" required oninput="acNode(\'count\').textContent=this.value.length+\' / 500\'"></textarea><div class="ac-count" id="ac-count">0 / 500</div>'+acAlert()+'<button class="primary ac-full ac-submit" type="submit">提交反馈</button></form></main>',
+  feedbackDone:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('check',26)+'</div>'+acTitle('已记录反馈',acFeedbackStatus)+'<button class="primary ac-full ac-submit" onclick="acGo(\'me\')">返回我的</button></main>'
+});

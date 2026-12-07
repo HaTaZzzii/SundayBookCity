@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>管理员登录 · 周末读书运营后台</title>
+<link rel="icon" href="/admin/logo.png" type="image/png">
+<style>
+:root {
+  color-scheme:light;
+  --ink:#243e3e;
+  --teal:#244b50;
+  --muted:#526962;
+  --paper:#fbfaf5;
+  --line:#bbc9c1;
+  --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+}
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif }
+button,input { font:inherit }
+button { cursor:pointer }
+:focus-visible { outline:3px solid #9a6733; outline-offset:3px }
+[hidden] { display:none !important }
+main { min-height:100vh; min-height:100svh; display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr) }
+.shelf { background:#e0ebe3; display:grid; place-items:center; overflow:hidden; padding:72px 35px }
+.book { width:clamp(208px,62%,356px); aspect-ratio:.72; position:relative; isolation:isolate; transform:rotate(-7deg) }
+.leaves,.jacket { position:absolute; inset:0 }
+.leaves {
+  transform:translate(5px,8px);
+  border:1px solid #71817a; border-radius:4px 12px 9px 5px;
+  box-shadow:1px 2px 0 #788d80,3px 5px 0 #426562,14px 25px 30px -11px #294d455a;
+  background:repeating-linear-gradient(to bottom,#c6cabc 0 1px,#efefdf 1px 3px);
+}
+.jacket {
+  display:grid; align-content:center; padding:12% 13% 14% 20%;
+  border-radius:5px 11px 9px 6px; border:1px solid #24494a;
+  background:repeating-linear-gradient(17deg,transparent 0 2px,#ffffff05 2px 3px),repeating-linear-gradient(98deg,#335e5e 0 1px,#31595a 1px 3px);
+  box-shadow:inset 0 1px 1px #ffffff44,inset -2px -2px 2px #0e333a55;
+}
+.jacket::before {
+  content:""; position:absolute; inset:0 auto 0 0; width:9%;
+  background:linear-gradient(90deg,#234746,#3a6463 58%,#244a4a 84%,#44706a 98%); border-radius:5px 0 0 5px;
+}
+.jacket::after { content:""; position:absolute; inset:6% 7% 6% 15%; border:1px solid #acbfa076; border-radius:1px 5px 4px 1px; pointer-events:none }
+.plate { background:#eaf0ed; border:3px double #819a85; border-radius:50% 50% 3px 3px / 27% 27% 3px 3px; overflow:hidden; display:grid; place-items:center; aspect-ratio:.89 }
+.plate img { width:112%; display:block; max-width:none }
+.ribbon { position:absolute; z-index:1; width:7.2%; height:15%; top:0; right:14%; background:#d4ab75; box-shadow:inset 3px 0 #c59b64,inset -2px 0 #e6bc88; clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%) }
+.access { display:grid; place-items:center; padding:56px clamp(32px,6vw,112px) }
+.inner { width:100%; max-width:390px }
+.identity { display:flex; align-items:center; gap:12px; margin-bottom:39px; font-size:14px; font-weight:600; color:#375b55 }
+.wordmark { font:700 21px/1.35 var(--serif); letter-spacing:.045em }
+.divider { width:1px; height:17px; background:#a7b8ac }
+.pocket-logo { display:none }
+h1 { margin:0; font:700 clamp(32px,3.6vw,48px)/1.25 var(--serif); letter-spacing:.035em }
+form { margin-top:32px }
+.field + .field { margin-top:20px }
+label { display:block; margin-bottom:7px; font-size:14px; font-weight:650 }
+.entry { display:flex; align-items:center; min-height:50px; border:1px solid var(--line); border-radius:6px; background:#fffefa }
+.entry:focus-within { outline:2px solid var(--teal); outline-offset:1px }
+input { min-width:0; flex:1; width:100%; border:none; border-radius:inherit; background:transparent; color:var(--ink); padding:11px 14px }
+input:focus { outline:none }
+input::placeholder { color:#718178; opacity:1 }
+.reveal { border:none; border-radius:3px; background:transparent; color:var(--muted); font-size:14px; font-weight:600; min-width:53px; min-height:44px; margin:2px 3px 2px 0 }
+.reveal:hover { color:var(--teal); background:#edf1e9 }
+.reveal:focus-visible { outline-offset:-3px }
+.action { display:block; width:100%; min-height:51px; margin-top:28px; border:0; border-radius:6px; background:var(--teal); color:white; font-weight:650; letter-spacing:.04em }
+.action:hover { background:#193e43 }
+.action:disabled { background:#536b65; cursor:wait }
+.status { margin:16px 0 0; background:#e6efe7; border-left:3px solid #51816b; padding:8px 12px; font-size:14px }
+.status.error { background:#f8ebe5; color:#803b2c; border-color:#a95440 }
+.status:empty { display:none }
+@media (max-width:750px) {
+  main { display:block }
+  .shelf { display:none }
+  .access { min-height:100vh; min-height:100svh; place-items:start center; padding:clamp(30px,11vh,88px) clamp(20px,7vw,52px) 36px; border-top:5px solid var(--teal) }
+  .pocket-logo { display:block; width:44px; height:44px; border-radius:9px; object-fit:cover }
+  .identity { margin-bottom:clamp(28px,7vh,52px); gap:10px }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="shelf" aria-hidden="true">
+    <div class="book"><div class="leaves"></div><div class="jacket"><div class="plate"><img src="/admin/logo.png" alt=""></div></div><div class="ribbon"></div></div>
+  </div>
+  <section class="access" aria-labelledby="heading">
+    <div class="inner">
+      <div class="identity"><img class="pocket-logo" src="/admin/logo.png" alt=""><span class="wordmark">周末读书</span><span class="divider" aria-hidden="true"></span><span>运营后台</span></div>
+      <h1 id="heading">管理员登录</h1>
+      <p id="notice" class="status" role="status"></p>
+      <form id="login" action="/admin/login" method="post">
+        <div class="field">
+          <label for="account">管理员账号</label>
+          <div class="entry"><input id="account" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入管理员账号" required></div>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <div class="entry"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required><button type="button" id="reveal" class="reveal" aria-controls="password" aria-label="显示密码">显示</button></div>
+        </div>
+        <p id="error" class="status error" role="alert"></p>
+        <button type="submit" id="submit" class="action">登录后台</button>
+        <noscript><p>请在浏览器中启用 JavaScript，再登录后台。</p></noscript>
+      </form>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const form = document.getElementById('login');
+const account = document.getElementById('account');
+const password = document.getElementById('password');
+const reveal = document.getElementById('reveal');
+const notice = document.getElementById('notice');
+const error = document.getElementById('error');
+const submit = document.getElementById('submit');
+const reason = new URLSearchParams(location.search).get('reason');
+if (reason === 'expired') notice.textContent = '登录已过期，请重新登录。';
+if (reason === 'signedout') notice.textContent = '已退出运营后台。';
+
+function showPassword(visible) {
+  password.type = visible ? 'text' : 'password';
+  reveal.textContent = visible ? '隐藏' : '显示';
+  reveal.setAttribute('aria-label', visible ? '隐藏密码' : '显示密码');
+}
+reveal.addEventListener('click', () => showPassword(password.type === 'password'));
+form.addEventListener('input', () => { error.textContent = ''; });
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    password.value = '';
+    showPassword(false);
+    location.reload();
+  }
+});
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (submit.disabled) return;
+  const username = account.value.trim();
+  if (!username) {
+    error.textContent = '请输入管理员账号。';
+    account.focus();
+    return;
+  }
+  notice.textContent = '';
+  error.textContent = '';
+  submit.disabled = true;
+  submit.textContent = '正在登录…';
+  let navigating = false;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(form.action, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password: password.value }),
+      signal: controller.signal
+    });
+    if (response.status === 401) {
+      error.textContent = '账号或密码不正确，请核对后再试。';
+      password.focus();
+      password.select();
+    } else if (response.status === 429) {
+      const retry = Number(response.headers.get('Retry-After'));
+      error.textContent = retry > 0 && Number.isFinite(retry)
+        ? '登录尝试过于频繁，请在 ' + Math.ceil(retry) + ' 秒后重试。'
+        : '登录尝试过于频繁，请稍后重试。';
+    } else if (response.ok && (await response.json()).ok === true) {
+      showPassword(false);
+      location.replace('/admin');
+      navigating = true;
+    } else {
+      error.textContent = '后台暂时无法完成登录，请稍后重试。';
+    }
+  } catch {
+    error.textContent = '无法连接后台，请检查网络或后台服务后重试。';
+  } finally {
+    clearTimeout(timeout);
+    if (!navigating) {
+      submit.disabled = false;
+      submit.textContent = '登录后台';
+    }
+  }
+});
+</script>
+</body>
+</html>

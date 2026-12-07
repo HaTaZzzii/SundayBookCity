@@ -1,0 +1,26 @@
+[Unit]
+Description=Weekend Reader API and Operations
+After=network.target
+
+[Service]
+Type=simple
+User=weekend-reader
+Group=weekend-reader
+WorkingDirectory=/opt/weekend-reader/current/server
+ExecStart=/usr/bin/node-22 /opt/weekend-reader/current/server/server.mjs
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=DB_PATH=/var/lib/weekend-reader/weekend.sqlite
+EnvironmentFile=/etc/weekend-reader/service.env
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/weekend-reader
+
+[Install]
+WantedBy=multi-user.target

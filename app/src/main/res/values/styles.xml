@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">周末读书</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#EAF1EF</item>
+        <item name="android:colorAccent">#284E55</item>
+    </style>
+</resources>

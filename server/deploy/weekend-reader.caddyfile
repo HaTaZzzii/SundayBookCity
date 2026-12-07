@@ -1,0 +1,19 @@
+admin.aisunna.cn {
+	redir / /admin 302
+	@admin path /admin /admin/*
+	handle @admin {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+}
+
+api.aisunna.cn {
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+}

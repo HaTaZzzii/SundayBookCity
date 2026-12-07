@@ -1,0 +1,16 @@
+{
+  "name": "weekend-reader-server",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "db:init": "node server.mjs --init-db",
+    "db:migrate": "node migrate-database.mjs",
+    "test": "node --test *.test.mjs",
+    "local": "node local-operations.mjs"
+  }
+}

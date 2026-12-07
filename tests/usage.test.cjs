@@ -1,0 +1,248 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+
+const scripts = ['icons','app','account','write','read'].map(name => new vm.Script(
+  fs.readFileSync(path.join(__dirname,'../app/src/main/assets', name + '.js'),'utf8'), { filename:name+'.js' }
+));
+const base = 'https://reader.example.test';
+function session(id) {
+  return { id, name:id, token:'token-' + id, expires:Date.now() + 86400000, base };
+}
+const key = id => 'auth.outbox:remote.' + id;
+function device(records = new Map(), onlineBase = base) {
+  const elements = new Map(), requests = [], failures = [];
+  const document = {
+    hidden:false, addEventListener() {}, querySelector() { return null; },
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id,{ isConnected:true, value:'', querySelector:() => null });
+      return elements.get(id);
+    }
+  };
+  const Android = {
+    apiBase:() => onlineBase, loadData:k => records.get(k) || '',
+    saveData(k,v) { records.set(k,v); return true; },
+    useLibrary(){}, setBarsDark(){}, pickBook(){}, createDocument(){}, pickBackup(){},
+    deleteBook(){}, commitBook(){return '';}, discardBook(){}, readPage(){return '正文';}
+  };
+  const ctx = vm.createContext({
+    Android, document, crypto:webcrypto, Blob, TextEncoder, AbortController, navigator:{onLine:false},
+    alert(){}, addEventListener(){}, setTimeout, clearTimeout,
+    async fetch(url,options) {
+      const name = url.split('/').pop(), body = JSON.parse(options.body || 'null');
+      requests.push({name, body, auth:options.headers.Authorization});
+      const i = failures.findIndex(f => f.name === name), status = i < 0 ? 200 : failures.splice(i,1)[0].status;
+      return {status,ok:status === 200,json:async () => ({})};
+    }
+  });
+  ctx.window = ctx;
+  for (const script of scripts) script.runInContext(ctx);
+  const run = code => vm.runInContext(code,ctx);
+  ctx.acRefreshLibrary();
+  return {
+    ctx, run, Android, requests, records, failures, node:id => document.getElementById(id),
+    login(id) { ctx.acSwitch(session(id)); },
+    queue(id='first') { return JSON.parse(records.get(key(id)) || '[]'); },
+    actions(id) { return this.queue(id).filter(e => e.path === 'usage').map(e => e.body.action); },
+    offline() { ctx.navigator.onLine=false; run('clearTimeout(acFlushTimer);acFlushDue=0'); }
+  };
+}
+
+test('reader and shelf count explicit actions and never send search, file or book data',async () => {
+  const d = device(), a = d.ctx;
+  d.login('first');
+  a.go('home'); a.go('home');
+  a.go('shelfSearch');
+  a.rdTypeShelfSearch('私'); a.rdTypeShelfSearch('私人书名'); a.go('shelfSearch');
+  a.rdSet('filter','导入','home'); a.rdSet('filter','导入','home'); a.rdSet('order','name','home');
+  a.rdOpen('sample-mountain'); a.go('reader');
+  a.rdGoPage(1,'page_turn'); a.rdGoPage(1,'page_turn');
+  a.rdLeave('toc');
+  assert.match(d.node('screen').innerHTML,/rdGoPage\(2,'toc_jump'\)/);
+  a.rdGoPage(2,'toc_jump'); a.rdToggleMark(); a.rdJumpMark(0); a.rdToggleMark(); a.rdJumpMark(0);
+  a.rdSet('theme','dark','readSettings'); a.rdSet('size',22,'readSettings'); a.rdSet('leading',1.6,'readSettings');
+  a.go('bookSearch'); await a.rdFind(''); await a.rdFind('私人搜索'); await a.rdFind('私人搜索',true);
+  a.rdStartImport(); a.rdChooseFile(); a.rdChooseFile(); a.bookPickFailed('');
+  assert.ok(!d.queue().some(e => e.path === 'metrics'));
+  a.rdChooseFile();
+  const book = {id:'a'.repeat(64),title:'私人书名',kind:'TXT',filename:'秘密.txt',author:'笔名',encoding:'UTF-8',canRecode:true,
+    pageCount:2,chapters:[],preview:'私人正文',noChapters:true,size:42};
+  a.bookPicked(book);
+  d.Android.recodeBook = (_,encoding) => ({...book, encoding});
+  a.rdRecode('GB18030'); a.rdRecode('GB18030'); a.rdCommit(); a.rdAskRemove(book.id); a.rdRemove(); a.rdRemove();
+  a.go('storage'); a.go('storage');
+  assert.deepEqual(d.actions(),[
+    'app_open','shelf_search','shelf_filter','shelf_sort','read_open','page_turn','toc_jump',
+    'bookmark_add','bookmark_jump','bookmark_remove','theme_change','font_change','spacing_change',
+    'book_search','import_start','import_start','encoding_change','book_remove','storage_open'
+  ]);
+  assert.deepEqual(d.queue().filter(e => e.path === 'metrics').map(e => [e.body.kind,e.body.code]),[['import','ok']]);
+  const ids = new Set();
+  for (const {body} of d.queue().filter(e => e.path === 'usage')) {
+    assert.deepEqual(Object.keys(body).sort(),['action','at','event']);
+    assert.match(body.event,/^[a-f0-9]{32}$/);
+    assert.equal(new Date(body.at).toISOString(),body.at);
+    assert.ok(!ids.has(body.event)); ids.add(body.event);
+  }
+  assert.doesNotMatch(JSON.stringify(d.queue()),/私人|秘密|笔名|token-/);
+});
+
+test('manuscript mutations count once on durable success, and an editor session counts only its first change',() => {
+  const d = device(), a = d.ctx;
+  d.login('first'); a.go('studio');
+  d.node('wr-new-title').value = '我的草稿'; d.node('wr-new-author').value = '笔名';
+  a.wrCreate({preventDefault() {}});
+  const book = a.wrBook(), id = book.id, c1 = book.chapters[0].id;
+  a.wrAdd();
+  const c2 = a.wrChapter().id;
+  d.node('wr-title').value = a.wrChapter().title; d.node('wr-text').value = '';
+  a.wrTyping();
+  d.node('wr-text').value = '这段私密正文不能联网传输';
+  const save = d.Android.saveData;
+  d.Android.saveData = () => false;
+  a.wrTyping(); a.wrReorder(c2,-1);
+  assert.equal(d.actions().includes('chapter_edit'),false);
+  d.Android.saveData = save;
+  a.wrTyping(); a.wrTyping(); d.node('wr-title').value = '改标题'; a.wrTyping();
+  a.wrPreview('editor'); a.wrPreviewChapter(c1); a.wrBack('preview'); a.wrTyping();
+  a.wrEdit(c2); d.node('wr-title').value = '再改'; a.wrTyping();
+  a.wrReorder(c2,-1); a.wrReorder(c2,-1);
+  a.wrRemove('chapter',c1); a.wrRemove('book',id);
+  a.wrRestore(d.run("wrState.trash.find(t => t.kind==='book').id"));
+  a.wrRestore(d.run("wrState.trash.find(t => t.kind==='chapter').id"));
+  a.rdOpen('wr__'+id);
+  a.wrWriteTxt(); a.wrWriteTxt(); a.documentSaved(false,'');
+  a.wrWriteTxt(); a.documentSaved(true,'已导出');
+  a.wrBackupWrite(); a.documentSaved(false,'');
+  a.wrBackupWrite(); a.documentSaved(true,'已保存');
+  a.wrPickBackup(); a.backupPicked('invalid');
+  a.wrPickBackup(); a.backupPicked(JSON.stringify({format:'weekend-reader/works',version:1,books:[book]}));
+  assert.deepEqual(d.actions(),[
+    'app_open','work_create','chapter_add','chapter_edit','work_preview','chapter_edit','chapter_reorder',
+    'chapter_trash','work_trash','work_restore','chapter_restore','read_open','export_start','export_start','backup_save','backup_restore'
+  ]);
+  assert.deepEqual(d.queue().filter(e => e.path === 'metrics').map(e => [e.body.kind,e.body.code]),[['export','ok']]);
+  assert.doesNotMatch(JSON.stringify(d.queue()),/私人|我的草稿|改标题|私密正文|笔名/);
+});
+
+test('offline queues survive restart and login switching, and device accounts generate no usage',async () => {
+  const d = device(), a = d.ctx;
+  d.login('first'); a.go('recoveryCode'); a.go('home'); a.go('me');
+  d.login('second'); a.go('home'); a.go('storage');
+  d.login('first'); a.go('home'); a.go('storage');
+  a.acSwitch(null); a.go('storage');
+  assert.deepEqual(d.actions('first'),['app_open','storage_open']);
+  assert.deepEqual(d.actions('second'),['app_open','storage_open']);
+  assert.equal(d.requests.length,0);
+  const firstEvent = d.queue()[0].body.event;
+  const restarted = device(d.records);
+  restarted.login('first'); restarted.ctx.go('home');
+  assert.deepEqual(restarted.actions(),['app_open','storage_open','app_open']);
+  restarted.ctx.document.hidden = true; restarted.ctx.navigator.onLine = true;
+  await restarted.ctx.acFlush(); assert.equal(restarted.requests.length,0);
+  restarted.ctx.document.hidden = false;
+  await restarted.ctx.acFlush();
+  restarted.offline();
+  assert.equal(restarted.requests[0].body.event,firstEvent);
+  assert.equal(restarted.requests[0].auth,'Bearer token-first');
+  assert.equal(d.queue('second').length,2);
+  const local = device(new Map(),'');
+  local.ctx.acSwitch({base:'',name:'first'}); local.ctx.go('home'); local.ctx.rdOpen('sample-mountain');
+  assert.equal([...local.records.keys()].some(k => k.includes('outbox')), false);
+});
+
+test('existing feedback and metrics retain priority, invalid usage is discarded and rate-limited retries reuse event IDs',async () => {
+  const d = device(), a = d.ctx;
+  d.login('first');
+  a.acUsage('page_turn'); a.acUsage('font_change');
+  const [old,retry] = d.queue();
+  old.body.at = new Date(Date.now() - 32 * 86400000).toISOString();
+  const feedback = {path:'feedback',body:{event:'b'.repeat(32),category:'使用问题',content:'已有反馈'}};
+  const metric = {path:'metrics',body:{event:'c'.repeat(32),kind:'export',code:'ok'}};
+  d.records.set(key('first'),JSON.stringify([old,retry,metric,feedback]));
+  d.failures.push({name:'usage',status:429});
+  a.navigator.onLine = true;
+  await a.acFlush(); await a.acFlush();
+  assert.deepEqual(d.requests.map(r => r.name),['feedback','metrics','usage']);
+  assert.deepEqual(d.queue(),[retry]);
+  // Advance the retry deadline while keeping the frozen offline event unchanged.
+  d.run("acRetry.get(acLocalKey('auth.outbox')+'/usage').after=Date.now()-1");
+  d.failures.push({name:'usage',status:400});
+  await a.acFlush();
+  assert.deepEqual(d.requests[2],d.requests[3]); assert.deepEqual(d.queue(),[]);
+  d.offline();
+});
+
+test('long offline use caps only usage entries and removes stale actions even before reconnecting',() => {
+  const d = device(), a = d.ctx;
+  d.login('first');
+  const feedback = {path:'feedback',body:{event:'f'.repeat(32),content:'已有反馈',category:'功能建议'}};
+  const metric = {path:'metrics',body:{event:'e'.repeat(32),kind:'export',code:'io'}};
+  const at = new Date().toISOString();
+  const usage = Array.from({length:2000},(_,i) => ({path:'usage',body:{event:i.toString(16).padStart(32,'0'),at,action:'page_turn'}}));
+  d.records.set(key('first'),JSON.stringify([feedback,...usage,metric]));
+  a.acUsage('bookmark_add');
+  let queue = d.queue();
+  assert.equal(queue.length,2002); assert.deepEqual(queue[0],feedback);
+  assert.deepEqual(queue[1],usage[1]); assert.deepEqual(queue.at(-2),metric);
+  queue[1].body.at = '2000-01-01T00:00:00.000Z';
+  d.records.set(key('first'),JSON.stringify(queue));
+  a.acUsage('bookmark_remove');
+  queue = d.queue(); assert.equal(queue.length,2002); assert.deepEqual(queue[1],usage[2]);
+  assert.equal(d.requests.length,0);
+});
+
+test('registered Android flow replays a lost HTTP acknowledgment once in the account dashboard',async t => {
+  const {createService} = await import('../server/server.mjs');
+  const password = webcrypto.randomUUID(), server = createService({file:':memory:',adminPassword:password});
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const root = 'http://127.0.0.1:' + server.address().port;
+  const d = device(new Map(),root), a = d.ctx, button = {disabled:false};
+  t.after(async () => {
+    d.offline();
+    await new Promise(resolve => server.close(resolve));
+  });
+  let dropResponse = true;
+  a.fetch = async (url,options) => {
+    const res = await fetch(url,{...options,headers:{...options.headers,Origin:'https://appassets.androidplatform.net'}});
+    if (url.endsWith('/api/usage') && dropResponse) {
+      assert.equal(res.status,200); await res.text(); dropResponse = false;
+      throw Error('connection interrupted after server commit');
+    }
+    return res;
+  };
+  const credentials = {user:{value:'test_account'},password:{value:webcrypto.randomUUID()}};
+  await a.acSignUp({elements:{...credentials,confirmation:credentials.password},isConnected:true,querySelector:() => button});
+  const id = d.run('acSession.id');
+  a.go('home'); a.rdOpen('sample-mountain');
+  assert.deepEqual(d.actions(id),['app_open','read_open']);
+  a.navigator.onLine = true;
+  await a.acFlush();
+  assert.equal(d.queue(id).length,2);
+  for (let index = 0; index < 2; index++) {
+    d.run("acRetry.get(acLocalKey('auth.outbox')+'/usage').after=0");
+    await a.acFlush();
+  }
+  assert.equal(d.queue(id).length,0);
+  const {adminCookie} = await import('../server/test-support/admin.mjs');
+  const response = await fetch(root+'/admin/operations/users/'+id+'?days=7',{
+    headers:{Cookie:await adminCookie(root,password)}
+  });
+  assert.equal(response.status,200);
+  const detail = await response.json();
+  assert.deepEqual(detail.features.filter(f => f.actions).map(f => [f.action,f.actions]).sort(),[
+    ['app_open',1],['auth_register',1],['read_open',1]
+  ]);
+});
+
+test('the USB loopback service can receive events when Android reports no internet transport',async () => {
+  const loopback = 'http://127.0.0.1:8787', d = device(new Map(),loopback);
+  d.ctx.acSwitch({...session('first'),base:loopback});
+  d.ctx.go('home');
+  await d.ctx.acFlush();
+  assert.deepEqual(d.requests.map(r => r.body.action),['app_open']);
+  d.offline();
+});

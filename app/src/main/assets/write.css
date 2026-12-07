@@ -1,0 +1,894 @@
+.wrBody,
+.wrPreviewWrap {
+  --wr-ink: #233c3d;
+  --wr-sub: #62716d;
+  --wr-line: #dce1d9;
+  --wr-green: #284e55;
+  --wr-paper: #faf8f2;
+  --wr-serif: 'Songti SC', 'Noto Serif CJK SC', 'STSong', Georgia, serif;
+  color: var(--wr-ink);
+  font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.wrBody {
+  padding: 0 23px 24px;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+}
+.wrBody button,
+.wrPreviewWrap button {
+  cursor: pointer;
+}
+.wrIcon,
+.wrText,
+.wrOpenRow,
+.wrTitleBtn,
+.wrUtility,
+.wrPreviewFoot button,
+.wrEditorFoot button,
+.wrFolder,
+.wrPreviewMenu button,
+.wrOrder button {
+  font: inherit;
+  background: none;
+  color: inherit;
+  border: 0;
+  padding: 0;
+}
+.wrIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.wrAction {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 45px;
+  font-size: 14px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.wrBody h1,
+.wrBody h2,
+.wrPreviewWrap h1,
+.wrBody p {
+  margin: 0;
+}
+.wrStudioHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0 19px;
+}
+.wrImprint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--wr-green);
+  font-weight: 600;
+}
+.wrImprint i {
+  display: inline-block;
+  width: 19px;
+  height: 2px;
+  background: #c68f53;
+}
+.wrStudioHead h1 {
+  font: 700 35px/1.3 var(--wr-serif);
+  letter-spacing: 0.4px;
+  margin-top: 5px;
+}
+.wrStudioHead .wrIcon {
+  background: #e6eeea;
+}
+.wrLead {
+  background: #284e55;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  color: #f7f6ed;
+  border-radius: 15px;
+  padding: 21px 21px 21px 18px;
+  box-sizing: border-box;
+  overflow: hidden;
+  min-height: 176px;
+}
+.wrLeadInfo {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  flex: 1;
+}
+.wrLeadLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #e5efdf;
+}
+.wrLeadLabel i {
+  width: 6px;
+  height: 6px;
+  background: #d5ae78;
+  border-radius: 50%;
+}
+.wrLead h2 {
+  font: 700 27px/1.3 var(--wr-serif);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 10px 0 3px;
+  overflow-wrap: anywhere;
+  color: #fbfaf4;
+}
+.wrLead p {
+  font-size: 11px;
+  color: #d4e4de;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wrLeadInfo button {
+  margin-top: 17px;
+  border: 1px solid #a5bcb3;
+  background: transparent;
+  color: white;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.3;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 20px;
+  padding: 7px 13px;
+}
+.wrCover {
+  --cover-bg: #77908a;
+  --cover-fg: #faf4df;
+  --cover-lines: rgba(245, 228, 185, 0.65);
+  width: 77px;
+  height: 112px;
+  box-sizing: border-box;
+  position: relative;
+  background: var(--cover-bg);
+  color: var(--cover-fg);
+  box-shadow:
+    inset 4px 0 rgba(255, 255, 255, 0.13),
+    inset 6px 0 rgba(0, 0, 0, 0.12),
+    2px 2px 0 #e2dccd,
+    3px 3px 0 #a8a99d,
+    6px 7px 10px #142c3530;
+  border-radius: 1px 3px 3px 1px;
+  flex: none;
+  overflow: hidden;
+}
+.wrCover.sand {
+  --cover-bg: #ba9c65;
+  --cover-fg: #faf8ec;
+}
+.wrCover.clay {
+  --cover-bg: #a16a59;
+  --cover-fg: #fff5ea;
+}
+.wrLead > .wrCover {
+  transform: rotate(7deg);
+  margin: 0 4px 0 9px;
+}
+.wrCover > b {
+  position: absolute;
+  z-index: 2;
+  writing-mode: vertical-rl;
+  top: 10px;
+  right: 10px;
+  font: 700 13px/1.15 var(--wr-serif);
+  letter-spacing: 1.2px;
+  max-height: 70px;
+  max-width: 32px;
+  overflow: hidden;
+  color: inherit;
+}
+.wrCover > span {
+  position: absolute;
+  z-index: 2;
+  bottom: 7px;
+  left: 12px;
+  color: inherit;
+  font-size: 5.5px;
+  letter-spacing: 1px;
+  max-width: 70%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.wrCoverLines {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.wrCoverLines i {
+  position: absolute;
+  top: 47%;
+  left: -50%;
+  width: 180%;
+  height: 80%;
+  border: 1px solid var(--cover-lines);
+  border-radius: 50% 40% 35% 60%;
+  transform: rotate(-29deg);
+}
+.wrCoverLines i:nth-child(2) {
+  top: 53%;
+}
+.wrCoverLines i:nth-child(3) {
+  top: 59%;
+}
+.wrCoverLines i:nth-child(4) {
+  top: 65%;
+}
+.wrCoverLines i:nth-child(5) {
+  top: 71%;
+}
+.wrCoverSmall {
+  width: 42px;
+  height: 59px;
+  box-shadow:
+    inset 3px 0 #ffffff24,
+    1px 1px 0 #d5d4c6;
+}
+.wrCoverSmall > b {
+  font-size: 8px;
+  top: 4px;
+  right: 4px;
+  letter-spacing: 0.5px;
+  max-height: 38px;
+}
+.wrCoverSmall > span {
+  font-size: 3px;
+  bottom: 3px;
+  left: 5px;
+}
+.wrStudio > .wrAction {
+  margin-top: 12px;
+  border: 1px solid #c9d6d0;
+  background: #eff4f0;
+  color: #284e55;
+}
+.wrSection {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 26px 0 10px;
+}
+.wrSection h2,
+.wrNewCover h2 {
+  font-size: 19px;
+  color: var(--wr-ink);
+  line-height: 1.4;
+  font-weight: 650;
+}
+.wrSection h2 small {
+  color: var(--wr-sub);
+  font:
+    400 13px/1.2 Georgia,
+    serif;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.wrSection > small {
+  color: var(--wr-sub);
+  font-size: 12px;
+}
+.wrText {
+  font-size: 12px;
+  color: var(--wr-green);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+.wrBookRow,
+.wrOpenRow,
+.wrBookHead,
+.wrChapterRow,
+.wrTrashRow,
+.wrFileCard {
+  display: flex;
+  align-items: center;
+}
+.wrBookRow {
+  border-bottom: 1px solid var(--wr-line);
+  padding: 8px 0 14px;
+}
+.wrOpenRow {
+  flex: 1;
+  text-align: left;
+  gap: 14px;
+  min-width: 0;
+}
+.wrOpenRow > span,
+.wrBookHead > div:last-child,
+.wrTrashRow > div:nth-child(2),
+.wrFileCard > div:last-child {
+  min-width: 0;
+}
+.wrOpenRow > span > b,
+.wrTrashRow b,
+.wrFileCard b,
+.wrTitleBtn b {
+  display: block;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wrOpenRow small,
+.wrBookHead small,
+.wrTrashRow small,
+.wrTitleBtn small,
+.wrFileCard small {
+  display: block;
+  font-size: 11px;
+  color: var(--wr-sub);
+  margin-top: 4px;
+}
+.wrUtility {
+  margin: 20px 0 0;
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--wr-sub);
+  font-size: 13px;
+  padding: 10px 0;
+}
+.wrUtility span {
+  margin-left: auto;
+  color: var(--wr-sub);
+}
+.wrForm label {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  margin: 20px 0 0;
+}
+.wrForm input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid #cbd5cd;
+  border-radius: 9px;
+  padding: 12px;
+  color: var(--wr-ink);
+  background: #fffefa;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.wrNewCover {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  background: #e7eeea;
+  padding: 18px 25px;
+  border-radius: 13px;
+  margin: 7px 0 26px;
+}
+.wrNewCover .wrCover {
+  height: 94px;
+  width: 65px;
+  transform: rotate(-4deg);
+}
+.wrNewCover h2 {
+  font-size: 17px;
+}
+.wrNewCover p {
+  font-size: 12px;
+  color: var(--wr-sub);
+  margin: 7px 0 12px;
+}
+.wrSwatches {
+  display: flex;
+  gap: 10px;
+}
+.wrSwatches button {
+  height: 27px;
+  width: 27px;
+  border-radius: 50%;
+  border: 2px solid #e7eeea;
+  background: #77908a;
+  color: transparent;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.wrSwatches button.on {
+  outline: 1px solid var(--wr-green);
+  color: white;
+}
+.wrSwatches .sand {
+  background: #ba9c65;
+}
+.wrSwatches .clay {
+  background: #a16a59;
+}
+p.wrHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--wr-sub);
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 12px 0 20px;
+}
+.wrHint svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.wrBookHead {
+  gap: 16px;
+  padding: 18px 14px;
+  background: #eaf0eb;
+  border-radius: 12px;
+  margin-top: 4px;
+}
+.wrBookHead .wrCoverSmall {
+  width: 50px;
+  height: 70px;
+}
+.wrBookHead h1 {
+  font: 700 23px/1.3 var(--wr-serif);
+  overflow-wrap: anywhere;
+}
+.wrBookHead p {
+  color: #546766;
+  font-size: 12px;
+  margin-top: 5px;
+}
+.wrChapterRow {
+  gap: 9px;
+  border-bottom: 1px solid var(--wr-line);
+  min-height: 64px;
+}
+.wrIndex {
+  font:
+    400 17px/1 Georgia,
+    serif;
+  color: #8b754f;
+  min-width: 25px;
+}
+.wrTitleBtn {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  padding: 8px 0;
+}
+.wrTitleBtn small {
+  margin-top: 2px;
+}
+.wrOrder {
+  display: flex;
+  gap: 2px;
+}
+.wrOrder button {
+  display: inline-grid;
+  place-items: center;
+  width: 25px;
+  height: 32px;
+}
+.wrBody button:disabled,
+.wrPreviewWrap button:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+.wrChActions,
+.wrPair {
+  display: flex;
+  gap: 9px;
+  margin: 22px 0 0;
+}
+.wrChActions > *:first-child,
+.wrPair > * {
+  flex: 1;
+}
+.wrChActions > *:nth-child(2) {
+  flex: 1;
+}
+.wrEditor {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+}
+.wrEditorMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.5;
+  gap: 10px;
+  padding: 11px 0 22px;
+}
+.wrEditorMeta > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wr-sub);
+}
+.wrEditorMeta > span:last-child {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  color: #486951;
+  flex-shrink: 0;
+}
+.wrEditTitle,
+.wrEditBody {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  color: var(--wr-ink);
+  border-radius: 0;
+}
+.wrEditTitle {
+  font: 700 25px/1.45 var(--wr-serif);
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--wr-line);
+}
+.wrEditBody {
+  flex: 1;
+  min-height: 235px;
+  resize: none;
+  font: 400 17px/1.95 var(--wr-serif);
+  padding: 16px 0;
+  letter-spacing: 0.4px;
+  outline-offset: 3px;
+}
+.wrEditorFoot,
+.wrPreviewFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--wr-line);
+  color: var(--wr-sub);
+  font-size: 12px;
+  min-height: 46px;
+}
+.wrEditorFoot button,
+.wrPreviewFoot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  min-height: 38px;
+}
+.wrEditorFoot button {
+  color: var(--wr-green);
+}
+.wrPreviewWrap {
+  padding: 0 25px 20px;
+  position: relative;
+  flex: 1;
+  box-sizing: border-box;
+}
+.wrPreviewHead {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--wr-line);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  color: var(--wr-sub);
+  font-size: 11px;
+}
+.wrPreviewHead small {
+  font-size: 11px;
+}
+.wrPreviewLabel {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 11px;
+  margin: 31px 0 10px;
+  color: #796748;
+  letter-spacing: 3px;
+  font: 500 12px/1.5 var(--wr-serif);
+}
+.wrPreviewLabel i {
+  width: 24px;
+  height: 1px;
+  background: #b49b71;
+}
+.wrPreviewWrap h1 {
+  font: 700 25px/1.5 var(--wr-serif);
+  text-align: center;
+  overflow-wrap: anywhere;
+  margin-bottom: 23px;
+}
+.wrProse {
+  font: 400 17px/1.95 var(--wr-serif);
+  letter-spacing: 0.3px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wrProse p {
+  margin: 0 0 16px;
+  text-indent: 2em;
+}
+.wrBlankText {
+  color: var(--wr-sub);
+}
+.wrPreviewFoot {
+  margin: 24px 0 9px;
+}
+.wrPreviewFoot span {
+  font:
+    400 12px Georgia,
+    serif;
+}
+.wrPreviewMenu {
+  background: #fffefa;
+  border: 1px solid var(--wr-line);
+  box-shadow: 0 8px 25px #263c3620;
+  border-radius: 12px;
+  padding: 15px;
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 16px;
+  z-index: 2;
+}
+.wrPreviewMenu > b {
+  font-size: 15px;
+}
+.wrPreviewMenu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--wr-line);
+  font-size: 13px;
+}
+.wrPreviewMenu button.on {
+  color: #914e22;
+  font-weight: 600;
+}
+.wrTrashHead {
+  margin: 13px 0 0;
+}
+.wrTrashRow {
+  gap: 12px;
+  border-bottom: 1px solid var(--wr-line);
+  padding: 12px 0;
+}
+.wrTintIcon {
+  padding: 10px;
+  border-radius: 9px;
+  color: var(--wr-green);
+  display: grid;
+  place-items: center;
+  background: #e7eeea;
+}
+.wrPill {
+  margin-left: auto;
+  border: 1px solid #aebfb7;
+  background: transparent;
+  color: var(--wr-green);
+  border-radius: 17px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+  padding: 5px 12px;
+  white-space: nowrap;
+}
+.wrEmpty {
+  text-align: center;
+  color: var(--wr-sub);
+  padding-top: 50px;
+}
+.wrEmpty h2 {
+  font: 600 23px/1.5 var(--wr-serif);
+  margin: 15px 0 8px;
+}
+.wrEmpty p {
+  font-size: 13px;
+  margin: 0 0 24px;
+}
+.wrExport h1,
+.wrDone h1 {
+  font: 700 28px/1.5 var(--wr-serif);
+  margin: 12px 0 3px;
+}
+.wrExport > p,
+.wrDone > p {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--wr-sub);
+}
+.wrFileCard {
+  gap: 15px;
+  margin: 22px 0 15px;
+  border: 1px solid #d4dfd6;
+  background: #e9f0e9;
+  border-radius: 12px;
+  padding: 17px 15px;
+}
+.wrFileIcon {
+  display: grid;
+  place-items: center;
+  color: #45645b;
+}
+.wrFileIcon small {
+  font-size: 8px;
+  letter-spacing: 1px;
+  margin: 2px 0;
+  color: inherit;
+}
+.wrInfoRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--wr-line);
+  font-size: 13px;
+}
+.wrInfoRow b,
+.wrFolder b {
+  font-weight: 550;
+}
+.wrInfoRow span {
+  color: var(--wr-sub);
+}
+.wrTip {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin: 22px 0 26px;
+  padding: 13px;
+  background: #f1eee5;
+  border-radius: 9px;
+  font-size: 12px;
+  color: #61583f;
+}
+.wrTip svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.wrTip p {
+  margin: 6px 0 0;
+  line-height: 1.7;
+}
+.wrFolder {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 14px 6px;
+  border-bottom: 1px solid var(--wr-line);
+  text-align: left;
+  color: #64796f;
+  font-size: 14px;
+}
+.wrFolder svg:last-child {
+  margin-left: auto;
+  color: #a1ada4;
+}
+.wrFolder.on,
+.wrFolder.on svg:last-child {
+  color: #284e55;
+}
+.wrDone {
+  text-align: center;
+}
+.wrDoneMark {
+  margin: 43px auto 10px;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #dfebe3;
+  color: #365c4e;
+}
+.wrPath {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 10px;
+  background: #eaf0eb;
+  border-radius: 9px;
+  margin: 24px 0 8px;
+  font-size: 13px;
+}
+.wrDone p.wrHint {
+  display: block;
+  margin: 7px 0 24px;
+  font-size: 12px;
+}
+.wrDone > .wrAction + .wrAction {
+  margin-top: 10px;
+}
+@media (max-width: 355px) {
+  .wrBody {
+    padding-inline: 16px;
+  }
+  .wrLead {
+    padding: 16px 13px;
+  }
+  .wrLead > .wrCover {
+    width: 62px;
+    height: 92px;
+  }
+  .wrPreviewWrap {
+    padding-inline: 18px;
+  }
+  .wrOrder {
+    gap: 0;
+  }
+  .wrOrder button {
+    width: 23px;
+  }
+}
+.wrExportChapters {
+  border-bottom: 1px solid var(--wr-line);
+  font-size: 13px;
+}
+.wrExportChapters summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  padding: 14px 0;
+}
+.wrExportChapters summary::-webkit-details-marker {
+  display: none;
+}
+.wrExportChapters summary b {
+  font-weight: 550;
+}
+.wrExportChapters summary span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--wr-sub);
+}
+.wrExportChapters[open] summary svg {
+  transform: rotate(180deg);
+}
+.wrExportChapters ol {
+  margin: 0 0 13px;
+  padding-left: 25px;
+  color: var(--wr-sub);
+  line-height: 1.9;
+}
+.wrSaveRetry {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  color: #8d451f;
+  font: inherit;
+  text-decoration: underline;
+}
+.wrBackupAction {
+  margin-top: 14px;
+}

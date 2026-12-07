@@ -1,0 +1,17 @@
+:root{--ink:#284e55;--soft:#e7f0ed;--paper:#faf8f2;--muted:#536e69;--line:#d2dcd4;--ochre:#c68f53;--serif:"Songti SC","Noto Serif CJK SC","STSong",Georgia,serif;--sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;color:var(--ink);font-family:var(--sans);background:#f3f2eb}
+button,input,select,textarea{font:inherit}button,a{touch-action:manipulation}button{cursor:pointer}
+a{color:inherit}button:focus-visible,a:focus-visible{outline:2px solid #9f743e;outline-offset:3px}button:active{filter:brightness(.95)}button:disabled{cursor:default}
+#screen{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;background:var(--paper);scrollbar-width:thin}.pagebody{padding:0 23px 20px}
+.primary,.secondary{padding:11px 15px;border-radius:9px;font-size:14px;font-weight:600;min-height:44px}.primary{color:#fffcf4;background:#284e55;border:1px solid #284e55}.secondary{color:#284e55;background:#fffdf7;border:1px solid #bccfc7}
+.topbar{display:grid;grid-template-columns:74px 1fr 74px;align-items:center;justify-items:center;flex:none;height:51px;border-bottom:1px solid #dbe0d7;padding:0 10px;background:var(--paper)}
+.topbar strong{font:650 16px var(--sans)}.back,.topbar .wrIcon{border:0;background:transparent;color:var(--ink);min-height:44px;min-width:44px;display:inline-grid;place-items:center}.back{justify-self:start}.topbar>span{justify-self:end;display:flex}
+.tabbar{margin-top:auto;display:flex;flex:none;justify-content:space-around;border-top:1px solid #d1dbd3;background:#fbfaf5;min-height:63px;padding:3px 9px 6px}.tabbar button{border:0;background:none;color:#65766e;font-size:11px;min-width:67px;display:grid;place-content:center;justify-items:center;gap:2px}.tabbar button.active{color:#244f55;font-weight:700}.tabbar button.active svg{stroke-width:2.15}
+html,body {height:100%;background:var(--paper)}
+body {display:flex;flex-direction:column}
+#screen {width:100%;max-width:720px;align-self:center}
+@media(min-width:721px){body{background:#e7eee8}}
+button {font-family:inherit}
+
+.initial-brand{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#eaf1ef;padding:20px}.initial-brand img{width:min(80%,300px)}.initial-brand small{font-size:14px;line-height:1.6}

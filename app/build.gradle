@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+def apiRoot = providers.gradleProperty('weekendApiBase').getOrElse('').stripTrailing().replaceAll('/+$','')
+if (apiRoot && !(apiRoot ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~-]+)*/)) {
+    throw new GradleException('weekendApiBase must be an HTTPS base URL')
+}
+android {
+    namespace 'cn.aisunna.weekend'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'cn.aisunna.weekend'
+        minSdk 26
+        targetSdk 36
+        versionCode 2
+        versionName '0.2.0'
+        buildConfigField 'boolean', 'LOCAL_OPERATIONS', 'false'
+        buildConfigField 'String', 'API_BASE', '"' + apiRoot + '"'
+    }
+    buildTypes {
+        onlineTest {
+            initWith release
+            applicationIdSuffix '.onlinetest'
+            versionNameSuffix '-online-test'
+            signingConfig signingConfigs.debug
+            buildConfigField 'String', 'API_BASE', '"https://api.aisunna.cn"'
+        }
+        localOps {
+            initWith debug
+            applicationIdSuffix '.localops'
+            versionNameSuffix '-local'
+            buildConfigField 'boolean', 'LOCAL_OPERATIONS', 'true'
+            buildConfigField 'String', 'API_BASE', '"http://127.0.0.1:8787"'
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
