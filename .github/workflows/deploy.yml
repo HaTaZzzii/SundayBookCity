@@ -1,0 +1,31 @@
+name: 发布周末读书后台
+run-name: 手动发布后台 · ${{ github.ref_name }} · @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: 发布到生产服务器
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: weekend-reader-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 上传已测试的版本并检查后台
+        env:
+          WEEKEND_DEPLOY_KEY: ${{ secrets.WEEKEND_DEPLOY_KEY }}
+        run: python3 server/deploy/send-release.py

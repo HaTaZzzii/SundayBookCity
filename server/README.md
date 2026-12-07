@@ -49,6 +49,18 @@
 
 发布配置的副本在 [systemd 单元](deploy/weekend-reader.service) 和 [Caddy 站点配置](deploy/weekend-reader.caddyfile)。服务器使用 OpenCloudOS 9 和系统软件包提供的 `/usr/bin/node-22`。查看服务状态可执行 `systemctl status weekend-reader caddy`，查看后台最近的日志可执行 `journalctl -u weekend-reader -n 50`。
 
+### 配置服务器的发布入口
+
+从工程根目录在管理员 Mac 上执行 `bash server/deploy/authorize-publisher.sh`，给 `weekend-deploy` 配置专用公钥。仓库的 Actions Secret `WEEKEND_DEPLOY_KEY` 保存对应私钥。随后执行 `bash server/deploy/install-publisher.sh` 安装受限入口。脚本用发布密钥执行只读的 `status`，成功时显示当前线上版本。
+
+实际发布时，接收器校验文件和摘要，在切换版本前将 SQLite 一致性快照保存到 `/var/backups/weekend-reader/`。切换后会重启后台并检查登录页和 API。若新版本启动失败，接收器切回原程序并重新检查。数据库恢复是单独的运维操作，涉及表结构的改动仍需确认与旧版的兼容性。
+
+### 从 GitHub Actions 发布后台
+
+日常推送到 `main` 会运行自动测试。准备上线时，打开仓库的 **Actions → 发布周末读书后台 → Run workflow**，选择 `main` 并确认运行。该工作流先测试本次选定的提交，通过后才上传同一提交中的后台程序。Android 安装包单独发布。
+
+在「发布到生产服务器」的日志中，`发布成功` 后面的提交编号就是线上版本。重复运行同一提交时，服务器会检查当前版本的健康状态。若看到 `已恢复后台版本`，请按日志中的提交编号核对回退结果，修复导致失败的问题后再发布。
+
 ### 数据目录和首次安装
 
 Linux 正式数据库默认位于 `/var/lib/weekend-reader/weekend.sqlite`。在 Mac 上通过同一正式入口演练时，默认位于 `~/.weekend-reader/weekend.sqlite`。自定义 `DB_PATH` 时请使用发布目录之外的绝对路径，并把它保存在服务管理器的持久配置中。所有发布版本和回退版本都使用同一配置。
