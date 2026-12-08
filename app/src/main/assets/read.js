@@ -521,6 +521,7 @@ function rdSaveScreen(layout,focus){
 }
 function rdReflow(layout=rdLayout){
   if(!layout || layout!==rdLayout || !layout.body.isConnected)return;
+  if(rdFold && (rdFold.width!==layout.body.clientWidth || rdFold.height!==layout.body.clientHeight))rdDropFold();
   layout.width=layout.window.getBoundingClientRect().width;
   if(!layout.width||!layout.window.clientHeight)return;
   layout.count=1+rdColumnAt(layout,layout.index.total-1);
@@ -601,60 +602,193 @@ function rdUpdatePager(){
   }
   pager.querySelector('[data-location]').textContent=section+' · '+detail;
 }
-function rdTurn(direction){
-  const l=rdLayout;
-  if(!l || !l.width || l.body.parentElement.querySelector('.rdLeaf') || (l.preview && wrPreviewToc))return;
-  const column=l.column+direction,within=column>=0 && column<l.count;
-  const next=l.preview?wrBook().chapters[wrBook().chapters.indexOf(wrChapter())+direction]:
-    direction>0?Number(l.body.dataset.end):Number(l.body.dataset.first)-1;
-  if(!within && (l.preview?!next:next<0 || next>=rdCurrentBook().pageCount))return;
-  const animate=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const face=animate && (!within || l.index.total<16000)?(within?l.body.cloneNode(true):l.body):null;
-  if(within)rdPlace(l,column);
+function rdTurnTarget(layout,direction){
+  if(!layout?.width || (direction!==1 && direction!==-1) || (layout.preview && wrPreviewToc))return null;
+  const column=layout.column+direction;
+  if(column>=0 && column<layout.count)return {direction,column,within:true};
+  const next=layout.preview?wrBook().chapters[wrBook().chapters.indexOf(wrChapter())+direction]:
+    direction>0?Number(layout.body.dataset.end):Number(layout.body.dataset.first)-1;
+  if(layout.preview?!next:next<0 || next>=rdCurrentBook().pageCount)return null;
+  return {direction,column,within:false,next};
+}
+// This second face is only for painting. Mounting it must not move the live
+// text columns, save an anchor or run the chapter navigation lifecycle.
+function rdNextFace(layout,target,container){
+  let face,column=target.column;
+  if(target.within){
+    // Import blocks and long manuscripts often span many screens. Reuse a
+    // single visual copy throughout this layout instead of cloning it on each drag.
+    face=layout.turnFace ||= layout.body.cloneNode(true);
+  }else{
+    face=layout.body.cloneNode(false);
+    const frame=layout.window.cloneNode(false),flow=layout.flow.cloneNode(false);
+    if(layout.preview){
+      flow.innerHTML=wrPreviewColumns(wrBook(),target.next,wrPreviewBack==='home');
+    }else{
+      const book=rdCurrentBook(),{first,end,section}=rdBlock(book,target.next);
+      face.dataset.first=first;face.dataset.end=end;
+      flow.innerHTML=rdStoredHtml(book,first,end,section);
+    }
+    frame.appendChild(flow);face.appendChild(frame);
+    column=0;
+  }
+  face.setAttribute('aria-hidden','true');face.setAttribute('inert','');
+  container.appendChild(face);
+  const flow=face.querySelector('.rdColumns');
+  if(!target.within && target.direction<0){
+    const index=rdIndexText(flow);
+    column=rdColumnAt({flow,index,width:layout.width},index.total-1);
+  }
+  flow.style.transform='translateX('+(-layout.width*column)+'px)';
+  return face;
+}
+function rdCommitTurn(layout,target){
+  if(layout!==rdLayout || !layout.body.isConnected)return;
+  if(target.within)rdPlace(layout,target.column);
   else{
-    if(l.preview)wrPreviewChapter(next.id);
-    else rdGoPage(next);
+    if(layout.preview)wrPreviewChapter(target.next.id);
+    else rdGoPage(target.next);
     if(!rdLayout)return;
-    rdPlace(rdLayout,direction<0?rdLayout.count-1:0);
+    rdPlace(rdLayout,target.direction<0?rdLayout.count-1:0);
   }
   rdSaveScreen(rdLayout);rdUpdatePager();
-  if(!l.preview)acUsage('page_turn');
-  if(!animate)return;
-  const leaf=document.createElement('div');
-  leaf.className='rdLeaf '+(direction>0?'rdLeafForward':'rdLeafBack');
-  leaf.setAttribute('aria-hidden','true');leaf.setAttribute('inert','');
-  if(face)leaf.appendChild(face);
-  rdLayout.body.parentElement.appendChild(leaf);
-  leaf.addEventListener('animationend',()=>leaf.remove(),{once:true});
-  setTimeout(()=>leaf.remove(),430);
+  if(!layout.preview)acUsage('page_turn');
+}
+// Only the turn in progress owns a visual layer. Reading position changes at landing.
+let rdFold=null;
+function rdDropFold(){
+  if(!rdFold)return;
+  cancelAnimationFrame(rdFold.frame);
+  rdFold.reveal.replaceChildren();
+  rdFold.leaf.remove();
+  rdFold=null;
+}
+function rdBeginFold(layout,target,fromRight,fromBottom){
+  const stage=layout.body.parentElement;
+  const leaf=document.createElement('div'),reveal=document.createElement('div'),canvas=document.createElement('canvas');
+  const fold={layout,target,leaf,reveal,canvas,fromRight,fromBottom,width:stage.clientWidth,height:stage.clientHeight,
+    x:0,y:0,frame:0,settling:false};
+  if(!fold.width || !fold.height)return null;
+  leaf.className='rdLeaf';leaf.setAttribute('aria-hidden','true');leaf.setAttribute('inert','');
+  reveal.className='rdFoldReveal';leaf.append(reveal,canvas);stage.appendChild(leaf);
+  rdFold=fold;
+  rdPrepareFold(fold,stage);
+  rdNextFace(layout,target,reveal);
+  return fold;
+}
+function rdPaintDrag(fold,x,y){
+  fold.x=x;fold.y=y;
+  if(!fold.frame)fold.frame=requestAnimationFrame(()=>{
+    fold.frame=0;
+    if(rdFold===fold)rdDrawFold(fold,fold.x,fold.y);
+  });
+}
+function rdSettleFold(fold,commit,velocity=0){
+  if(rdFold!==fold || fold.settling)return;
+  fold.settling=true;
+  cancelAnimationFrame(fold.frame);
+  const startX=fold.x,startY=fold.y,endX=commit?2*fold.width+2:0;
+  const distance=endX-startX;
+  const duration=commit?250+90*Math.abs(distance)/(2*fold.width):150+65*Math.min(1,startX/fold.width);
+  const tangent=distance?Math.max(0,Math.min(2.4,velocity*duration/distance)):0;
+  const arch=commit?Math.min(.2*fold.height,.24*fold.width)*Math.min(1,Math.abs(distance)/fold.width):0;
+  const start=performance.now();
+  function frame(now){
+    if(rdFold!==fold || rdLayout!==fold.layout)return;
+    const time=Math.min(1,Math.max(0,(now-start)/duration)),rest=1-time;
+    const eased=time*time*(3-2*time)+tangent*time*rest*rest;
+    rdDrawFold(fold,startX+distance*eased,startY*(1-eased)+arch*Math.sin(Math.PI*eased));
+    if(time<1){fold.frame=requestAnimationFrame(frame);return;}
+    rdDropFold();
+    if(commit)rdCommitTurn(fold.layout,fold.target);
+  }
+  fold.frame=requestAnimationFrame(frame);
+}
+function rdTurn(direction){
+  const layout=rdLayout;
+  if(rdFold || !layout)return;
+  const target=rdTurnTarget(layout,direction);
+  if(!target)return;
+  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const fold=rdBeginFold(layout,target,direction>0,true);
+    if(fold){rdSettleFold(fold,true);return;}
+  }
+  rdCommitTurn(layout,target);
 }
 function rdBindSwipe(body){
   let start=null;
   const options={passive:true};
-  body.addEventListener('touchstart',event=>{
+  function cancel(){
+    if(start?.fold===rdFold && rdFold)rdSettleFold(rdFold,false);
     start=null;
-    if(event.touches.length!==1 || event.target.closest('button,input,textarea,a') ||
+  }
+  body.addEventListener('touchstart',event=>{
+    cancel();
+    if(rdFold || event.touches.length!==1 || event.target.closest('button,input,textarea,a') ||
        window.getSelection()?.isCollapsed===false)return;
-    const p=event.touches[0];
-    start={id:p.identifier,x:p.clientX,y:p.clientY};
+    const p=event.touches[0],layout=rdLayout;
+    start={id:p.identifier,x:p.clientX,y:p.clientY,time:event.timeStamp,lastTime:event.timeStamp,lastPull:0,velocity:0};
+    if(layout?.body!==body)return;
+    const bounds=body.getBoundingClientRect(),x=p.clientX-bounds.left,y=p.clientY-bounds.top;
+    const fromRight=x>bounds.width/2,fromBottom=y>bounds.height/2;
+    const edgeX=fromRight?bounds.width-x:x,edgeY=fromBottom?bounds.height-y:y;
+    if(edgeX<=Math.min(80,bounds.width*.24) && edgeY<=Math.min(128,bounds.height*.23)){
+      start.corner={fromRight,fromBottom,edgeX,edgeY};
+    }
   },options);
+  function moveCorner(p,time){
+    const {corner}=start,dx=(start.x-p.clientX)*(corner.fromRight?1:-1);
+    const dy=(p.clientY-start.y)*(corner.fromBottom?-1:1);
+    const elapsed=time-start.lastTime;
+    if(elapsed>0){
+      start.velocity=(dx-start.lastPull)/Math.max(12,elapsed);
+      start.lastTime=time;start.lastPull=dx;
+    }
+    if(!start.engaged){
+      if(Math.abs(dy)>12 && Math.abs(dy)>2*Math.max(0,dx)){cancel();return;}
+      if(dx<8)return;
+      const target=rdTurnTarget(rdLayout,corner.fromRight?1:-1);
+      if(!target){cancel();return;}
+      start.engaged=true;
+      if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      start.fold=rdBeginFold(rdLayout,target,corner.fromRight,corner.fromBottom);
+    }
+    const fold=start.fold;
+    if(!fold || rdFold!==fold)return;
+    const pull=Math.max(0,dx),grip=Math.min(1,pull/50);
+    rdPaintDrag(fold,pull+corner.edgeX*grip,
+      Math.max(0,Math.min(fold.height*.5,pull*2,dy+corner.edgeY*grip+Math.min(26,pull*.14))));
+  }
   body.addEventListener('touchmove',event=>{
     if(!start)return;
     const p=event.touches[0];
-    if(event.touches.length!==1 || p.identifier!==start.id ||
-       (Math.abs(p.clientY-start.y)>12 && Math.abs(p.clientY-start.y)>Math.abs(p.clientX-start.x)))start=null;
+    if(event.touches.length!==1 || p.identifier!==start.id || window.getSelection()?.isCollapsed===false){cancel();return;}
+    if(start.corner){moveCorner(p,event.timeStamp);return;}
+    const dx=p.clientX-start.x,dy=p.clientY-start.y;
+    if(Math.abs(dy)>12 && Math.abs(dy)>Math.abs(dx))cancel();
   },options);
-  body.addEventListener('touchcancel',()=>{start=null;},options);
+  body.addEventListener('touchcancel',cancel,options);
   body.addEventListener('touchend',event=>{
     if(!start)return;
     const origin=start,p=event.changedTouches[0];start=null;
-    if(event.touches.length || p.identifier!==origin.id || window.getSelection()?.isCollapsed===false)return;
+    if(event.touches.length || !p || p.identifier!==origin.id || window.getSelection()?.isCollapsed===false){
+      if(origin.fold)rdSettleFold(origin.fold,false);
+      return;
+    }
     const dx=p.clientX-origin.x,dy=p.clientY-origin.y;
-    if(Math.abs(dx)>=Math.max(36,Math.min(64,body.clientWidth*.13)) && Math.abs(dx)>1.4*Math.abs(dy)){
+    if(origin.fold || origin.engaged){
+      const inward=dx*(origin.corner.fromRight?-1:1);
+      const velocity=event.timeStamp-origin.lastTime>90?0:origin.velocity;
+      const commit=(inward>=Math.min(140,body.clientWidth*.29) && velocity>-.4) ||
+        (inward>=40 && velocity>.4) || inward>=body.clientWidth*.6;
+      if(origin.fold)rdSettleFold(origin.fold,commit,velocity);
+      else if(commit)rdTurn(origin.corner.fromRight?1:-1);
+    }else if(Math.abs(dx)>=Math.max(36,Math.min(64,body.clientWidth*.13)) && Math.abs(dx)>1.4*Math.abs(dy)){
       rdTurn(dx<0?1:-1);
     }
   },options);
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)rdDropFold();});
 
 // A keyboard or accessibility service can reveal the same tools without tapping text.
 function rdToolsButton(){
@@ -878,6 +1012,7 @@ async function rdFind(value,more=false){
   next.innerHTML=rdMoreButton();
 }
 function rdAfterRender(id){
+  rdDropFold();
   rdLayout?.observer?.disconnect();rdLayout=null;
   rdCurrentRoute=id;
   if(id!=='shelfSearch')rdShelfSearchCounted=false;

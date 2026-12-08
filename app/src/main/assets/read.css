@@ -85,18 +85,13 @@
 /* Keep the reader controls still while the paper turns inside this viewport. */
 .rdPageStage{position:relative;flex:1;min-height:0;overflow:hidden;isolation:isolate;background:var(--page-face,#faf8f2)}
 .rdMist{--page-face:#e5eee7}.rdDark{--page-face:#202a2b}
-.rdPageStage>.rdReadBody,.rdPageStage>.wrPreviewWrap,.rdLeaf>.rdReadBody,.rdLeaf>.wrPreviewWrap{
+.rdPageStage>.rdReadBody,.rdPageStage>.wrPreviewWrap,.rdFoldReveal>.rdReadBody,.rdFoldReveal>.wrPreviewWrap{
   position:absolute;inset:0;overflow:hidden;overflow:clip;touch-action:pinch-zoom;overscroll-behavior:none;overflow-anchor:none
 }
-.rdLeaf{position:absolute;inset:0;pointer-events:none;overflow:hidden;background:var(--page-face,#faf8f2);backface-visibility:hidden;
-  box-shadow:0 0 15px #18232350;animation:rdTurnPaper 300ms cubic-bezier(.38,.05,.64,.98) both}
-.rdLeafForward{transform-origin:left center;--leaf-angle:-88deg;--leaf-edge:right}
-.rdLeafBack{transform-origin:right center;--leaf-angle:88deg;--leaf-edge:left}
-.rdLeaf:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to var(--leaf-edge),transparent 2%,#16262136 63%,#fff2 89%,#2431293d)}
-@keyframes rdTurnPaper{
-  from{transform:perspective(1500px) rotateY(0deg)}
-  to{transform:perspective(1500px) rotateY(var(--leaf-angle))}
-}
+.rdLeaf,.rdFoldReveal,.rdLeaf canvas{position:absolute;inset:0;pointer-events:none}
+.rdLeaf{overflow:hidden;user-select:none}
+.rdFoldReveal{background:var(--page-face,#faf8f2);clip-path:inset(100%)}
+.rdLeaf canvas{display:block;width:100%;height:100%}
 @media(prefers-reduced-motion:reduce){.rdLeaf{display:none}}
 
 /* Chromium fragments the prose between whole lines inside these fixed-size columns. */
@@ -108,7 +103,7 @@
 .wrDraftPreview .wrPreviewMenu,.wrShelfReader .wrPreviewMenu{max-height:100%;overflow:auto}
 .wrDraftPreview>.wrPreviewFoot{margin:0;padding:0 22px;flex:none}
 .wrDraftPreview>button{flex:none;align-self:center;margin:0 0 5px}
-@media(max-height:420px){.wrDraftPreview>button{min-height:32px}.rdPageStage>.rdReadBody,.rdPageStage>.wrPreviewWrap{padding-block:4px}.rdFocusReader .rdReadFoot{padding-block:0}}
+@media(max-height:420px){.wrDraftPreview>button{min-height:32px}.rdPageStage .rdReadBody,.rdPageStage .wrPreviewWrap{padding-block:4px}.rdFocusReader .rdReadFoot{padding-block:0}}
 /* The toolbar has its own flex row; it never covers the last line. */
 .rdFocusReader{position:relative}
 .rdFocusReader.rdToolsHidden > .rdReadHead,.rdFocusReader.rdToolsHidden > .rdReadFoot,

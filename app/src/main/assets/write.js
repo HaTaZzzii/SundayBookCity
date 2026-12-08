@@ -691,17 +691,20 @@ function wrTogglePreviewToc() {
   wrPreviewToc = !wrPreviewToc;
   go('preview');
 }
+function wrPreviewColumns(b,c,reading) {
+  const pages=c?`<h1>${wrEsc(c.title)}</h1><div class="wrProse">${c.body.split(/\n+/).filter(p=>p.trim()).map(p=>'<p>'+wrEsc(p)+'</p>').join('') || '<p class="wrBlankText">这一章还没有正文。</p>'}</div>`:'<p class="wrHint">这本作品还没有章节。</p>';
+  const header=reading?'':`<div class="wrPreviewHead"><span>${wrEsc(b.title)}</span><small>${wrEsc(b.author)} 著</small></div>${c?'<div class="wrPreviewLabel"><i></i>第'+wrNum(b.chapters.indexOf(c)+1)+'章<i></i></div>':''}`;
+  return header+pages;
+}
 function wrPreviewPage() {
   const b=wrBook(), c=wrChapter(b);
   if(!b)return wrEmptyBook();
-  const reading=wrPreviewBack==='home', i=b.chapters.indexOf(c);
+  const reading=wrPreviewBack==='home';
   const menu=wrPreviewToc ? `<div class="wrPreviewMenu"><b>章节目录</b>${b.chapters.map((entry,j)=>`<button class="${entry===c?'on':''}" onclick="wrPreviewChapter('${entry.id}')">第${wrNum(j+1)}章　${wrEsc(entry.title)}</button>`).join('')}</div>` : '';
   const footer=c?`<div class="wrPreviewFoot"><button data-previous onclick="rdTurn(-1)">${ic('chevron-left',15)} 上一页</button><span data-location></span><button data-next onclick="rdTurn(1)">下一页 ${ic('chevron-right',15)}</button></div>`:'';
-  const pages=c?`<h1>${wrEsc(c.title)}</h1><div class="wrProse">${c.body.split(/\n+/).filter(p=>p.trim()).map(p=>'<p>'+wrEsc(p)+'</p>').join('') || '<p class="wrBlankText">这一章还没有正文。</p>'}</div>`:'<p class="wrHint">这本作品还没有章节。</p>';
-  const header=reading?'':`<div class="wrPreviewHead"><span>${wrEsc(b.title)}</span><small>${wrEsc(b.author)} 著</small></div>${c?'<div class="wrPreviewLabel"><i></i>第'+wrNum(i+1)+'章<i></i></div>':''}`;
   return `<div class="${reading?'rdFocusReader wrShelfReader':'wrDraftPreview'}">${reading?rdToolsButton():''}`+
     wrTopBack(reading?wrEsc(b.title):'读者预览','preview',(reading && c?wrBtn('bookmark','作品书签','rdOpenWorkMarks()'):'')+wrBtn('list','查看目录','wrTogglePreviewToc()'))+
-    `<div class="rdPageStage"><div class="wrPreviewWrap"><div class="rdPageWindow"><article class="rdColumns">${header}${pages}</article></div></div>${menu}</div>${footer}`+
+    `<div class="rdPageStage"><div class="wrPreviewWrap"><div class="rdPageWindow"><article class="rdColumns">${wrPreviewColumns(b,c,reading)}</article></div></div>${menu}</div>${footer}`+
     (reading?'':wrAction('导出作品',"wrOpenExport('preview')",'file-output','secondary'))+'</div>';
 }
 function wrTrash() {

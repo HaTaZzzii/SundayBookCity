@@ -93,16 +93,70 @@ async function verify(){
   check(rdPercent(rdCurrentBook())===100,'last screen not marked complete');
 }
 
-try{
+async function verifyCornerTurns(){
+  const check=(ok,message)=>{if(!ok)throw new Error(message);};
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  // --dump-dom advances virtual timers without producing compositor frames.
+  window.requestAnimationFrame=callback=>setTimeout(()=>callback(performance.now()),16);
+  window.cancelAnimationFrame=clearTimeout;
+  const screen=document.getElementById('screen');
+  screen.style.width='390px';screen.style.height='726px';
+  acSwitch({base:'',name:'corner-reader'});go('home');
+  const id='d'.repeat(64);
+  Android.readPage=()=>'窗外的雨落在山间。'.repeat(320);
+  rdState().books=[{id,kind:'TXT',title:'春雨',author:'林平',pageCount:1,noChapters:true,chapters:[{title:'正文',start:0}]}];
+  rdOpen(id);rdReflow();
+  const body=rdLayout.body,stage=body.closest('.rdPageStage'),box=body.getBoundingClientRect();
+  const x=box.right-5;
+  function touch(type,dx,dy,top){
+    const point=new Touch({identifier:1,target:body,clientX:x-dx,clientY:top?box.top+5+dy:box.bottom-5-dy});
+    const active=type==='touchend'||type==='touchcancel'?[]:[point];
+    body.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:active,targetTouches:active,changedTouches:[point]}));
+  }
+  async function settle(){
+    for(let n=0;n<60 && stage.querySelector('.rdLeaf');n++)await wait(20);
+    check(!stage.querySelector('.rdLeaf'),'turn left a visual layer behind');
+  }
+  const position=()=>JSON.stringify(rdState().positions[id]);
+  const before=position();
+  touch('touchstart',0,0,true);touch('touchmove',40,26,true);await wait(40);
+  const reveal=stage.querySelector('.rdFoldReveal');
+  check(reveal?.style.clipPath,'top-right corner does not reveal the next page during drag');
+  const firstShape=reveal.style.clipPath;
+  touch('touchmove',94,56,true);await wait(40);
+  check(reveal.style.clipPath!==firstShape,'fold does not follow the finger');
+  check(position()===before,'dragging changed saved reading position before release');
+  touch('touchcancel',94,56,true);await settle();
+  check(position()===before && rdLayout.column===0,'interrupted drag turned the page');
+  touch('touchstart',0,0,false);touch('touchmove',15,8,false);await wait(180);
+  touch('touchend',15,8,false);await settle();
+  check(position()===before && rdLayout.column===0,'short drag did not return to the current page');
+  for(const top of [true,false]){
+    const start=rdLayout.column,saved=position();
+    touch('touchstart',0,0,top);touch('touchmove',130,65,top);await wait(40);
+    check(stage.querySelector('.rdFoldReveal')?.style.clipPath,'corner fold missing');
+    touch('touchmove',box.width*.67,94,top);
+    check(position()===saved,'corner committed before release');
+    touch('touchend',box.width*.67,94,top);await settle();
+    check(rdLayout.column===start+1 && position()!==saved,'corner gesture did not commit exactly one screen');
+    check(!rdToolsShown,'turn opened reading controls');
+  }
+}
+
+function run(scenario,reducedMotion){
   const bootstrap=`<base href="${assets.href}"><script>window.Android={ready(){},apiBase:()=>'',setBarsDark(){},useLibrary(){},setReadingImmersive(){},saveData(){return true},loadData(){return ''}};</script>`;
-  const run=`<script>window.addEventListener('load',async()=>{try{await (${verify.toString()})();document.title='PASS';}catch(e){document.title='FAILED '+e.message;}});</script>`;
+  const run=`<script>window.addEventListener('load',async()=>{try{await (${scenario.toString()})();document.title='PASS';}catch(e){document.title='FAILED '+e.message;}});</script>`;
   const page=join(dir,'reader.html');
   writeFileSync(page,readFileSync(new URL('index.html',assets),'utf8').replace('<head>','<head>'+bootstrap).replace('</body>',run+'</body>'));
   const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking',
-    '--allow-file-access-from-files','--force-prefers-reduced-motion','--user-data-dir='+join(dir,'profile'),
-    '--virtual-time-budget=3000','--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
+    '--allow-file-access-from-files',...(reducedMotion?['--force-prefers-reduced-motion']:[]),'--user-data-dir='+join(dir,'profile'),
+    '--virtual-time-budget=6000','--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
   if(result.error)throw result.error;
   assert.equal(result.status,0,result.stderr);
   assert.equal(result.stdout.match(/<title>(.*?)<\/title>/)?.[1],'PASS');
-  console.log('Reader verified: complete fixed-page text, portable anchors, manuscript resume and bookmarks, exact search and highlights.');
+}
+try{
+  run(verify,true);
+  run(verifyCornerTurns,false);
+  console.log('Reader verified: fixed pagination, reading positions, bookmarks, search, and interactive corner turns.');
 }finally{rmSync(dir,{recursive:true,force:true});}
