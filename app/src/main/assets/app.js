@@ -31,6 +31,7 @@ function go(id) {
     clearTimeout(splashTimeout);
     const screen = document.getElementById('screen');
     const previous = current;
+    if (previous === 'editor') window.wkAiTextLeave?.();
     current = id;
     screen.innerHTML = pages[id]();
     screen.scrollTop = 0;
@@ -42,6 +43,7 @@ function go(id) {
     window.arAfterRender?.(id);
     window.soAfterRender?.(id);
     window.pfAfterRender?.(id,previous);
+    window.wkArtAfterRender?.(id,previous);
     const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight'));
     Android.setBarsDark(dark);
     acVisit(id, previous);
@@ -85,6 +87,7 @@ function resumePicker(context) {
     wrBookId = context.bookId;
     wrChapterId = context.chapterId;
     wrFileRequest = context.write;
+    if (wrFileRequest.kind === 'characterImage') return window.wkArtResumeExport?.(wrFileRequest) === true;
     if (context.write.kind === 'cover') {
         wrCoverDraft = context.write.draft;
         go(wrCoverDraft.id ? 'editCover' : 'newBook');

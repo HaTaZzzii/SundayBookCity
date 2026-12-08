@@ -1,0 +1,32 @@
+.wkArtCoverButton,.wkArtBookButton,.wkArtSheet button {font:inherit;cursor:pointer}
+.wkArtCoverButton {display:block;border:1px solid #bacbc4;border-radius:8px;min-height:44px;padding:6px 12px;background:#eef2ec;color:#284e55;font-size:14px}
+.wkArtBookButton {display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:10px 14px;border:1px solid #d5ded6;border-radius:10px;background:#f0f3ec;color:#284e55;text-align:start}
+.wkArtBookButton svg {margin-left:auto}
+.wkArtBookButton small,.wkArtSheet small {color:#566b63}
+.wkArtSheet {padding:0;color:#263e3e}
+.wkArtSheet button:disabled {cursor:default;opacity:.55}
+.wkArtHead {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:12px 20px 8px;border-bottom:1px solid #dce1d9}
+.wkArtHead h2 {font:600 22px/1.4 var(--serif,serif);margin:0}
+.wkArtClose,.wkArtRemove {border:0;background:transparent;color:#365a55;min-height:44px}
+.wkArtContent {padding:14px 20px max(18px,env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
+.wkArtContent label {display:block;margin-bottom:8px;font-size:15px;font-weight:600}
+.wkArtContent textarea {width:100%;min-height:74px;box-sizing:border-box;padding:9px 12px;border:1px solid #b7c6bc;border-radius:9px;font:inherit;background:#fffefa;color:inherit;resize:vertical}
+.wkArtGenerateRow,.wkArtActions {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.wkArtGenerateRow {margin-top:7px}
+.wkArtGenerateRow small {font-size:12px}
+.wkArtGenerateRow button,.wkArtActions button {min-height:44px;padding:8px 14px}
+.wkArtPreview {max-width:100%;margin:14px auto 10px;text-align:center}
+.wkArtPreview img {max-width:100%;max-height:clamp(140px,34vh,330px);border-radius:5px;object-fit:contain}
+.wkArtPreview.jacket img {box-shadow:0 2px 8px #284e5524}
+.wkArtActions button {flex:1}
+.wkArtNotice,.wkArtCaption {font-size:13px;line-height:1.55;color:#455f54;overflow-wrap:anywhere}
+.wkArtNotice:empty {margin:0}
+.wkArtGallery {border-top:1px solid #dce1d9;margin:18px 0 0}
+.wkArtGallery h3 {font-size:15px}
+.wkArtGallery h3 small {margin-left:6px;font-size:12px}
+.wkArtGrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px}
+.wkArtGrid button {text-align:start;min-width:0;background:transparent;color:inherit;padding:3px;border:1px solid transparent;border-radius:8px}
+.wkArtGrid button[aria-pressed=true] {border-color:#52756d}
+.wkArtGrid img {width:100%;aspect-ratio:3 / 4;object-fit:cover;border-radius:5px}
+.wkArtGrid span {display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkArtRemove {margin-top:8px;padding:0 7px;font-size:13px;color:#805143}

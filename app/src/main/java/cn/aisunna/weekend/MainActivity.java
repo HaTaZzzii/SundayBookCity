@@ -533,7 +533,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void pickCover() { runOnUiThread(() -> startPicker(COVER,"image/*","")); }
         @JavascriptInterface public void pickAvatar() { runOnUiThread(() -> startPicker(AVATAR,"image/*","")); }
         @JavascriptInterface public void createDocument(String name,String mime,String text,String owner) {
-            if (text == null || name == null || !("application/json".equals(mime) || "text/plain".equals(mime) || "application/epub+zip".equals(mime))) {
+            if (text == null || name == null || !("application/json".equals(mime) || "text/plain".equals(mime)
+                    || "application/epub+zip".equals(mime) || "image/jpeg".equals(mime))) {
                 failed(EXPORT,"导出格式无效。"); return;
             }
             runOnUiThread(() -> {
@@ -543,6 +544,9 @@ public final class MainActivity extends Activity {
                     try (FileOutputStream out = new FileOutputStream(exportBuffer)) {
                         if ("application/epub+zip".equals(mime)) {
                             ManuscriptEpub.write(new JSONObject(text),out);
+                        } else if ("image/jpeg".equals(mime)) {
+                            out.write(CoverImage.decodeIllustration(text));
+                            out.getFD().sync();
                         } else {
                             out.write(text.getBytes(StandardCharsets.UTF_8));
                             out.getFD().sync();

@@ -65,7 +65,7 @@ function drCommit(){
   if(!wrPersist(false,false))throw Error('本机存储失败，等待重试。');
 }
 function drCopyBook(book){
-  return {...book,chapters:book.chapters.map(c=>({...c}))};
+  return {...book,characters:book.characters?.slice(),chapters:book.chapters.map(c=>({...c}))};
 }
 function drAck(book,deleted,version,chapterTrash){
   wrState.cloud||={};
@@ -87,9 +87,14 @@ function drInstall(remote){
   }
   drAck(book,remote.deleted,remote.version,remote.chapterTrash);
 }
+function drSameCharacters(left=[],right=[]){
+  return left.length===right.length && left.every((item,i)=>item.id===right[i].id &&
+    item.prompt===right[i].prompt && item.image===right[i].image);
+}
 function drEqual(a,b){
   return a.deleted===b.deleted && (!b.chapterTrash || drSameTrash(a.chapterTrash||[],b.chapterTrash)) &&
     ['id','title','color','coverImage','author','edited'].every(k=>a.book[k]===b.book[k])
+    && drSameCharacters(a.book.characters,b.book.characters)
     && a.book.chapters.length===b.book.chapters.length && a.book.chapters.every((c,i)=>{
       const d=b.book.chapters[i];return c.id===d.id && c.title===d.title && c.body===d.body;
     });
@@ -106,6 +111,7 @@ function drPatch(book,base){
   for(const k of ['title','author','color','coverImage','edited','lastChapterId']){
     if(book[k]!==base[k])patch[k]=book[k]??null;
   }
+  if(!drSameCharacters(book.characters,base.characters))patch.characters=book.characters||[];
   const old=new Map(base.chapters.map(c=>[c.id,c]));
   for(const c of book.chapters){
     const before=old.get(c.id);

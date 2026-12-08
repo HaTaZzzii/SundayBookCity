@@ -111,12 +111,15 @@ function acDeleteAccount(form) {
   });
 }
 
-async function acApi(path, body, session = null) {
+async function acApi(path, body, session = null, {signal,timeoutMs} = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (session) headers.Authorization = 'Bearer ' + session.token;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), path.startsWith('drafts/') ? 120000 : 10000);
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort',cancel,{once:true});
+  const timeout = setTimeout(cancel, timeoutMs ?? (path.startsWith('drafts/') ? 120000 : 10000));
   try {
     const response = await fetch(acBase + '/api/' + path, {
       method:body === undefined ? 'GET':'POST', headers, body:JSON.stringify(body), signal:controller.signal, cache:'no-store', credentials:'omit', redirect:'error'
@@ -136,9 +139,14 @@ async function acApi(path, body, session = null) {
     }
     return result;
   } catch (error) {
+    if (signal?.aborted) throw new DOMException('请求已取消。','AbortError');
+    if (timeoutMs && controller.signal.aborted) throw new Error('本次生成等待超时，请稍后再试。');
     if (!error.status) throw new Error('暂时无法连接账号服务，请检查网络后重试。');
     throw error;
-  } finally { clearTimeout(timeout); }
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort',cancel);
+  }
 }
 function acOnlineSession(data) {
   return {base:acBase, id:data.id, name:data.name, token:data.token, expires:data.expires};

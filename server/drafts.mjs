@@ -11,6 +11,22 @@ const limit=32*1024*1024;
 const historyBudget=32*1024*1024, historyCount=20;
 const draftQuota=1024*1024*1024;
 const compress=promisify(deflateRaw);
+const jpegPrefix='data:image/jpeg;base64,';
+const maxPortraitBytes=128*1024;
+function checkedCharacters(items) {
+  if(items===undefined)return undefined;
+  check(Array.isArray(items) && items.length<=12,400,'每部作品最多可收录 12 张人物图。');
+  const seen=new Set();
+  return items.map(item=>{
+    check(item && validId(item.id) && !seen.has(item.id) && validText(item.prompt,1200) && item.prompt.trim() &&
+      validText(item.image,jpegPrefix.length+4*Math.ceil(maxPortraitBytes/3)) &&
+      /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(item.image),400,'人物图资料无效。');
+    const image=Buffer.from(item.image.slice(jpegPrefix.length),'base64');
+    check(image.length>=4 && image.length<=maxPortraitBytes && image.readUInt16BE(image.length-2)===0xffd9,400,'人物图不完整。');
+    seen.add(item.id);
+    return {id:item.id,prompt:item.prompt,image:item.image};
+  });
+}
 function checkedBook(book,id) {
   check(book && validId(id) && book.id===id && validText(book.title,512) && book.title.trim() &&
     validText(book.author,512) && ['teal','clay','sand'].includes(book.color) &&
@@ -24,7 +40,7 @@ function checkedBook(book,id) {
   });
   if(book.coverImage!==undefined) check(validText(book.coverImage,175000) &&
     /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(book.coverImage),400,'作品封面无效。');
-  return {id,title:book.title,author:book.author,color:book.color,coverImage:book.coverImage,chapters,edited:book.edited,
+  return {id,title:book.title,author:book.author,color:book.color,coverImage:book.coverImage,characters:checkedCharacters(book.characters),chapters,edited:book.edited,
     lastChapterId:ids.has(book.lastChapterId)?book.lastChapterId:(chapters[0]?.id||'')};
 }
 
@@ -44,7 +60,7 @@ function checkedTrash(list,book){
 function applyPatch(original,patch){
   check(original && patch && typeof patch==='object' && !Array.isArray(patch),400,'缺少书稿修改记录。');
   const book={...original};
-  for(const key of ['title','author','color','coverImage','edited','lastChapterId']) {
+  for(const key of ['title','author','color','coverImage','characters','edited','lastChapterId']) {
     if(Object.hasOwn(patch,key))book[key]=key==='coverImage' && patch[key]===null?undefined:patch[key];
   }
   const chapters=new Map(original.chapters.map(c=>[c.id,c]));
@@ -213,6 +229,9 @@ export function createDrafts(db){
       const before=prior && JSON.parse(prior.snapshot);
       if(body.patch)check(prior && prior.version===body.base,409,'云端已有其他设备保存的版本。');
       const book=checkedBook(body.patch?applyPatch(before,body.patch):body.book,key);
+      // Old app versions can send a whole manuscript without the gallery field.
+      // An explicit empty array from a current version removes the last illustration.
+      if(book.characters===undefined && before?.characters)book.characters=before.characters;
       let trash=prior?JSON.parse(prior.chapter_trash):[];
       if(Object.hasOwn(body,'chapterTrash'))trash=checkedTrash(body.chapterTrash,book);
       else if(before){

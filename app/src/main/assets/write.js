@@ -43,6 +43,20 @@ function wrValidPhoto(value) {
     /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
+// Character illustrations use the same bounded JPEG representation as covers.
+function wrValidCharacters(items) {
+  if (items === undefined) return true;
+  if (!Array.isArray(items) || items.length > 12) return false;
+  const ids = new Set();
+  return items.every(item => {
+    if (!item || !wrStoredId(item.id) || item.id.length > 123 || ids.has(item.id) ||
+        typeof item.prompt !== 'string' || !item.prompt.trim() || item.prompt.length > 1200 ||
+        !wrValidPhoto(item.image)) return false;
+    ids.add(item.id);
+    return true;
+  });
+}
+
 function wrValidBook(b) {
   return (
     b &&
@@ -51,6 +65,7 @@ function wrValidBook(b) {
     typeof b.author === 'string' &&
     wrColors.includes(b.color) &&
     (b.coverImage === undefined || wrValidPhoto(b.coverImage)) &&
+    wrValidCharacters(b.characters) &&
     Array.isArray(b.chapters) &&
     b.chapters.every(wrValidChapter)
   );
@@ -76,6 +91,8 @@ function wrValidState(s) {
 }
 
 function wrSwitchUser() {
+  window.wkAiTextLeave?.();
+  window.wkArtHandleBack?.();
   wrOwnerKey = acLocalKey(wrStorageKey);
   wrReadError = false;
   wrJournal = null;
@@ -345,6 +362,7 @@ function wrCoverControls() {
   }).join('');
   return `${wrCover(draft)}<div class="wrCoverChoices"><h2>作品封面</h2>
     <button type="button" class="wrPickCover" onclick="wrPickCover()">${draft.coverImage ? '从相册更换' : '从相册选图'}</button>
+    ${window.wkAiAvailable?.() ? `<button type="button" class="wkArtCoverButton" onclick="wkOpenArt('cover')">AI 生成封面</button>` : ''}
     <div class="wrSwatches" role="group" aria-label="使用纯色书衣">${swatches}</div></div>`;
 }
 function wrNewBook() {
@@ -520,6 +538,7 @@ function wrChapters() {
   return (
     topbar('作品目录', 'studio', wrBtn('file-output', '导出作品', "wrOpenExport('chapters')")) +
     `<div class="wrBody"><div class="wrBookHead">${wrCover(b, true)}<div><h1>${wrEsc(b.title)}</h1><p>${wrEsc(b.author)}</p><small>${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div><button class="wrEditCover" type="button" onclick="wrEditCover()">编辑封面</button></div>
+  ${window.wkAiAvailable?.() || b.characters?.length ? `<button type="button" class="wkArtBookButton" onclick="wkOpenArt('character')"><span>人物图</span><small data-art-count>${b.characters?.length ? b.characters.length+' 张' : ''}</small>${ic('chevron-right',16)}</button>` : ''}
   <div class="wrSection"><h2>章节目录</h2><button class="wrText" onclick="wrManage=wrManage==='chapters'?'':'chapters';go('chapters')">${ic(manage ? 'check' : 'list-ordered', 15)}${manage ? '完成' : '管理章节'}</button></div>
   <div class="wrChapterList">${
     b.chapters
@@ -594,6 +613,7 @@ function wrEditor() {
     </div>
     <footer class="wrDeskFoot">
       <div class="wrDeskStatus"><span id="wr-saved" role="status">${ic('check',14)}已自动保存</span><span id="wr-count">${wrCount(c.body)} 字</span></div>
+      ${window.wkAiTextButton?.() || ''}
       <button type="button" class="wrDeskLayoutOpen" onclick="wrOpenHistory()">历史</button>
       <button id="wr-layout-open" class="wrDeskLayoutOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="wr-layout"
         onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('settings-2',17)}排版</button>
@@ -740,6 +760,7 @@ window.documentSaved = function (ok, message) {
   if (!req || req.kind === 'restore') return;
   wrFileRequest = null;
   if (req.owner !== acLocalKey(wrStorageKey)) return;
+  if (req.kind === 'characterImage') { window.wkArtExportDone?.(req,ok,message); return; }
   if ((req.kind === 'txt' || req.kind === 'epub') && (ok || message)) acMetric('export', ok ? 'ok' : 'io');
   if (req.kind === 'backup') {
     if (ok) window.acUsage?.('backup_save');
@@ -767,7 +788,7 @@ function wrExportDone() {
 function wrBackupPage() {
   return (
     topbar('作品备份', 'studio') +
-    `<div class="wrBody wrExport"><h1>作品备份</h1><p>备份当前账号创作台内的书名、作者、封面图片或配色、章节顺序和正文。</p>
+    `<div class="wrBody wrExport"><h1>作品备份</h1><p>备份当前账号创作台内的书名、作者、封面、人物图、章节顺序和正文。</p>
     <div class="wrFileCard"><div class="wrTintIcon">${ic('archive', 25)}</div><div><b>我的作品集</b><small>${wrState.books.length} 本作品 · JSON 备份</small></div></div>
     <button type="button" class="primary wrAction" onclick="wrBackupWrite()" ${wrState.books.length ? '' : 'disabled'}>${ic('download', 17)} 保存备份</button>
     <div class="wrSection"><h2>从备份恢复</h2></div><p>选择以前保存的作品备份。每本书会恢复为新副本，现有作品会保留。</p>
@@ -805,6 +826,7 @@ function wrCloneBackupBook(b) {
     !b.title.trim() ||
     typeof b.author !== 'string' ||
     (b.coverImage !== undefined && !wrValidPhoto(b.coverImage)) ||
+    !wrValidCharacters(b.characters) ||
     !Array.isArray(b.chapters)
   )
     throw Error();
@@ -821,6 +843,7 @@ function wrCloneBackupBook(b) {
     author: b.author || '佚名',
     color: wrColors.includes(b.color) ? b.color : 'teal',
     coverImage: b.coverImage,
+    characters: b.characters?.map(item=>({id:wrId(),prompt:item.prompt,image:item.image})),
     edited: Date.now(),
     chapters,
     lastChapterId,
@@ -869,6 +892,8 @@ function wrTopBack(title, page, tools) {
 }
 
 function wrBack(page) {
+  if (page==='editor' && window.wkTextBack?.()) return true;
+  if (window.wkArtHandleBack?.()) return true;
   if (page==='wrHistory') {
     if (wrHistoryView?.version) wrOpenHistory();
     else { wrHistoryView=null;go('editor'); }

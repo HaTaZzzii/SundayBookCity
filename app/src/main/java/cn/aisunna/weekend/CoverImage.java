@@ -59,6 +59,23 @@ final class CoverImage {
         }
     }
 
+    static byte[] decodeIllustration(String data) throws IOException {
+        String prefix = "data:image/jpeg;base64,";
+        int limit = Target.MANUSCRIPT.maxBytes;
+        if (!data.startsWith(prefix) || data.length() > prefix.length() + 4 * ((limit + 2) / 3))
+            throw new IOException("人物图数据无效。");
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(data.substring(prefix.length()));
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("人物图数据无效。", invalid);
+        }
+        if (bytes.length < 4 || bytes.length > limit || bytes[0] != (byte)0xff || bytes[1] != (byte)0xd8
+                || bytes[2] != (byte)0xff || bytes[bytes.length - 2] != (byte)0xff || bytes[bytes.length - 1] != (byte)0xd9)
+            throw new IOException("人物图数据不完整。");
+        return bytes;
+    }
+
     private static void renderVector(byte[] image, FileOutputStream out) throws IOException {
         // The importer has already checked this standalone static drawing. No external resolver is registered.
         SVG.setInternalEntitiesEnabled(false);

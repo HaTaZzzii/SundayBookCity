@@ -55,6 +55,16 @@
 
 发布配置的副本在 [systemd 单元](deploy/weekend-reader.service) 和 [Caddy 站点配置](deploy/weekend-reader.caddyfile)。服务器使用 OpenCloudOS 9 和系统软件包提供的 `/usr/bin/node-22`。查看服务状态可执行 `systemctl status weekend-reader caddy`，查看后台最近的日志可执行 `journalctl -u weekend-reader -n 50`。
 
+### 豆包写作与生图
+
+在火山方舟北京地域开通 `doubao-seed-2-1-lite-260915` 和 `doubao-seedream-5-0-flash-260915`，并为同一项目的密钥授权这两个模型。在服务器用 `sudoedit /etc/weekend-reader/service.env` 追加 `ARK_API_KEY` 环境变量（格式为 `ARK_API_KEY=实际值`）。密钥仅保存在服务器。服务在下次启动时加载配置。未设置密钥时，读者请求 AI 功能会收到配置提示，阅读和写作照常使用。[火山方舟密钥权限](https://console.volcengine.com/ark/region%3Acn-beijing/docs/manage-api-keys)
+
+使用自定义推理接入点时，可在同一文件设置 `ARK_TEXT_MODEL` 和 `ARK_IMAGE_MODEL`，分别填入已授权的 Lite 和 Flash 接入点 ID。使用上述默认公共模型时可省略这两项。
+
+两个接口均需有效读者会话。文字接口 `POST /api/ai/text` 支持选段润色、章节校对和按描述生成。图片接口 `POST /api/ai/image` 生成封面或人物图，每次返回一张 JPEG。服务将作者提交的文本发送至方舟北京地域，文字调用关闭 Responses 上下文存储。用量表只记录请求数。
+
+默认以北京时间零点划分每日限额。每账号文字 50 次、图片 5 次，全站文字 1000 次、图片 100 次。需要调整时，可分别设置 `ARK_USER_DAILY_TEXT`、`ARK_USER_DAILY_IMAGES`、`ARK_SITE_DAILY_TEXT`、`ARK_SITE_DAILY_IMAGES`；填非负整数，0 表示关闭对应额度。服务把已向方舟发出的请求计入当日限额，包括中途取消或超时的请求，方舟账单按实际计费规则结算。同一账号同时只能发起一项生成，全站同时最多四项，失败后由作者决定是否重试。
+
 ### 配置服务器的发布入口
 
 从工程根目录在管理员 Mac 上执行 `bash server/deploy/authorize-publisher.sh`，给 `weekend-deploy` 配置专用公钥。仓库的 Actions Secret `WEEKEND_DEPLOY_KEY` 保存对应私钥。随后执行 `bash server/deploy/install-publisher.sh` 安装受限入口。脚本用发布密钥执行只读的 `status`，成功时显示当前线上版本。

@@ -222,3 +222,36 @@ test('offline downgrade preparation fills every live EPUB, resumes after a write
   assert.deepEqual(book.chapters.map(c=>c.body),manuscript().chapters.map(c=>c.body));
   assert.equal(bytes('wr-three').length,0);assert.match(prepare().stdout,/已补齐 0 部/);
 });
+
+test('人物图随作品跨设备保存、备份和删除，旧客户端更新章节保留新设备的图片',async t=>{
+  const cloudStore=await cloud(t),session=await cloudStore.register('art_writer');
+  const a=device(()=>cloudStore.base,session),b=device(()=>cloudStore.base,session);
+  const book=manuscript();
+  const photo='data:image/jpeg;base64,'+fs.readFileSync(path.join(__dirname,'../server/test-support/avatar.jpg')).toString('base64');
+  const gallery=[{id:'wr-portrait',prompt:'山间旅人',image:photo}];
+  saveBook(a,book);assert.equal(await a.sync(),true);
+  a.ctx.gallery=gallery;
+  a.run('wrState.books[0].characters=gallery;wrState.books[0].edited++;wrPersist()');
+  assert.equal(await a.sync(),true);assert.deepEqual(a.requests.at(-1).body.patch.characters,gallery);
+  assert.equal(await b.sync(),true);assert.deepEqual(b.books()[0].characters,gallery);
+  const cloned=JSON.parse(b.run('JSON.stringify(wrCloneBackupBook(wrState.books[0]))'));
+  assert.equal(cloned.characters[0].image,photo);assert.equal(cloned.characters[0].prompt,gallery[0].prompt);
+  assert.notEqual(cloned.characters[0].id,gallery[0].id);
+
+  const api=(body)=>a.ctx.acApi('drafts/'+book.id,body,session);
+  const current=await api();
+  const legacy={...current.book,title:'旧版改名',edited:current.book.edited+1};
+  delete legacy.characters;
+  const next=await api({base:current.version,deleted:false,book:legacy});
+  assert.deepEqual((await api()).book.characters,gallery);
+  await assert.rejects(api({base:current.version,deleted:false,patch:{chapters:[],characters:[]}}),e=>e.status===409);
+  const overflow=Array.from({length:13},(_,i)=>({...gallery[0],id:'wr-c-'+i}));
+  for (const invalid of [overflow,[gallery[0],gallery[0]],[{...gallery[0],image:'invalid'}]]) {
+    await assert.rejects(api({base:next.version,deleted:false,patch:{chapters:[],characters:invalid}}),e=>e.status===400);
+  }
+  assert.equal(await b.sync(),true);
+  b.run('wrState.books[0].characters=[];wrState.books[0].edited++;wrPersist()');
+  assert.equal(await b.sync(),true);assert.deepEqual(b.requests.at(-1).body.patch.characters,[]);
+  const after=(await api()).book;assert.deepEqual(after.characters,[]);assert.deepEqual(after.chapters,book.chapters);
+  assert.equal(after.title,legacy.title);assert.equal(await a.sync(),true);assert.deepEqual(a.books()[0].characters,[]);
+});
