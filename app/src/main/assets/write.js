@@ -344,7 +344,7 @@ function wrCoverControls() {
     return `<button type="button" aria-label="${['墨绿', '沙金', '陶红'][i]}书衣" aria-pressed="${chosen}" class="${color} ${chosen ? 'on' : ''}" onclick="wrSetColor('${color}')">${ic('check', 14)}</button>`;
   }).join('');
   return `${wrCover(draft)}<div class="wrCoverChoices"><h2>作品封面</h2>
-    <button type="button" class="wrPickCover" onclick="wrPickCover()">${draft.coverImage ? '更换图片' : '从手机选图'}</button>
+    <button type="button" class="wrPickCover" onclick="wrPickCover()">${draft.coverImage ? '从相册更换' : '从相册选图'}</button>
     <div class="wrSwatches" role="group" aria-label="使用纯色书衣">${swatches}</div></div>`;
 }
 function wrNewBook() {

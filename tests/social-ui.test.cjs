@@ -15,6 +15,9 @@ function chat(){
   },addEventListener(){},clearTimeout(){},setTimeout(){},acSession:{id:'me'},acBase:'http://test.invalid',acSessionActive:()=>true,
   pages:{},current:'friends',ic:()=>'',acEsc:text=>String(text??'').replaceAll('<','&lt;'),acApi:async(p,b)=>{requests.push({p,b});return {};},
   go(page){ctx.current=page;ctx.soAfterRender(page);}};
+  ctx.pfDisplayName=user=>user.displayName||user.name;
+  ctx.pfAvatar=(user,cls)=>'<span class="'+cls+'" data-version="'+(user.avatarVersion||'')+'"></span>';
+  ctx.pfHydrate=()=>{};
   ctx.window=ctx;vm.createContext(ctx);appScript.runInContext(ctx);
   ctx.soOpen({id:'peer',name:'书友'});
   return {ctx,requests,get:key=>vm.runInContext(key,ctx)};
@@ -136,4 +139,59 @@ test('an expired file can be replaced while a message 404 keeps the friend, sess
   ctx.acApi=async(p,body)=>{sent={...body};return {message:msg(8,body.text)};};
   await ctx.soSend();
   assert.equal(sent.resourceId,'new');assert.equal(sent.text,'保留这段话');assert.equal(ctx.soDraft().file,null);
+});
+
+test('friends with identical display names retain distinct account names, avatars and invitation targets',async()=>{
+  const {ctx,get}=chat(),alba={id:'id-alba',name:'alba',displayName:'江<月',avatarVersion:'first'},
+    birch={id:'id-birch',name:'birch',displayName:'江<月',avatarVersion:'second'};
+  const escName=/江&lt;月/;
+  const hydrated=[];
+  ctx.pfHydrate=node=>hydrated.push(node);
+  ctx.topbar=label=>label;
+  ctx.current='friends';
+  ctx.acApi=async()=>({friends:[alba,birch],incoming:[{...birch,requestId:'new-request'}],outgoing:[]});
+  await ctx.soLoadDirectory(get('soGeneration'));
+  const directory=ctx.document.getElementById('so-directory');
+  assert.match(directory.innerHTML,escName);assert.doesNotMatch(directory.innerHTML,/江<月/);
+  for(const peer of [alba,birch]){
+    assert.match(directory.innerHTML,new RegExp('@'+peer.name));
+    assert.match(directory.innerHTML,new RegExp('data-version="'+peer.avatarVersion+'"'));
+  }
+  assert.match(directory.innerHTML,/账户名 · birch/);
+  assert.ok(hydrated.includes(directory));
+  ctx.soStartSearch();
+  const input=ctx.document.getElementById('so-query');
+  input.form={elements:{account:input}};input.value='birch';
+  const lookups=[];
+  ctx.acApi=async p=>{lookups.push(p);return {user:{...birch,relation:'none'}};};
+  await ctx.soFind(input.form);
+  const result=ctx.document.getElementById('so-result');
+  assert.match(result.innerHTML,escName);assert.match(result.innerHTML,/账户名 · birch/);
+  assert.match(result.innerHTML,/data-id="id-birch"/);assert.ok(hydrated.includes(result));
+  input.value='江月';ctx.soEditQuery(input.value);await ctx.soFind(input.form);
+  assert.equal(result.innerHTML,'');assert.deepEqual(lookups,['social/search?account=birch']);
+});
+
+test('chat updates peer presentation after a rename while preserving the account, draft, and message cursor',async()=>{
+  const {ctx,get}=chat();
+  const original={id:'peer',name:'account_22',displayName:'初名',avatarVersion:'v1'};
+  ctx.topbar=label=>label;
+  ctx.soOpen(original);ctx.soInput({value:'待发草稿'});
+  assert.match(ctx.soChat(),/初名/);
+  ctx.acApi=async(path)=>{
+    if(path.endsWith('/read'))return {};
+    if(path.endsWith('/messages'))return {messages:[msg(1)],peer:original};
+    assert.match(path,/after=1$/);
+    return {messages:[],peer:{...original,displayName:'新名',avatarVersion:'v2'}};
+  };
+  await ctx.soMessages(get('soGeneration'));await ctx.soMessages(get('soGeneration'));
+  const header=ctx.document.getElementById('so-chat-identity').innerHTML;
+  assert.match(header,/新名/);assert.match(header,/data-version="v2"/);
+  assert.match(ctx.document.getElementById('so-stream').innerHTML,/新名/);
+  assert.match(ctx.soDetails(),/账户名 · account_22/);
+  assert.equal(ctx.soDraft().text,'待发草稿');
+  const selected=ctx.soActiveConversation();
+  ctx.soSwitchUser();ctx.soRestoreConversation(selected);
+  assert.match(ctx.soDetails(),/新名/);
+  assert.equal(ctx.soActiveConversation().id,'peer');
 });

@@ -60,7 +60,12 @@
 .soDraftFile span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 @media(max-width:350px){.soPage{padding-inline:14px}.soPerson{gap:6px}.soPill,.soPlain{padding-inline:8px}.tabbar button{min-width:54px}}
 
-.soChatName{display:block;max-width:calc(100vw - 180px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.soIdentity small{overflow-wrap:anywhere}
+.soPerson .soAvatar,.soChatIdentity .soAvatar{flex:none;overflow:hidden;border-radius:50%}
+.soAvatar img{width:100%;height:100%;object-fit:cover}
+.soChatIdentity{display:flex;align-items:center;gap:8px;max-width:calc(100vw - 180px)}
+.soChatIdentity .soAvatar{width:30px;height:30px;font-size:15px}
+.soChatName{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .soTray{flex-wrap:wrap;row-gap:6px}
 .soTray small{width:100%;font-size:12px;color:var(--social-muted);line-height:1.5}
 

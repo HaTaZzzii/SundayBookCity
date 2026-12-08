@@ -20,14 +20,19 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
-/** Creates bounded, upright raster covers for the local library. */
+/** Creates bounded, upright images without retaining the original or its metadata. */
 final class CoverImage {
-    private static final int WIDTH = 360, HEIGHT = 510;
     private static final int MAX_SOURCE = 16 * 1024 * 1024;
-    private static final int MAX_JPEG = 128 * 1024;
+    enum Target {
+        MANUSCRIPT(360,510,128*1024), AVATAR(256,256,64*1024), EPUB(480,680,0);
+        final int width,height,maxBytes;
+        Target(int width,int height,int maxBytes) {
+            this.width=width; this.height=height; this.maxBytes=maxBytes;
+        }
+    }
 
-    static String read(InputStream input, File cache) throws IOException {
-        File photo = File.createTempFile("manuscript-cover-", ".tmp", cache);
+    static String read(InputStream input, File cache, Target target) throws IOException {
+        File photo = File.createTempFile("picked-photo-", ".tmp", cache);
         try {
             try (FileOutputStream out = new FileOutputStream(photo)) {
                 byte[] buffer = new byte[32768];
@@ -38,7 +43,7 @@ final class CoverImage {
                     out.write(buffer, 0, n);
                 }
             }
-            byte[] jpeg = thumbnail(() -> new FileInputStream(photo), true);
+            byte[] jpeg = thumbnail(() -> new FileInputStream(photo),target);
             return "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP);
         } finally {
             photo.delete();
@@ -48,7 +53,7 @@ final class CoverImage {
     static void writeEpubCover(byte[] image, boolean svg, File output) throws IOException {
         try (FileOutputStream out = new FileOutputStream(output)) {
             if (svg) renderVector(image, out);
-            else out.write(thumbnail(() -> new ByteArrayInputStream(image), false));
+            else out.write(thumbnail(() -> new ByteArrayInputStream(image),Target.EPUB));
         } catch (RuntimeException invalid) {
             throw new IOException("封面图像无法解码。", invalid);
         }
@@ -80,7 +85,7 @@ final class CoverImage {
 
     private interface ImageSource { InputStream open() throws IOException; }
 
-    private static byte[] thumbnail(ImageSource image, boolean manuscript) throws IOException {
+    private static byte[] thumbnail(ImageSource image,Target target) throws IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         try (InputStream in = image.open()) { BitmapFactory.decodeStream(in, null, options); }
@@ -103,11 +108,11 @@ final class CoverImage {
             boolean swapped = orientation >= 5 && orientation <= 8;
             int sourceWidth = swapped ? source.getHeight() : source.getWidth();
             int sourceHeight = swapped ? source.getWidth() : source.getHeight();
-            // Manuscript photos fill a book jacket. Published covers retain their entire composition.
-            float scale = manuscript ? Math.max((float) WIDTH / sourceWidth, (float) HEIGHT / sourceHeight)
-                    : Math.min(1f, Math.min(480f / sourceWidth, 680f / sourceHeight));
-            int width = manuscript ? WIDTH : Math.max(1, Math.round(sourceWidth * scale));
-            int height = manuscript ? HEIGHT : Math.max(1, Math.round(sourceHeight * scale));
+            boolean crop = target != Target.EPUB;
+            float scaleX = (float) target.width / sourceWidth, scaleY = (float) target.height / sourceHeight;
+            float scale = crop ? Math.max(scaleX,scaleY) : Math.min(1f,Math.min(scaleX,scaleY));
+            int width = crop ? target.width : Math.max(1, Math.round(sourceWidth * scale));
+            int height = crop ? target.height : Math.max(1, Math.round(sourceHeight * scale));
             Matrix matrix = new Matrix();
             matrix.setTranslate(-source.getWidth()/2f, -source.getHeight()/2f);
             switch (orientation) {
@@ -127,8 +132,9 @@ final class CoverImage {
                 canvas.drawColor(Color.WHITE);
                 canvas.drawBitmap(source, matrix, new Paint(Paint.FILTER_BITMAP_FLAG));
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                if (!cover.compress(Bitmap.CompressFormat.JPEG, manuscript ? 78 : 85, out) || (manuscript && out.size() > MAX_JPEG))
-                    throw new IOException("封面处理失败，请尝试其他图片。");
+                if (!cover.compress(Bitmap.CompressFormat.JPEG, crop ? 78 : 85, out)
+                        || (crop && out.size() > target.maxBytes))
+                    throw new IOException("图片处理失败，请尝试其他图片。");
                 return out.toByteArray();
             } finally { cover.recycle(); }
         } finally { source.recycle(); }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { createProfiles } from './profiles.mjs';
 import { createSocial } from './social.mjs';
 
 function setup(t) {
@@ -13,6 +14,7 @@ function setup(t) {
     db.prepare('INSERT INTO users(id,name) VALUES(?,?)').run(id,name);
     return id;
   });
+  createProfiles(db);
   const resources = new Map();
   const social = createSocial(db, {shareableResource(owner,id) {
     const found=resources.get(id);
@@ -39,13 +41,13 @@ test('requests are unique for either ordering and old approvals cannot reopen en
   const checkStatus = status => err=>err.status===status;
   assert.equal(api(a,'search?account=alic').user,null);
   assert.throws(()=>api(a,'search?account=al'),checkStatus(400));
-  assert.deepEqual(api(a,'search?account=ALICE').user,{id:a,name:'alice',relation:'self',requestId:null});
-  assert.deepEqual(api(a,'search?account=bob_read').user,{id:b,name:'bob_read',relation:'none',requestId:null});
+  assert.deepEqual(api(a,'search?account=ALICE').user,{id:a,name:'alice',displayName:'alice',avatarVersion:'',relation:'self',requestId:null});
+  assert.deepEqual(api(a,'search?account=bob_read').user,{id:b,name:'bob_read',displayName:'bob_read',avatarVersion:'',relation:'none',requestId:null});
   assert.throws(()=>api(a,'requests',{userId:a}),checkStatus(400));
   const first=request(a,b);
   api(a,'requests',{userId:b}); api(b,'requests',{userId:a});
   assert.equal(api(b,'friends').incoming.length,1);
-  assert.deepEqual(api(a,'friends').outgoing,[{id:b,name:'bob_read',requestId:first}]);
+  assert.deepEqual(api(a,'friends').outgoing,[{id:b,name:'bob_read',displayName:'bob_read',avatarVersion:'',requestId:first}]);
   assert.equal(api(a,'search?account=bob_read').user.relation,'outgoing');
   assert.equal(api(b,'search?account=alice').user.relation,'incoming');
   assert.throws(()=>api(c,'requests/'+first+'/accept',{}),checkStatus(404));
@@ -55,7 +57,7 @@ test('requests are unique for either ordering and old approvals cannot reopen en
   const next=request(b,a);
   assert.notEqual(next,first);
   api(a,'requests/'+next+'/accept',{}); api(a,'requests/'+next+'/accept',{});
-  assert.deepEqual(api(a,'friends').friends,[{id:b,name:'bob_read',lastMessage:null,unread:0}]);
+  assert.deepEqual(api(a,'friends').friends,[{id:b,name:'bob_read',displayName:'bob_read',avatarVersion:'',lastMessage:null,unread:0}]);
   assert.equal(api(b,'friends').friends[0].id,a);
   assert.equal(api(a,'search?account=bob_read').user.relation,'friend');
   api(b,'friends/'+a+'/remove',{});
@@ -82,10 +84,11 @@ test('messages preserve order across pages, retries, monotonic read receipts and
       assert.equal(sent.resource,null);
     }
   }
-  assert.deepEqual(api(b,messages(a)),{messages:posts.slice(-50),hasMore:true});
-  assert.deepEqual(api(b,messages(a)+'?after='+posts[0].id),{messages:posts.slice(1,51),hasMore:true});
-  assert.deepEqual(api(b,messages(a)+'?before='+posts[20].id),{messages:posts.slice(0,20),hasMore:false});
-  assert.deepEqual(api(b,messages(a)+'?before='+posts[0].id),{messages:[],hasMore:false});
+  const peer={id:a,name:'alice',displayName:'alice',avatarVersion:''};
+  assert.deepEqual(api(b,messages(a)),{peer,messages:posts.slice(-50),hasMore:true});
+  assert.deepEqual(api(b,messages(a)+'?after='+posts[0].id),{peer,messages:posts.slice(1,51),hasMore:true});
+  assert.deepEqual(api(b,messages(a)+'?before='+posts[20].id),{peer,messages:posts.slice(0,20),hasMore:false});
+  assert.deepEqual(api(b,messages(a)+'?before='+posts[0].id),{peer,messages:[],hasMore:false});
   assert.throws(()=>api(b,messages(a)+'?before=1&after=2'),err=>err.status===400);
   assert.throws(()=>api(b,messages(a)+'?after=INVALID'),err=>err.status===400);
   assert.equal(api(b,'friends').friends[0].unread,121);

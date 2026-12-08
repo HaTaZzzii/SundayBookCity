@@ -28,6 +28,7 @@ function acLocalKey(key) {
 function acRefreshLibrary() {
   if (typeof rdSwitchUser === 'function') rdSwitchUser();
   if (typeof wrSwitchUser === 'function') wrSwitchUser();
+  window.pfSwitchUser?.();
   window.soSwitchUser?.();
   window.arSwitchUser?.();
 }
@@ -40,7 +41,7 @@ function acSwitch(next) {
 function acEsc(text) {
   return String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function acLabel() { return acCurrent(); }
+function acLabel() { return window.pfSelf?.().displayName || acCurrent(); }
 function acNode(field) { return document.getElementById('ac-' + field); }
 function acMessage(message) {
   const node = acNode('message');
@@ -427,13 +428,14 @@ function acMePage() {
   const shelfCount = acShelfCount();
   return `<main class="pagebody ac-me">
     <h1>我的书房</h1>
-    <button type="button" class="ac-reader-card" onclick="acGo('account')">
+    <button type="button" class="ac-reader-card" onclick="pfOpenEdit('me')">
       <span class="ac-reader-identity">
-        <span class="ac-reader-label">读者账号</span>
-        <strong>${acEsc(acLabel())}</strong>
-        <span class="ac-reader-link">账号信息 ${ic('arrow-right',15)}</span>
+        <span class="ac-reader-label">读者资料</span>
+        <strong data-pf-name>${acEsc(acLabel())}</strong>
+        <small>账户名 · ${acEsc(acCurrent())}</small>
+        <span class="ac-reader-link">编辑资料 ${ic('arrow-right',15)}</span>
       </span>
-      <span class="ac-reader-portrait" aria-hidden="true"><img src="${logo}" alt=""></span>
+      <span data-pf-portrait>${pfAvatar(pfSelf(),'ac-reader-portrait')}</span>
     </button>
     <div class="ac-library-counts">
       <button type="button" onclick="acGo('home')"><strong>${rdReadFault || workCount === null ? '—' : shelfCount}</strong><span>书架藏书 ${ic('chevron-right',14)}</span></button>
@@ -441,6 +443,7 @@ function acMePage() {
     </div>
     <section class="ac-services">
       <h2>书房服务</h2>
+      ${acRow('user-round','账号信息','account')}
       ${acRow('message-square','意见反馈','feedback')}
       ${acRow('user-round','注销账号','deleteAccount')}
       ${acRow('log-out','退出登录','logout')}
@@ -449,10 +452,10 @@ function acMePage() {
 }
 Object.assign(pages,{
   splash:()=>'<button class="ac-splash" aria-label="进入周末读书" onclick="go(acSessionActive()?\'home\':\'login\')">'+acBrand('ac-splashmark')+'<span class="ac-splashfoot">轻点进入 '+ic('arrow-right',14)+'</span></button>',
-  login:()=>'<main class="pagebody ac-auth ac-login">'+acBrand('ac-loginmark')+acTitle('登录周末读书',(acBase?'登录后，继续读书或写作。':'使用本机账号，继续读书或写作。'))+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
-  register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'导入图书默认同步至运营后台，可在「账号信息」中关闭。自创作品自动保存到云端，换设备可继续写作。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账号',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
+  login:()=>'<main class="pagebody ac-auth ac-login">'+acBrand('ac-loginmark')+acTitle('登录周末读书',(acBase?'登录后，继续读书或写作。':'使用本机账号，继续读书或写作。'))+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账户名',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
+  register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'导入图书默认同步至运营后台，可在「账号信息」中关闭。自创作品自动保存到云端，换设备可继续写作。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账户名',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
   recoveryCode:()=>'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('key-round',26)+'</div>'+acTitle('保存你的恢复码','忘记密码时，用账号和这组恢复码重设密码。')+'<div class="ac-code">'+acEsc(acRecovery)+'</div><p class="ac-note">请抄下或截图保存，离开此页后将隐藏恢复码。</p><button class="primary ac-full ac-submit" onclick="acRecovery=\'\';acGo(\'home\')">已保存，进入书架</button></main>',
-  recover:()=>topbar('找回密码',acRecoverBack)+'<main class="pagebody ac-auth">'+acTitle('重设密码','使用注册时保存的恢复码验证身份。')+'<form onsubmit="event.preventDefault();acReset(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('recovery','恢复码',{placeholder:'输入保存的四组字符',max:24})+acField('password','新密码',{placeholder:'设置至少 8 位新密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">重设密码</button></form></main>',
+  recover:()=>topbar('找回密码',acRecoverBack)+'<main class="pagebody ac-auth">'+acTitle('重设密码','使用注册时保存的恢复码验证身份。')+'<form onsubmit="event.preventDefault();acReset(this)">'+acField('user','账户名',{value:acLoginName,complete:'username',max:24})+acField('recovery','恢复码',{placeholder:'输入保存的四组字符',max:24})+acField('password','新密码',{placeholder:'设置至少 8 位新密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">重设密码</button></form></main>',
   me:acMePage,
   deleteAccount:()=>topbar('注销账号','me')+'<main class="pagebody ac-auth">'+
     acTitle('永久注销账号','将删除账号 <strong>'+acEsc(acCurrent())+'</strong> '+(acBase?
@@ -461,7 +464,7 @@ Object.assign(pages,{
     '<form onsubmit="event.preventDefault();acDeleteAccount(this)">'+acField('password','验证当前密码',{password:true,complete:'current-password'})+
     '<label class="ac-delete-ack"><input type="checkbox" name="acknowledge" required>我了解注销后无法恢复账号和作品</label>'+acAlert()+
     '<button type="submit" class="primary ac-full ac-delete-submit">确认永久注销</button><button type="button" class="secondary ac-full ac-follow" onclick="acGo(\'me\')">保留账号</button></form></main>',
-  account:()=>topbar('账号信息','me')+'<main class="pagebody ac-detail"><div class="ac-profile ac-noclick"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>当前登录账号</small></span></div><dl class="ac-dl"><div><dt>账号</dt><dd>'+acEsc(acCurrent())+'</dd></div><div><dt>登录方式</dt><dd>账号密码</dd></div></dl>'+(acBase?'<p class="ac-note">运营后台会统计功能使用、导入导出结果、书稿云保存结果和好友分享入架情况。这些统计只使用操作时间、内部编号及结果类别。好友聊天与发送的文件会保存在服务端。创作作品自动保存到运营后台，换设备后使用同一账号可取回并编辑。导入图书默认同步至运营后台，可在此处暂停。</p>'+acRow('archive','书库同步','archiveSettings'):'')+'<button class="ac-row ac-plainrow" onclick="acOpenRecover(\'account\')"><span>重设密码</span>'+ic('chevron-right',16)+'</button>'+acRow('log-out','退出登录','logout','','account')+'</main>',
+  account:()=>topbar('账号信息','me')+'<main class="pagebody ac-detail"><button type="button" class="ac-profile" onclick="pfOpenEdit(\'account\')"><span data-pf-portrait>'+pfAvatar(pfSelf(),'ac-avatar')+'</span><span><strong data-pf-name>'+acEsc(acLabel())+'</strong><small>编辑读者资料</small></span>'+ic('chevron-right',18)+'</button><dl class="ac-dl"><div><dt>账户名</dt><dd>'+acEsc(acCurrent())+'</dd></div><div><dt>登录方式</dt><dd>账号密码</dd></div></dl>'+(acBase?'<p class="ac-note">运营后台会统计功能使用、导入导出结果、书稿云保存结果和好友分享入架情况。这些统计只使用操作时间、内部编号及结果类别。好友聊天与发送的文件会保存在服务端。创作作品自动保存到运营后台，换设备后使用同一账号可取回并编辑。导入图书默认同步至运营后台，可在此处暂停。</p>'+acRow('archive','书库同步','archiveSettings'):'')+'<button class="ac-row ac-plainrow" onclick="acOpenRecover(\'account\')"><span>重设密码</span>'+ic('chevron-right',16)+'</button>'+acRow('log-out','退出登录','logout','','account')+'</main>',
   logout:()=>topbar('退出登录',acLogoutBack)+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('log-out',26)+'</div>'+acTitle('退出当前账号？',acBase?'已存云端的作品可以在其他设备登录 '+acEsc(acCurrent())+' 后继续编辑。退出前会尝试保存待同步的书稿。':'书架、阅读进度和草稿会保留在这台设备，再次登录同一账号即可继续。')+'<button class="primary ac-full ac-submit" onclick="acLogout(this)">确认退出</button><button class="secondary ac-full ac-follow" onclick="acGo(acLogoutBack)">留在这里</button></main>',
   storage:()=>topbar('本机存储','me')+'<main class="pagebody ac-detail"><div class="ac-storagehead"><span class="ac-storageico">'+ic('hard-drive',27)+'</span><div><h1>本机书库</h1><p>归属账号 '+acEsc(acCurrent())+'</p></div></div><div class="ac-group"><h2>资料管理</h2>'+acRow('book-open','书架藏书','home',acShelfCount()+' 本')+acRow('notebook-pen','我的草稿','studio')+acRow('archive','作品备份','wrBackup')+acRow('trash-2','回收站','trash','','storage')+'</div><p class="ac-note">书和草稿保存在当前设备。换账号会打开各自的书库，清除应用数据会移除本机资料。</p></main>',
   feedback:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth">'+acTitle('写下你的反馈','遇到问题时，请说明你刚才在哪一页、做了什么操作。')+'<form onsubmit="event.preventDefault();acSendFeedback(this)"><label class="ac-field" for="ac-category">反馈类型</label><select class="ac-select" name="category" id="ac-category"><option>使用问题</option><option>功能建议</option><option>其他</option></select><label class="ac-field" for="ac-feedback">反馈内容</label><textarea class="ac-textarea" name="feedback" id="ac-feedback" placeholder="请输入反馈内容" maxlength="500" required oninput="acNode(\'count\').textContent=this.value.length+\' / 500\'"></textarea><div class="ac-count" id="ac-count">0 / 500</div>'+acAlert()+'<button class="primary ac-full ac-submit" type="submit">提交反馈</button></form></main>',

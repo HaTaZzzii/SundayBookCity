@@ -27,7 +27,17 @@ function soNote(text,kind='notice'){
 function soButton(icon,label,action){
   return '<button type="button" class="soIcon" aria-label="'+label+'" title="'+label+'" onclick="'+action+'">'+ic(icon,20)+'</button>';
 }
-function soAvatar(name){return '<span class="soAvatar" aria-hidden="true">'+acEsc(Array.from(name||'?')[0].toUpperCase())+'</span>';}
+function soIdentity(user,note=''){
+  return pfAvatar(user,'soAvatar')+'<div class="soIdentity"><strong>'+acEsc(pfDisplayName(user))+
+    '</strong><small>账户名 · '+acEsc(user.name)+'</small>'+(note?'<small>'+acEsc(note)+'</small>':'')+'</div>';
+}
+function soRecipient(user){
+  const display=pfDisplayName(user);
+  return acEsc(display===user.name ? user.name : display+'（'+user.name+'）');
+}
+function soChatIdentity(){
+  return pfAvatar(soPeer,'soAvatar')+'<span class="soChatName">'+acEsc(pfDisplayName(soPeer))+'</span>';
+}
 function soDate(iso){
   const at=new Date(iso);
   if(!Number.isFinite(+at))return '';
@@ -41,19 +51,20 @@ function soBadge(){
 }
 const soStatus='<p id="so-notice" class="soNotice" role="status" hidden></p>';
 function soFriends(){
-  if(!acBase)return '<main class="soPage"><h1>好友</h1><section class="soEmpty">'+ic('message-square',32)+'<h2>好友需要联网账号</h2><p>在公网测试版登录后，可以按账号添加好友、聊天和交换书籍。</p></section></main>'+tabs('friends');
+  if(!acBase)return '<main class="soPage"><h1>好友</h1><section class="soEmpty">'+ic('message-square',32)+'<h2>好友需要联网账号</h2><p>在公网测试版登录后，可以按账户名添加好友、聊天和交换书籍。</p></section></main>'+tabs('friends');
   return '<main class="soPage"><header class="soMainHead"><h1>好友</h1><button class="soAdd" onclick="soStartSearch()">'+ic('plus',18)+'添加好友</button></header>'+soStatus+'<div id="so-directory">'+soRows()+'</div></main>'+tabs('friends');
 }
 function soRows(){
   if(!soLoaded)return '<p class="soMuted">正在读取好友列表…</p>';
   const {incoming,outgoing,friends}=soDirectory;
-  const requests=incoming.map(u=>'<article class="soPerson">'+soAvatar(u.name)+'<div><strong>'+acEsc(u.name)+'</strong><small>申请加你为好友</small></div><button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, false)">拒绝</button><button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意</button></article>');
-  for(const u of outgoing)requests.push('<article class="soPerson">'+soAvatar(u.name)+'<div><strong>'+acEsc(u.name)+'</strong><small>已发出申请</small></div><small>待同意</small></article>');
+  const requests=incoming.map(u=>'<article class="soPerson">'+soIdentity(u,'申请加你为好友')+'<button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, false)">拒绝</button><button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意</button></article>');
+  for(const u of outgoing)requests.push('<article class="soPerson">'+soIdentity(u)+'<small>等待对方同意</small></article>');
   const entries=friends.map(f=>{
     const m=f.lastMessage, preview=m?.text|| (m?.resource?'[文件] '+(m.resource.title||m.resource.filename):'开始对话');
-    return '<button class="soPerson soFriend" data-peer="'+acEsc(f.id)+'" onclick="soOpenRow(this)">'+soAvatar(f.name)+'<span class="soInfo"><strong>'+acEsc(f.name)+'</strong><small>'+acEsc(preview)+'</small></span><span class="soMeta">'+(m?'<time>'+acEsc(soDate(m.created))+'</time>':'')+(f.unread?'<b aria-label="'+Number(f.unread)+' 条未读">'+(f.unread>99?'99+':Number(f.unread))+'</b>':'')+'</span></button>';
+    return '<button class="soPerson soFriend" data-peer="'+acEsc(f.id)+'" onclick="soOpenRow(this)">'+pfAvatar(f,'soAvatar')+'<span class="soInfo"><strong>'+acEsc(pfDisplayName(f))+'</strong>'+
+      (pfDisplayName(f)!==f.name?'<small>@'+acEsc(f.name)+'</small>':'')+'<small>'+acEsc(preview)+'</small></span><span class="soMeta">'+(m?'<time>'+acEsc(soDate(m.created))+'</time>':'')+(f.unread?'<b aria-label="'+Number(f.unread)+' 条未读">'+(f.unread>99?'99+':Number(f.unread))+'</b>':'')+'</span></button>';
   }).join('');
-  return (requests.length?'<section><h2>好友申请</h2>'+requests.join('')+'</section>':'')+'<section><h2>我的好友 <small>'+friends.length+'</small></h2>'+(entries||'<div class="soEmpty">'+ic('message-square',32)+'<h3>还没有好友</h3><p>搜索对方的完整账号，互加好友后就能聊天、分享书籍。</p><button class="secondary" onclick="soStartSearch()">搜索账号</button></div>')+'</section>';
+  return (requests.length?'<section><h2>好友申请</h2>'+requests.join('')+'</section>':'')+'<section><h2>我的好友 <small>'+friends.length+'</small></h2>'+(entries||'<div class="soEmpty">'+ic('message-square',32)+'<h3>还没有好友</h3><p>搜索对方的完整账户名，互加好友后就能聊天、分享书籍。</p><button class="secondary" onclick="soStartSearch()">搜索账号</button></div>')+'</section>';
 }
 async function soLoadDirectory(generation){
   const serial=++soDirectorySerial;
@@ -62,14 +73,14 @@ async function soLoadDirectory(generation){
   soDirectory=next;soLoaded=true;soBadge();
   const box=soNode('directory');
   if(box && current==='friends'){
-    box.innerHTML=soRows();soNote('');
+    box.innerHTML=soRows();pfHydrate(box);soNote('');
   }
 }
 function soStartSearch(){
   soSearchSerial++;soQuery='';soResult=undefined;go('friendSearch');
 }
 function soSearchPage(){
-  return topbar('添加好友','friends')+'<main class="soPage soSearch"><form onsubmit="event.preventDefault();soFind(this)"><label for="so-query">对方的账号</label><div class="soField">'+ic('search',20)+'<input id="so-query" name="account" required maxlength="24" value="'+acEsc(soQuery)+'" oninput="soEditQuery(this.value)" placeholder="输入完整账号" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="search"><button class="soPill">搜索</button></div></form>'+soStatus+'<section id="so-result">'+soFound()+'</section></main>';
+  return topbar('添加好友','friends')+'<main class="soPage soSearch"><form onsubmit="event.preventDefault();soFind(this)"><label for="so-query">对方的账户名</label><div class="soField">'+ic('search',20)+'<input id="so-query" name="account" required maxlength="24" value="'+acEsc(soQuery)+'" oninput="soEditQuery(this.value)" placeholder="输入完整账户名" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="search"><button class="soPill">搜索</button></div></form>'+soStatus+'<section id="so-result">'+soFound()+'</section></main>';
 }
 function soEditQuery(value){
   soSearchSerial++;soQuery=value;soResult=undefined;
@@ -80,7 +91,7 @@ function soFound(){
   if(!soResult)return '<div class="soEmpty"><h3>没有找到这个账号</h3><p>请核对字母、数字和下划线，再试一次。</p></div>';
   const u=soResult;
   const controls={self:'<small>我自己</small>',outgoing:'<small>等待同意</small>',friend:'<button class="soPill" onclick="soOpen(soResult)">发消息</button>',incoming:'<button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意申请</button>',none:'<button class="soPill" data-id="'+acEsc(u.id)+'" onclick="soRequest(this)">加好友</button>'};
-  return '<h2>搜索结果</h2><article class="soPerson">'+soAvatar(u.name)+'<div><strong>'+acEsc(u.name)+'</strong></div>'+(controls[u.relation]||'')+'</article>';
+  return '<h2>搜索结果</h2><article class="soPerson">'+soIdentity(u)+(controls[u.relation]||'')+'</article>';
 }
 async function soFind(form){
   const query=form.elements.account.value.trim().toLowerCase(),generation=soGeneration,serial=++soSearchSerial;
@@ -91,7 +102,7 @@ async function soFind(form){
     const data=await acApi('social/search?account='+encodeURIComponent(query),undefined,acSession);
     if(generation!==soGeneration||serial!==soSearchSerial || current!=='friendSearch' ||
         form.elements.account.value.trim().toLowerCase()!==query)return;
-    soResult=data.user;soNode('result').innerHTML=soFound();soNote('');
+    const box=soNode('result');soResult=data.user;box.innerHTML=soFound();pfHydrate(box);soNote('');
   }catch(e){if(generation===soGeneration && serial===soSearchSerial)soNote(soError(e));}
 }
 async function soRelationship(path,body,button){
@@ -115,8 +126,11 @@ function soDecide(button,accept){return soRelationship('social/requests/'+encode
 function soOpenRow(button){
   const peer=soDirectory.friends.find(f=>f.id===button.dataset.peer);if(peer)soOpen(peer);
 }
+function soPeerProfile({id,name,displayName,avatarVersion}){
+  return {id,name,displayName:displayName||name,avatarVersion:avatarVersion||''};
+}
 function soOpen(peer){
-  soPeerEpoch++;soShareChoice=null;soPeer={id:peer.id,name:peer.name};soFeed=[];soOlder=false;soReadThrough=0;soReading=false;soLastFetched=null;
+  soPeerEpoch++;soShareChoice=null;soPeer=soPeerProfile(peer);soFeed=[];soOlder=false;soReadThrough=0;soReading=false;soLastFetched=null;
   go('friendChat');
 }
 window.soActiveConversation=()=>soPeer&&['friendChat','friendShare'].includes(current)?{...soPeer,text:soDraft().text}:null;
@@ -134,7 +148,7 @@ window.soRecoveredFile=(resource,peer)=>{
 };
 function soChat(){
   if(!soPeer)return soFriends();
-  return topbar('<span class="soChatName">'+acEsc(soPeer.name)+'</span>','friends',soButton('info','好友信息',"go('friendDetails')"))+'<main class="soChat"><div id="so-network" class="soNotice" role="status" hidden></div><div class="soHistory" id="so-history" onscroll="soCheckRead()"><div id="so-stream">'+soStream()+'</div></div>'+soStatus+'<form class="soComposer" onsubmit="event.preventDefault();soSend()"><div id="so-draft-file"></div><div class="soComposeRow">'+soButton('plus','添加附件',"soTray()")+'<textarea id="so-text" rows="1" maxlength="2000" aria-label="消息" placeholder="写消息…" oninput="soInput(this)">'+acEsc(soDraft().text)+'</textarea><button id="so-send" type="submit" class="soPill">发送</button></div><div class="soTray" id="so-tray" hidden><button type="button" onclick="go(\'friendShare\')">'+ic('book-open',19)+'书架与作品</button><button type="button" onclick="soPick()">'+ic('folder-open',19)+'手机文件</button><small>选定手机文件后会上传到服务器，点「发送」后好友可下载。单个手机文件上限 32 MB。</small></div></form></main>';
+  return topbar('<span id="so-chat-identity" class="soChatIdentity">'+soChatIdentity()+'</span>','friends',soButton('info','好友信息',"go('friendDetails')"))+'<main class="soChat"><div id="so-network" class="soNotice" role="status" hidden></div><div class="soHistory" id="so-history" onscroll="soCheckRead()"><div id="so-stream">'+soStream()+'</div></div>'+soStatus+'<form class="soComposer" onsubmit="event.preventDefault();soSend()"><div id="so-draft-file"></div><div class="soComposeRow">'+soButton('plus','添加附件',"soTray()")+'<textarea id="so-text" rows="1" maxlength="2000" aria-label="消息" placeholder="写消息…" oninput="soInput(this)">'+acEsc(soDraft().text)+'</textarea><button id="so-send" type="submit" class="soPill">发送</button></div><div class="soTray" id="so-tray" hidden><button type="button" onclick="go(\'friendShare\')">'+ic('book-open',19)+'书架与作品</button><button type="button" onclick="soPick()">'+ic('folder-open',19)+'手机文件</button><small>选定手机文件后会上传到服务器，点「发送」后好友可下载。单个手机文件上限 32 MB。</small></div></form></main>';
 }
 function soTray(){const tray=soNode('tray');tray.hidden=!tray.hidden;}
 function soPaintDraft(){
@@ -154,13 +168,13 @@ function soMessage(m){
     const canImport=book && file.size<=(file.format==='txt'?16:48)*1024*1024;
     attachment='<div class="soResource">'+ic(book?'book-open':'file-text',22)+'<div><strong>'+acEsc(file.filename||file.title)+'</strong><small>'+acEsc(soSize(file.size))+'</small></div></div><div class="soFileActions">'+(canImport?'<button data-message="'+Number(m.id)+'" onclick="soReceive(this,\'shelf\')">加入书架</button>':'')+'<button data-message="'+Number(m.id)+'" onclick="soReceive(this,\'save\')">保存文件</button></div>';
   }
-  return '<article class="soMessage '+(mine?'soMine':'')+'"><small class="soStamp">'+(mine?'我':acEsc(soPeer.name))+' · '+acEsc(soDate(m.created))+'</small><div class="soBubble">'+(m.text?'<p>'+acEsc(m.text)+'</p>':'')+attachment+'</div></article>';
+  return '<article class="soMessage '+(mine?'soMine':'')+'"><small class="soStamp">'+(mine?'我':acEsc(pfDisplayName(soPeer)))+' · '+acEsc(soDate(m.created))+'</small><div class="soBubble">'+(m.text?'<p>'+acEsc(m.text)+'</p>':'')+attachment+'</div></article>';
 }
 function soStream(){
   return (soOlder?'<button class="soEarlier" onclick="soLoadOlder(this)">查看更早的消息</button>':'')+(soFeed.map(soMessage).join('') || '<p class="soQuiet">你们可以在这里聊天、分享书籍。</p>');
 }
 function soMerge(messages,how){
-  if(!messages.length && how!=='initial' && how!=='older')return;
+  if(!messages.length && !['initial','older','profile'].includes(how))return;
   const el=soNode('history'),oldHeight=el?.scrollHeight||0,top=el?.scrollTop||0;
   const pinned=!el||oldHeight-top-el.clientHeight<70;
   const byId=new Map(soFeed.map(m=>[m.id,m]));
@@ -189,7 +203,17 @@ async function soMessages(generation){
   if(generation!==soGeneration)return;
   if(latest===null)soOlder=result.hasMore;
   soLastFetched=result.messages.at(-1)?.id||latest||0;
-  soMerge(result.messages,latest!==null?'new':'initial');
+  let mode=latest!==null?'new':'initial';
+  if(result.peer?.id===soPeer.id){
+    const profile=soPeerProfile(result.peer);
+    if(profile.displayName!==soPeer.displayName || profile.avatarVersion!==soPeer.avatarVersion){
+      soPeer=profile;
+      const header=soNode('chat-identity');
+      if(header){header.innerHTML=soChatIdentity();pfHydrate(header);}
+      if(mode==='new')mode='profile';
+    }
+  }
+  soMerge(result.messages,mode);
   soNote('','network');soCheckRead();
   return latest!==null && result.hasMore;
 }
@@ -206,7 +230,7 @@ async function soLoadOlder(button){
 }
 function soDetails(){
   if(!soPeer)return soFriends();
-  return topbar('好友信息','friendChat')+'<main class="soPage"><article class="soPerson">'+soAvatar(soPeer.name)+'<div><strong>'+acEsc(soPeer.name)+'</strong><small>好友账号</small></div></article><p class="soMuted">解除后将关闭这段对话和聊天中的文件下载，再次添加会开启一段新对话。</p>'+soStatus+'<button type="button" class="secondary" id="so-unfriend" onclick="soConfirmRemoval()">解除好友关系</button><div id="so-confirm" hidden><p>确认与 '+acEsc(soPeer.name)+' 解除好友关系？</p><button class="secondary" onclick="go(\'friendChat\')">取消</button> <button class="primary" onclick="soRemove(this)">确认解除</button></div></main>';
+  return topbar('好友信息','friendChat')+'<main class="soPage"><article class="soPerson">'+soIdentity(soPeer)+'</article><p class="soMuted">解除后将关闭这段对话和聊天中的文件下载，再次添加会开启一段新对话。</p>'+soStatus+'<button type="button" class="secondary" id="so-unfriend" onclick="soConfirmRemoval()">解除好友关系</button><div id="so-confirm" hidden><p>确认与 '+soRecipient(soPeer)+' 解除好友关系？</p><button class="secondary" onclick="go(\'friendChat\')">取消</button> <button class="primary" onclick="soRemove(this)">确认解除</button></div></main>';
 }
 function soConfirmRemoval(){soNode('unfriend').hidden=true;soNode('confirm').hidden=false;}
 function soClosePeer(){
@@ -252,7 +276,7 @@ function soChoose(button){
 }
 function soShareConfirm(){
   if(!soShareChoice||!soPeer)return soShares();
-  return topbar('分享这本书','friendShare')+'<main class="soPage soShareConfirm"><section><h2>'+acEsc(soShareChoice.title)+'</h2><p class="soMuted">收件人 · '+acEsc(soPeer.name)+'</p><p>确认后，本书的书名、作者和完整内容将保存到运营书库，运营人员可查看和下载。此操作也适用于已关闭书库同步的账号。</p><p>回到对话点「发送」后，好友才会收到这本书。</p>'+soStatus+'<button type="button" class="primary" onclick="soConfirmBook(this)">确认上传并添加</button> <button type="button" class="secondary" onclick="go(\'friendShare\')">返回选书</button></section></main>';
+  return topbar('分享这本书','friendShare')+'<main class="soPage soShareConfirm"><section><h2>'+acEsc(soShareChoice.title)+'</h2><p class="soMuted">收件人 · '+soRecipient(soPeer)+'</p><p>确认后，本书的书名、作者和完整内容将保存到运营书库，运营人员可查看和下载。此操作也适用于已关闭书库同步的账号。</p><p>回到对话点「发送」后，好友才会收到这本书。</p>'+soStatus+'<button type="button" class="primary" onclick="soConfirmBook(this)">确认上传并添加</button> <button type="button" class="secondary" onclick="go(\'friendShare\')">返回选书</button></section></main>';
 }
 async function soConfirmBook(button){
   if(!soShareChoice||button.disabled)return;

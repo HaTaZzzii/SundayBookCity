@@ -53,7 +53,7 @@ def release_body(commit):
 
     files = {}
     for name in receiver['FILES']:
-        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','social.mjs','resources.mjs',
+        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','social.mjs','profiles.mjs','resources.mjs',
                                                             'drafts.mjs','legacy-manuscript.mjs','reading-state.mjs')})
                 if name == 'server.mjs' else source(name))
         if not data:

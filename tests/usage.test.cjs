@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
 
-const scripts = ['icons','app','account','chapter-surface','editor-layout','write','read'].map(name => new vm.Script(
+const scripts = ['icons','app','account','profile','chapter-surface','editor-layout','write','read'].map(name => new vm.Script(
   fs.readFileSync(path.join(__dirname,'../app/src/main/assets', name + '.js'),'utf8'), { filename:name+'.js' }
 ));
 const base = 'https://reader.example.test';

@@ -82,7 +82,7 @@ export function createSocial(db, {shareableResource}) {
   function findUser(me, account) {
     const name = String(account ?? '').trim().toLowerCase();
     requireValue(/^[a-z0-9_]{4,24}$/.test(name), 400, '请输入完整账号（4 至 24 位字母、数字或下划线）。');
-    const user = query('SELECT id,name FROM users WHERE name=? AND enabled=1').get(name);
+    const user = query('SELECT id,name,displayName,avatarVersion FROM reader_directory WHERE name=? AND enabled=1').get(name);
     if (!user) return {user:null};
     const link = connection(me,user.id);
     let relation = 'none';
@@ -92,21 +92,22 @@ export function createSocial(db, {shareableResource}) {
     return {user:{...user,relation,requestId:link?.status === 'pending' ? link.id : null}};
   }
   function listFriends(me) {
-    const rows = query(`SELECT c.id AS request_id,c.status,c.requester,u.id,u.name,m.*,
+    const rows = query(`SELECT c.id AS request_id,c.status,c.requester,u.id,u.name,u.displayName,u.avatarVersion,m.*,
         (SELECT COUNT(*) FROM social_messages unread
          WHERE unread.connection_id=c.id AND unread.message_id > CASE WHEN c.low_user=? THEN c.low_read ELSE c.high_read END
            AND unread.sender_id != ?) AS unread
-      FROM social_connections c JOIN users u ON u.id=CASE WHEN c.low_user=? THEN c.high_user ELSE c.low_user END
+      FROM social_connections c JOIN reader_directory u ON u.id=CASE WHEN c.low_user=? THEN c.high_user ELSE c.low_user END
       LEFT JOIN social_messages m ON m.message_id=(SELECT MAX(message_id) FROM social_messages WHERE connection_id=c.id)
       WHERE (c.low_user=? OR c.high_user=?) AND c.status IN ('pending','friend') AND u.enabled=1
       ORDER BY m.message_id DESC,c.created DESC,u.name`).all(me,me,me,me,me);
     const friends=[], incoming=[], outgoing=[];
     for (const row of rows) {
+      const reader = {id:row.id,name:row.name,displayName:row.displayName,avatarVersion:row.avatarVersion};
       if (row.status === 'friend') {
-        friends.push({id:row.id,name:row.name,lastMessage:row.message_id ? message(row) : null,unread:row.unread});
+        friends.push({...reader,lastMessage:row.message_id ? message(row) : null,unread:row.unread});
       } else {
         const list = row.requester === me ? outgoing : incoming;
-        list.push({id:row.id,name:row.name,requestId:row.request_id});
+        list.push({...reader,requestId:row.request_id});
       }
     }
     return {friends,incoming,outgoing};
@@ -151,7 +152,8 @@ export function createSocial(db, {shareableResource}) {
     const hasMore=rows.length > pageSize;
     if (hasMore) rows.pop();
     if (after === null) rows.reverse();
-    return {messages:rows.map(message),hasMore};
+    const profile=query('SELECT id,name,displayName,avatarVersion FROM reader_directory WHERE id=?').get(peer);
+    return {messages:rows.map(message),hasMore,peer:{...profile}};
   }
   function postMessage(me,peer,body) {
     checkBody(body,['clientId','text','resourceId']);

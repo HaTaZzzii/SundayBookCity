@@ -7,6 +7,7 @@ import { dirname } from 'node:path';
 import { checkedUsage, initializeOperations, reasons } from './operations.mjs';
 import { createAdminSessions, sameAdminOrigin } from './admin-sessions.mjs';
 import { createSocial } from './social.mjs';
+import { createProfiles, profileBodyLimit } from './profiles.mjs';
 import { createDrafts } from './drafts.mjs';
 import { createReadingState } from './reading-state.mjs';
 import { createResources } from './resources.mjs';
@@ -72,10 +73,11 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   if (existingDatabase) requireExistingDatabase(file);
   else if (file !== ':memory:') mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db = new DatabaseSync(file);
-  let operations, resources, social, drafts, reading;
+  let operations, resources, social, drafts, reading, profiles;
   try {
     if (existingDatabase) assertReaderDatabase(db);
     operations = initializeSchema(db);
+    profiles = createProfiles(db);
     drafts = createDrafts(db);
     reading = createReadingState(db);
     resources = createResources(db,id=>social.isResourceReferenced(id));
@@ -252,6 +254,19 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         return send(res,200,{ok:true});
       }
       const session = authenticated(req);
+      if(path==='/api/profile'){
+        if(method==='GET') return send(res,200,profiles.get(session.id));
+        expect(method==='POST',405,'资料请求方式无效。');
+        rateLimit('profile-write:'+session.id,30);
+        const body=await json(req,profileBodyLimit);
+        authenticated(req);
+        return send(res,200,tx(()=>profiles.save(session.id,body)));
+      }
+      const avatar=path.match(/^\/api\/profiles\/([a-f0-9-]{36})\/avatar$/);
+      if(avatar && method==='GET'){
+        const image=profiles.avatar(avatar[1],url.searchParams.get('v'));
+        return send(res,200,image,{'Content-Type':'image/jpeg','Content-Length':image.length});
+      }
       if(path==='/api/library' && method==='GET') return send(res,200,resources.personalShelf(session.id,url.searchParams));
       if(path==='/api/reading-state' && method==='POST'){
         rateLimit('reading-state:'+session.id,180);

@@ -452,8 +452,8 @@ function paginate(list, renderRows) {
 }
 function userRows() {
   const q = filters.query.trim().toLowerCase();
-  const list = data.users.filter(u=>(filters.status==='全部'||filters.status===u.state) && [u.account,u.id].some(v=>v.toLowerCase().includes(q)));
-  return paginate(list, items=>table(['账号','状态','注册日期','最近活跃','周期操作','操作'],items.map(u=>'<tr><td class="account">'+button('user',html(u.account),u.id,'tablelink')+'<small>'+html(u.id)+'</small></td><td>'+tag(u.state)+'</td><td>'+date(u.joined)+'</td><td>'+timestamp(u.active)+'</td><td>'+number(u.actions)+'</td><td><div class="linkrow">'+button('user','详情',u.id)+button('confirm-user',u.state==='正常'?'停用':'启用',u.id)+'</div></td></tr>').join('')));
+  const list = data.users.filter(u=>(filters.status==='全部'||filters.status===u.state) && [u.account,u.displayName||u.account,u.id].some(v=>v.toLowerCase().includes(q)));
+  return paginate(list, items=>table(['账号','展示名称','状态','注册日期','最近活跃','周期操作','操作'],items.map(u=>'<tr><td class="account">'+button('user',html(u.account),u.id,'tablelink')+'<small>'+html(u.id)+'</small></td><td>'+html(u.displayName||u.account)+'</td><td>'+tag(u.state)+'</td><td>'+date(u.joined)+'</td><td>'+timestamp(u.active)+'</td><td>'+number(u.actions)+'</td><td><div class="linkrow">'+button('user','详情',u.id)+button('confirm-user',u.state==='正常'?'停用':'启用',u.id)+'</div></td></tr>').join('')));
 }
 function reportRows() {
   const q = filters.query.trim().toLowerCase();
@@ -463,7 +463,7 @@ function reportRows() {
 function management() {
   const users = current==='users';
   const statusList = users?['正常','停用']:states;
-  const filter = '<div class="filters">'+searchField(users?'搜索账号或编号':'搜索账号、内容或记录')+select(users?'账号状态':'反馈状态','status-filter',[['全部','全部状态'],...statusList.map(s=>[s,s])],filters.status)+'</div>';
+  const filter = '<div class="filters">'+searchField(users?'搜索账号、展示名称或编号':'搜索账号、内容或记录')+select(users?'账号状态':'反馈状态','status-filter',[['全部','全部状态'],...statusList.map(s=>[s,s])],filters.status)+'</div>';
   return panel(users?'账号列表':'反馈工单','<div id="rows">'+(users?userRows():reportRows())+'</div>',filter,users?'显示全部账号，操作次数按所选时段统计。':'按提交时间倒序排列，含所有时段的反馈。');
 }
 function bookSize(bytes) {
@@ -582,7 +582,7 @@ function featureDialog(action) {
 }
 function userDetails(detail) {
   const {user, features, recent} = detail;
-  const fields = [['账号状态',user.state],['周期操作',number(user.actions)+' 次'],['注册时间',timestamp(user.joined)],['最近活跃',timestamp(user.active)],['最近功能',user.lastAction||'此时段无记录']];
+  const fields = [['展示名称',user.displayName||user.account],['账号状态',user.state],['周期操作',number(user.actions)+' 次'],['注册时间',timestamp(user.joined)],['最近活跃',timestamp(user.active)],['最近功能',user.lastAction||'此时段无记录']];
   const summary = '<dl class="details">'+fields.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+html(v)+'</dd></div>').join('')+'</dl>';
   const used = features.filter(f=>f.actions).sort((a,b)=>b.actions-a.actions);
   const distribution = used.length ? table(['功能分组','功能','使用次数'],used.map(f=>'<tr><td>'+html(f.group)+'</td><td>'+html(f.label)+'</td><td>'+number(f.actions)+'</td></tr>').join('')) : empty('此时段暂无功能使用记录');

@@ -130,9 +130,10 @@ export function initializeOperations(db) {
           ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY at DESC,action) AS pos
         FROM operation_stream WHERE ${inPeriod} AND user_id IS NOT NULL ${userId ? 'AND user_id=?' : ''}
       )
-      SELECT u.id,u.name AS account,CASE u.enabled WHEN 1 THEN '正常' ELSE '停用' END AS state,
+      SELECT u.id,u.name AS account,coalesce(p.display_name,u.name) AS displayName,CASE u.enabled WHEN 1 THEN '正常' ELSE '停用' END AS state,
         u.joined,u.active,COALESCE(a.actions,0) AS actions,a.action AS lastAction
-      FROM users u LEFT JOIN activity a ON a.user_id=u.id AND a.pos=1
+      FROM users u LEFT JOIN reader_profiles p ON p.owner=u.id
+      LEFT JOIN activity a ON a.user_id=u.id AND a.pos=1
       ${userId ? 'WHERE u.id=?' : ''} ORDER BY u.joined DESC,u.name`,...values);
     return rows.map(row => ({...row,lastAction:features.get(row.lastAction)?.label ?? null}));
   }

@@ -41,6 +41,7 @@ function go(id) {
     window.rdAfterRender?.(id);
     window.arAfterRender?.(id);
     window.soAfterRender?.(id);
+    window.pfAfterRender?.(id,previous);
     const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight'));
     Android.setBarsDark(dark);
     acVisit(id, previous);
@@ -57,8 +58,10 @@ function handleBack() {
 }
 
 // The OS can destroy this activity while its system document picker is visible.
-function capturePicker() {
-    const archive = window.arCapturePicker?.();
+function capturePicker(kind) {
+    const profile = (!kind || kind === 'avatar') && window.pfCapturePicker?.();
+    if (kind === 'avatar' || profile) return profile || null;
+    const archive = kind !== 'cover' && window.arCapturePicker?.();
     if (archive) return archive;
     return {
         owner: acLocalKey('saf-owner'),
@@ -70,6 +73,10 @@ function capturePicker() {
 }
 
 function resumePicker(context) {
+    if (context?.profile) {
+        return acSessionActive() && context.profile.owner === acLocalKey('reader-profile-v1') &&
+            window.pfResumePicker?.(context) === true;
+    }
     if (context?.archive) return window.arResumePicker?.(context) === true;
     if (!context || !acSessionActive() || context.owner !== acLocalKey('saf-owner')) return false;
     if (!context.write) return window.rdResumePicker?.(context.owner) !== false;

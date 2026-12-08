@@ -118,3 +118,20 @@
 .ac-delete-ack{display:flex;align-items:center;gap:10px;min-height:48px;margin:12px 0;font-size:14px;line-height:1.6}
 .ac-delete-ack input{width:18px;height:18px;accent-color:#7a4036;flex:none}
 .ac-auth .ac-delete-submit{background:#854336;color:#fff}
+
+.ac-reader-identity>small{color:var(--card-detail);font-size:.78rem;overflow-wrap:anywhere}
+.pf-avatar{position:relative;display:inline-grid;flex:none;place-items:center;overflow:hidden;vertical-align:middle}
+.pf-avatar img{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover}
+.pf-avatar .pf-logo{width:208%;height:208%;left:-54%;top:-35%;object-fit:contain}
+.pf-editor{width:100%;max-width:540px;margin:0 auto;color:var(--ink);padding-top:18px}
+.pf-editor fieldset{min-width:0;margin:0;padding:0;border:0}
+.pf-pick{display:flex;align-items:center;gap:16px;padding:16px 0 22px;background:none;width:100%;
+  border:0;border-bottom:1px solid var(--rule,#dbded3);color:var(--ink);text-align:left}
+.pf-edit-avatar{width:72px;height:72px;border-radius:50%;background:#ebf1ef;box-shadow:0 0 0 1px #cad5cf}
+.pf-pick small,.pf-help{display:block;margin-top:5px;color:#62746e;font-size:13px;line-height:1.55}
+.pf-pick>svg{margin-left:auto}
+.pf-editor .ac-field{margin-top:26px}
+.pf-editor .ac-fieldbox:focus-within{outline:2px solid #52756d;outline-offset:1px}
+.pf-editor .ac-dl{margin-top:23px}
+.pf-editor .ac-dl dd{overflow-wrap:anywhere;min-width:0}
+.pf-notice{font-size:14px;line-height:1.6;color:var(--ink);margin:20px 0 8px}

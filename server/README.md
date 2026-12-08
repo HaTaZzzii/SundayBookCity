@@ -119,6 +119,8 @@ npm run db:migrate -- /旧发布目录/server/data/weekend.sqlite
 | --- | --- |
 | POST /api/register、/api/login、/api/recover | 注册、登录、重设密码 |
 | GET /api/session、POST /api/logout | 校验或结束当前会话 |
+| GET 或 POST /api/profile | 读取自己的公开资料，或单独修改展示名称、头像。登录账户名固定 |
+| GET /api/profiles/{id}/avatar?v={avatarVersion} | 使用读者会话获取当前版本的公开 JPEG 头像 |
 | POST /api/account/delete | 校验当前账号和密码，注销账号并清理其数据 |
 | GET /api/drafts | 列出当前账号的可编辑书稿及版本 |
 | GET 或 POST /api/drafts/{id} | 恢复书稿或按上次确认的版本保存修改 |

@@ -3,11 +3,13 @@ package cn.aisunna.weekend;
 import android.app.Activity;
 import android.webkit.MimeTypeMap;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -39,7 +41,7 @@ public final class MainActivity extends Activity {
     private static final Uri ASSET_ORIGIN = Uri.parse(BuildConfig.LOCAL_OPERATIONS ?
             BuildConfig.API_BASE : "https://appassets.androidplatform.net");
     private static final String START = ASSET_ORIGIN + "/assets/index.html";
-    private static final int BOOK = 11, BACKUP = 12, EXPORT = 13, COVER = 14, SHARED_PICK = 15, SHARED_SAVE = 16;
+    private static final int BOOK = 11, BACKUP = 12, EXPORT = 13, COVER = 14, SHARED_PICK = 15, SHARED_SAVE = 16, AVATAR = 17;
     private static final int BACKUP_LIMIT = 32 * 1024 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService transfers = Executors.newSingleThreadExecutor();
@@ -220,6 +222,7 @@ public final class MainActivity extends Activity {
     private void result(String js) {
         runOnUiThread(() -> {
             String context = pickerContext;
+            int request = activeRequest;
             boolean restore = restorePicker;
             restorePicker = false;
             pickerContext = null;
@@ -227,6 +230,12 @@ public final class MainActivity extends Activity {
             activeRequest = 0;
             if (restore && context != null) {
                 deliver("if (resumePicker(" + context + ")) {" + js + "}");
+            } else if (imageRequest(request) && context != null) {
+                // Account switching can finish while a cloud-backed image is being decoded.
+                String owner = imageOwner(context,request);
+                String key = request == AVATAR ? "reader-profile-v1" : "manuscripts-v1";
+                if (owner != null) deliver("if (acSessionActive() && acLocalKey('" + key + "')===" +
+                        JSONObject.quote(owner) + ") {" + js + "}");
             } else {
                 deliver(js);
             }
@@ -241,6 +250,7 @@ public final class MainActivity extends Activity {
             } catch(Exception ignored){return "void 0";}
         }
         if (request == COVER) return "coverPicked(''," + quoted + ")";
+        if (request == AVATAR) return "avatarPicked(''," + quoted + ")";
         String call = request == EXPORT ? "documentSaved(false," + quoted + ")" :
                 (request == BOOK ? "bookPickFailed(" : "backupPickFailed(") + quoted + ")";
         return call;
@@ -258,15 +268,51 @@ public final class MainActivity extends Activity {
     private void startPicker(int request, String mime, String title) {
         if (reserve(request)) launchPicker(request,mime,title);
     }
+    private static boolean imageRequest(int request) { return request == COVER || request == AVATAR; }
+    private static String imageOwner(String context,int request) {
+        try {
+            JSONObject data = new JSONObject(context).getJSONObject(request == AVATAR ? "profile" : "write");
+            if (request == COVER && !"cover".equals(data.optString("kind"))) return null;
+            return data.getString("owner");
+        } catch (Exception invalid) { return null; }
+    }
+    private void launchGallery(int request) {
+        // ACTION_PICK_IMAGES also exists on devices with a modular or backported picker.
+        // Trying it directly avoids package visibility queries and grants access to just the chosen URI.
+        try {
+            startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"),request);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE),request);
+            } catch (ActivityNotFoundException | SecurityException noGallery) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE),request);
+            }
+        }
+    }
     private void launchPicker(int request, String mime, String title) {
-        Intent intent = new Intent(request == EXPORT || request == SHARED_SAVE ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(mime);
-        if (request == EXPORT || request == SHARED_SAVE) intent.putExtra(Intent.EXTRA_TITLE,title);
-        web.evaluateJavascript("capturePicker()", context -> {
+        String kind = request == AVATAR ? "avatar" : request == COVER ? "cover" : "document";
+        web.evaluateJavascript("capturePicker('" + kind + "')", context -> {
             pickerContext = context != null && context.startsWith("{") ? context : null;
-            try { startActivityForResult(intent,request); }
-            catch (RuntimeException failure) { failed(request,"无法打开系统文件选择器。"); }
+            try {
+                if (imageRequest(request)) {
+                    if (pickerContext == null || imageOwner(pickerContext,request) == null) {
+                        pickerContext = null;
+                        failed(request,"请重新选择图片。");
+                        return;
+                    }
+                    launchGallery(request);
+                } else {
+                    boolean save = request == EXPORT || request == SHARED_SAVE;
+                    Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
+                    if (save) intent.putExtra(Intent.EXTRA_TITLE,title);
+                    startActivityForResult(intent,request);
+                }
+            } catch (RuntimeException failure) {
+                failed(request,imageRequest(request) ? "无法打开手机相册。" : "无法打开系统文件选择器。");
+            }
         });
     }
 
@@ -294,10 +340,11 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if (request != activeRequest) return;
         if(request==SHARED_PICK || request==SHARED_SAVE){
             handleSharedResult(request,result,data);return;
         }
-        if (request != BOOK && request != BACKUP && request != EXPORT && request != COVER) return;
+        if (request != BOOK && request != BACKUP && request != EXPORT && !imageRequest(request)) return;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null) {
             if (request == EXPORT) exportBuffer.delete();
@@ -324,8 +371,10 @@ public final class MainActivity extends Activity {
                     result("documentSaved(true," + JSONObject.quote(documentName(uri)) + ")");
                 } else try (InputStream input = getContentResolver().openInputStream(uri)) {
                     if (input == null) throw new IOException("所选文件无法打开。");
-                    if (request == COVER) {
-                        result("coverPicked(" + JSONObject.quote(CoverImage.read(input, getCacheDir())) + ",'')");
+                    if (imageRequest(request)) {
+                        String image = CoverImage.read(input,getCacheDir(),request == AVATAR ?
+                                CoverImage.Target.AVATAR : CoverImage.Target.MANUSCRIPT);
+                        result((request == AVATAR ? "avatarPicked(" : "coverPicked(") + JSONObject.quote(image) + ",'')");
                         return;
                     }
                     if (request == BOOK) result("bookPicked(" + bookTarget.prepare(input,bookName(uri)).toString() + ")");
@@ -482,6 +531,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void pickBook() { runOnUiThread(() -> startPicker(BOOK,"*/*","")); }
         @JavascriptInterface public void pickBackup() { runOnUiThread(() -> startPicker(BACKUP,"*/*","")); }
         @JavascriptInterface public void pickCover() { runOnUiThread(() -> startPicker(COVER,"image/*","")); }
+        @JavascriptInterface public void pickAvatar() { runOnUiThread(() -> startPicker(AVATAR,"image/*","")); }
         @JavascriptInterface public void createDocument(String name,String mime,String text,String owner) {
             if (text == null || name == null || !("application/json".equals(mime) || "text/plain".equals(mime) || "application/epub+zip".equals(mime))) {
                 failed(EXPORT,"导出格式无效。"); return;
