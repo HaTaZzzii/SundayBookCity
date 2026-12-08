@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const dayMs = 86_400_000;
 const shanghaiOffset = 8 * 3_600_000;
 const dateKey = instant => new Date(instant + shanghaiOffset).toISOString().slice(0, 10);
@@ -25,14 +27,21 @@ const catalog = {
 const features = new Map(Object.entries(catalog).flatMap(([group, entries]) =>
   Object.entries(entries).map(([action, label]) => [action, {action, label, group}])));
 const serverActions = new Set(['auth_register','auth_login','auth_recover','auth_logout','feedback_submit','import_result','export_result']);
+const draftReasons = new Map(Object.entries({
+  conflict:'版本冲突',busy:'请求限流',session:'登录失效',invalid:'请求无效',service:'服务异常',network:'连接或应答异常'
+}));
 
 export function checkedUsage(body, now = Date.now()) {
   if (!/^[a-f0-9]{32}$/.test(body.event) || !features.has(body.action) || serverActions.has(body.action)) {
     throw fail(400, '无效的功能记录。');
   }
+  return checkedTime(body.at,now);
+}
+function checkedTime(value,now) {
   // Validate calendar components as well as the UTC marker (Date.parse normalizes invalid dates).
-  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3}))?Z$/.exec(body.at);
-  const at = Date.parse(body.at);
+  if (typeof value!=='string') throw fail(400,'功能记录时间无效。');
+  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3}))?Z$/.exec(value);
+  const at = Date.parse(value);
   if (!match || !Number.isFinite(at) || new Date(at).toISOString() !== match[1]+'.'+(match[2] || '').padEnd(3,'0')+'Z' ||
       at < now - 31 * dayMs || at > now + 5 * 60_000) throw fail(400, '功能记录时间无效或超出补报期限。');
   return new Date(Math.min(at, now)).toISOString();
@@ -75,6 +84,10 @@ export function initializeOperations(db) {
         action TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id,event));
       CREATE INDEX IF NOT EXISTS usage_dates ON usage_events(at);
       CREATE INDEX IF NOT EXISTS usage_user_dates ON usage_events(user_id,at);
+      CREATE TABLE IF NOT EXISTS draft_save_attempts(
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, event TEXT NOT NULL,
+        work_hash TEXT NOT NULL, code TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id,event));
+      CREATE INDEX IF NOT EXISTS draft_save_period ON draft_save_attempts(at);
       CREATE VIEW IF NOT EXISTS operation_stream AS
         SELECT user_id,action,at,'ok' AS code FROM usage_events
         UNION ALL SELECT id,'auth_register',joined,'ok' FROM users
@@ -124,6 +137,29 @@ export function initializeOperations(db) {
     return rows.map(row => ({...row,lastAction:features.get(row.lastAction)?.label ?? null}));
   }
   return {
+    recordFlow(user,body){
+      if (!body || typeof body!=='object' || !['draft','shelf'].includes(body.kind) ||
+          typeof body.event!=='string' || !/^[a-f0-9]{32}$/.test(body.event)) throw fail(400,'记录格式有误。');
+      const keys=body.kind==='draft'?['kind','event','at','work','code']:['kind','event','at','message'];
+      if (Object.keys(body).some(key=>!keys.includes(key))) throw fail(400,'记录字段有误。');
+      const at=checkedTime(body.at,Date.now());
+      if (body.kind==='draft') {
+        if (typeof body.work!=='string' || !/^wr-[a-zA-Z0-9-]{1,120}$/.test(body.work) ||
+            (body.code!=='ok' && !draftReasons.has(body.code))) throw fail(400,'书稿结果无效。');
+        const workHash=createHash('sha256').update(user+'|'+body.work).digest('hex');
+        db.prepare('INSERT INTO draft_save_attempts(user_id,event,work_hash,code,at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,event) DO NOTHING')
+          .run(user,body.event,workHash,body.code,at);
+      } else {
+        if (!Number.isSafeInteger(body.message) || body.message<=0) throw fail(400,'书籍消息编号无效。');
+        const saved=db.prepare('UPDATE shared_book_receipts SET shelved=1 WHERE message_id=? AND recipient=?').run(body.message,user);
+        if (!saved.changes) throw fail(404,'未找到当前账号收到的可入架书籍。');
+      }
+    },
+    pruneFlows(){
+      const cutoff=new Date(Date.now()-31*dayMs).toISOString();
+      db.prepare('DELETE FROM draft_save_attempts WHERE at<?').run(cutoff);
+      db.prepare('DELETE FROM shared_book_receipts WHERE sent_at<?').run(cutoff);
+    },
     overview(days) {
       const window = range(days,Date.now()), {period,dates,bounds} = window;
       const {totals, features:featureRows} = counts(window);
@@ -147,8 +183,16 @@ export function initializeOperations(db) {
         .map(row => ({...row,label:reasons[row.code] || reasons.other}));
       const transfer = Object.fromEntries(['import','export'].map(kind =>
         [kind+'s',featureRows.find(f => f.action === kind+'_result').actions]));
+      const draft=get(`SELECT COUNT(*) AS attempts, COUNT(*) FILTER (WHERE code!='ok') AS failures,
+        COUNT(DISTINCT CASE WHEN code!='ok' THEN work_hash END) AS affectedWorks
+        FROM draft_save_attempts WHERE ${inPeriod}`,...bounds);
+      draft.reasons=all(`SELECT code,COUNT(*) AS count FROM draft_save_attempts
+        WHERE ${inPeriod} AND code!='ok' GROUP BY code ORDER BY count DESC,code`,...bounds)
+        .map(row=>({...row,label:draftReasons.get(row.code)}));
+      const share=get(`SELECT COUNT(*) AS delivered, COUNT(*) FILTER (WHERE shelved=1) AS shelved
+        FROM shared_book_receipts WHERE sent_at>=? AND sent_at<?`,...bounds);
       return {period,kpis:{...totals,totalUsers:users.length,enabledUsers:users.filter(u => u.state==='正常').length,
-        newUsers,pendingFeedback:reports.filter(r => r.state==='待处理').length},transfer,
+        newUsers,pendingFeedback:reports.filter(r => r.state==='待处理').length},transfer,flows:{draft,share},
         trend:dates.map(date => byDay.get(date) || {date,actions:0,activeUsers:0,newUsers:0,failedResults:0}),
         features:featureRows,users,errors,errorsRecent,reports};
     },

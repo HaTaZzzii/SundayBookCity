@@ -55,6 +55,20 @@ public final class BookImporter {
 
     /** The caller owns the input stream. A second prepare replaces an uncommitted selection. */
     public synchronized JSONObject prepare(InputStream source, String filename) throws IOException {
+        return prepare(source,filename,null,null);
+    }
+
+    /** A cloud download must not replace an unfinished document picker selection. */
+    public synchronized JSONObject restore(InputStream source,String filename,String encoding,String digest) throws IOException {
+        if (activeId != null) throw error("请先完成正在进行的图书导入。");
+        if (digest == null || !digest.matches("[a-f0-9]{64}")) throw error("云端文件校验信息无效。");
+        JSONObject book=prepare(source,filename,encoding==null || encoding.isEmpty()?null:checkedEncoding(encoding),digest);
+        String id=book.optString("id");
+        try { commit(id); return book; }
+        finally { discard(id); }
+    }
+
+    private JSONObject prepare(InputStream source,String filename,String encoding,String expectedDigest) throws IOException {
         if (erased) throw error("此账号的书库已移除。");
         String name = safeName(filename), ext = name.toLowerCase(Locale.ROOT);
         boolean txt = ext.endsWith(".txt");
@@ -79,6 +93,7 @@ public final class BookImporter {
             }
             if (size == 0) throw error("这个文件是空的。");
             String id = hex(digest.digest());
+            if (expectedDigest != null && !expectedDigest.equals(id)) throw error("云端文件校验失败，请重新下载。");
             File existing = new File(shelf,id);
             if (existing.isDirectory()) {
                 if (!txt && coverEncoder != null && !new File(existing, COVER).isFile()) {
@@ -99,7 +114,7 @@ public final class BookImporter {
             File original = new File(work,"source");
             move(incoming, original);
             File index = new File(work,"index");
-            JSONObject meta = build(index, original, id, name, txt, null);
+            JSONObject meta = build(index, original, id, name, txt, encoding);
             activeId = id;
             return meta;
         } catch (IOException | RuntimeException ex) {
@@ -153,6 +168,7 @@ public final class BookImporter {
         info.put("format",format).put("original", available ? "1" : "0")
                 .put("filename",available ? meta.getString("filename") : meta.getString("title") + ".txt")
                 .put("preview",meta.optString("preview"));
+        if (format.equals("txt")) info.put("encoding",available ? meta.optString("encoding","UTF-8") : "UTF-8");
         if (available) return original;
         // The text index stores consecutive pages without separators; add missing chapter headings.
         JSONArray chapters = meta.getJSONArray("chapters");

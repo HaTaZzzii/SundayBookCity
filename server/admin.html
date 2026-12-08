@@ -415,6 +415,15 @@ function featureRow(f) {
   return '<tr><td>'+button('feature',html(f.label),f.action,'tablelink')+'</td><td>'+number(f.actions)+'</td><td>'+people(f)+'</td><td>'+rate+'</td><td>'+button('feature',spark(f.trend),f.action,'','aria-label="查看'+html(f.label)+'逐日趋势"')+'</td></tr>';
 }
 const featureCols = ['功能','使用次数','已知人数','活跃用户占比','逐日趋势'];
+function flowPanel() {
+  if (!data.flows) return '';
+  const {draft,share}=data.flows;
+  const fraction=(part,all)=> all ? number(part)+' / '+number(all)+'（'+(100*part/all).toFixed(1)+'%）' : '暂无样本';
+  const rows='<tr><td>书稿云保存失败率</td><td>'+fraction(draft.failures,draft.attempts)+'</td><td>受影响作品 '+number(draft.affectedWorks)+' 部'+
+    (draft.reasons.length?' · '+draft.reasons.map(r=>html(r.label)+' '+number(r.count)+' 次').join('、'):'')+'</td></tr>'+
+    '<tr><td>好友分享入架率</td><td>'+fraction(share.shelved,share.delivered)+'</td><td>按发送日期统计，每条可入架书籍消息计一次，收到入架确认时更新。</td></tr>';
+  return panel('书稿保存与好友分享',table(['指标','结果 / 总数','说明'],rows),'','云保存按客户端实际保存请求计数，重试另计。入架由接收端确认成功后上报，旧版客户端无法回传。');
+}
 function overview() {
   const k = data.kpis;
   const metrics = '<div class="summary">'+stat('活跃用户',number(k.activeUsers),'周期内有记录的用户')+stat('新增用户',number(k.newUsers),'累计 '+number(k.totalUsers)+' 个账号')+stat('功能使用',number(k.actions),'周期内记录的操作次数')+stat('失败任务',number(k.failedResults),'导入与导出合计')+'</div>';
@@ -422,7 +431,7 @@ function overview() {
   const chart = panel('每日趋势','<div id="trend">'+overviewChart()+'</div>',picker);
   const queues = '<section class="panel"><div class="minihead"><h2>运营待办</h2></div>'+queue('feedback','待处理反馈','所有待处理工单',k.pendingFeedback,'feedback')+queue('errors','异常任务','周期内的失败记录',k.failedResults,'errors')+'</section>';
   const top = data.features.filter(f=>f.actions>0).sort((a,b)=>b.actions-a.actions).slice(0,5);
-  return metrics+'<div class="overgrid">'+chart+queues+'</div>'+panel('常用功能',top.length?table(featureCols,top.map(featureRow).join('')):empty('暂无功能使用记录','在线版产生操作后，在此查看使用最多的功能。'),button('go','查看全部功能 ›','features'),'按周期内使用次数排序，最多展示五项。');
+  return metrics+'<div class="overgrid">'+chart+queues+'</div>'+flowPanel()+panel('常用功能',top.length?table(featureCols,top.map(featureRow).join('')):empty('暂无功能使用记录','在线版产生操作后，在此查看使用最多的功能。'),button('go','查看全部功能 ›','features'),'按周期内使用次数排序，最多展示五项。');
 }
 function featureRows() {
   const list = data.features.filter(f=>(filters.group==='全部'||filters.group===f.group) && (f.label+' '+f.group).includes(filters.query.trim()));

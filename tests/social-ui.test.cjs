@@ -20,6 +20,30 @@ function chat(){
   return {ctx,requests,get:key=>vm.runInContext(key,ctx)};
 }
 const msg=(id,text='hello')=>({id,text,senderId:'peer',created:'2026-01-01T09:00:00Z',resource:null});
+test('editing an account invalidates both pending lookups and previously rendered invitations',async()=>{
+  const {ctx}=chat();
+  ctx.soStartSearch();
+  const input=ctx.document.getElementById('so-query'),result=ctx.document.getElementById('so-result');
+  input.form={elements:{account:input}};input.value='alice';
+  let finish;
+  ctx.acApi=()=>new Promise(done=>{finish=done;});
+  const pending=ctx.soFind(input.form);
+  input.value='bobby';ctx.soEditQuery(input.value);
+  finish({user:{id:'id-alice',name:'alice',relation:'none'}});await pending;
+  assert.equal(result.innerHTML,'');
+  const posts=[];
+  ctx.acApi=async(path,body)=>{
+    if(path==='social/requests'){posts.push(body.userId);return {};}
+    if(path==='social/friends')return {friends:[],incoming:[],outgoing:[]};
+    return {user:{id:'id-bobby',name:'bobby',relation:'none'}};
+  };
+  await ctx.soFind(input.form);assert.match(result.innerHTML,/id-bobby/);
+  await ctx.soRequest({dataset:{id:'id-alice'}});assert.equal(posts.length,0);
+  await ctx.soRequest({dataset:{id:'id-bobby'}});assert.deepEqual(posts,['id-bobby']);
+  input.value='other';ctx.soEditQuery(input.value);
+  assert.equal(result.innerHTML,'');
+  await ctx.soRequest({dataset:{id:'id-bobby'}});assert.deepEqual(posts,['id-bobby']);
+});
 test('retries a lost send response with the same id and keeps incoming messages between local posts',async()=>{
   const {ctx,get}=chat();
   const outbound=[], fetched=[];

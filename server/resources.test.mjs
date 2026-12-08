@@ -43,7 +43,9 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   const bookUrl=r=>'/api/resources/'+r.id+'/download';
   const adminUrl=r=>'/admin/books/'+r.id+'/download';
   const text=Buffer.from('旧书正文'),bytes=randomBytes(720*1024+7);
-  const old=await upload(a,meta,text);
+  const old=await upload(a,{...meta,encoding:'UTF-8'},text);
+  const legacyList=await (await get('/api/library',headers(a),200)).json();
+  assert.deepEqual(legacyList.items.map(r=>[r.id,r.cloudKey,r.original,r.encoding]),[[old.id,meta.key,0,'UTF-8']]);
   const upgraded={...meta,filename:'春日手札.epub',format:'epub',original:1,preview:'第一章 山道'};
   const book=await upload(a,upgraded,bytes);
   assert.equal((await upload(a,upgraded,bytes)).id,book.id);
@@ -60,7 +62,23 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   const pending=await (await get('/api/social/friends',headers(b),200)).json();
   await post('social/requests/'+pending.incoming[0].requestId+'/accept',{},b);
   const share=(actor,resource)=>post('social/chats/'+b.id+'/messages',{clientId:randomUUID(),resourceId:resource.id},actor);
-  await share(a,book);
+  const shareBody={clientId:randomUUID(),resourceId:book.id};
+  const shared=(await post('social/chats/'+b.id+'/messages',shareBody,a)).message;
+  assert.equal((await post('social/chats/'+b.id+'/messages',shareBody,a)).message.id,shared.id);
+  const report=async()=> (await (await get('/admin/operations?days=7',admin,200)).json()).flows.share;
+  assert.deepEqual(await report(),{delivered:1,shelved:0});
+  const receipt={event:randomBytes(16).toString('hex'),kind:'shelf',at:new Date().toISOString(),message:shared.id};
+  async function reportShelved(actor,body,status){
+    const res=await fetch(root+'/api/flows',{method:'POST',headers:{...headers(actor),'content-type':'application/json'},body:JSON.stringify(body)});
+    assert.equal(res.status,status);
+  }
+  await reportShelved(a,receipt,404);await reportShelved(c,receipt,404);
+  await get(bookUrl(book),headers(b),200);
+  assert.deepEqual(await report(),{delivered:1,shelved:0});
+  await reportShelved(b,{...receipt,title:'不应采集'},400);
+  await reportShelved(b,receipt,200);await reportShelved(b,receipt,200);
+  await reportShelved(b,{...receipt,event:randomBytes(16).toString('hex')},200);
+  assert.deepEqual(await report(),{delivered:1,shelved:1});
   const workMeta={...upgraded,kind:'work',key:'draft-1',title:'草木',filename:'草木.epub'};
   const draft=await upload(a,workMeta,Buffer.from('snapshot-1'));
   const prepare = 'resources/'+draft.id+'/prepare-share';
@@ -76,10 +94,19 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   await get(bookUrl(revised),headers(b),404);
   const fileMeta={...meta,kind:'file',key:'file-1',filename:'笔记.bin',format:'file',original:1};
   const file=await upload(a,fileMeta,Buffer.from([0,12,35,255]));
-  await share(a,file);
+  const nonBook=(await share(a,file)).message;
+  await reportShelved(b,{...receipt,message:nonBook.id},404);
+  assert.deepEqual(await report(),{delivered:2,shelved:1});
   await get(adminUrl(file),admin,404);
   await get(bookUrl(file),headers(c),404);
   await get(bookUrl(file),{},401);
+  const shelf=await (await get('/api/library?page=2',headers(a),200)).json();
+  assert.equal(shelf.page,1);
+  assert.deepEqual(shelf.items.map(r=>[r.id,r.cloudKey,r.original,r.encoding]),[[book.id,meta.key,1,null]]);
+  assert.equal(shelf.items[0].digest.length,64);
+  await get('/api/library',{},401);
+  await get('/api/library?page=0',headers(a),400);
+  assert.equal((await (await get('/api/library?user='+a.id,headers(b),200)).json()).total,0);
   const list=await (await get('/admin/books',admin,200)).json();
   assert.equal(list.total,2);
   const filtered=await (await get('/admin/books?kind=work&user='+a.id+'&q='+encodeURIComponent('草木'),admin,200)).json();

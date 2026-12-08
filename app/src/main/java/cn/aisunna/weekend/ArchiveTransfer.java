@@ -86,7 +86,10 @@ final class ArchiveTransfer {
         File tmp=buffer(owner,job), source;
         String kind=info.getString("kind");
         try {
-            if(kind.equals("import")) source=library.shareFile(info.getString("key"),tmp,info);
+            if(kind.equals("import")) {
+                source=library.shareFile(info.optString("localId",info.getString("key")),tmp,info);
+                if (info.optBoolean("textCopy")) info.put("original","0");
+            }
             else if(kind.equals("work")){
                 try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){
                     ManuscriptEpub.write(info.getJSONObject("book"),out);
@@ -98,7 +101,7 @@ final class ArchiveTransfer {
             if(!source.isFile()) throw new IOException("文件已失效，请重新选择。");
             if(source.length()>maximum) throw new IOException("文件超过 "+(maximum/MIB)+" MiB 上限。");
             JSONObject metadata=new JSONObject();
-            for(String key:new String[]{"kind","key","revision","format","original","pin"})
+            for(String key:new String[]{"kind","key","revision","format","original","pin","encoding"})
                 if(info.has(key))metadata.put(key,info.optString(key));
             for(String key:new String[]{"title","author","preview"})
                 metadata.put(key,clean(info.optString(key),key.equals("preview")?160:180));
@@ -129,11 +132,14 @@ final class ArchiveTransfer {
             try(InputStream in=conn.getInputStream();OutputStream out=new FileOutputStream(tmp)){copy(in,out,48*MIB);}
             if(info.has("size") && tmp.length()!=info.getLong("size")) throw new IOException("文件下载不完整，请重试。");
             session(owner);
-            if(mode.equals("shelf")){
+            if(mode.equals("shelf") || mode.equals("cloud")){
                 String format=info.getString("format"), name=filename(info.getString("filename"));
                 if(!(format.equals("epub")||format.equals("txt"))) throw new IOException("此格式可另存到手机。");
                 if(!name.toLowerCase(java.util.Locale.ROOT).endsWith("."+format)) name+="."+format;
-                try(InputStream in=new FileInputStream(tmp)){return library.prepare(in,name);}
+                try(InputStream in=new FileInputStream(tmp)){
+                    if(mode.equals("cloud")) return library.restore(in,name,info.optString("encoding",""),info.getString("digest"));
+                    return library.prepare(in,name);
+                }
             }
             if(!mode.equals("save"))throw new IOException("请选择文件的保存方式。");
             retain=true;return new JSONObject();

@@ -1,20 +1,26 @@
 // The acknowledged server version lives in the same atomic device record as the editable chapter data.
 let drSession=null, drTimer=0, drDue=0, drRunning=null, drDelay=0, drError='', drLoaded=false, drDeferred=false;
+let drChapterSync=false;
+const drBases=new Map();
 function drOnline(){return Boolean(acBase && acSessionActive() && acSession.id);}
 function drNetwork(){return navigator.onLine!==false || acBase.startsWith('http://127.0.0.1:');}
 function drSwitch(){
   clearTimeout(drTimer);drTimer=0;drRunning=null;drDelay=0;drError='';drLoaded=false;drDeferred=false;
   drSession=drOnline()?acSession:null;
+  drChapterSync=false;drBases.clear();
   if(drSession)drSchedule(0);
 }
 function drEntries(){
   const list=new Map(wrState.books.map(book=>[book.id,{book,deleted:false}]));
   for(const t of wrState.trash) if(t.kind==='book')list.set(t.item.id,{book:t.item,deleted:true});
+  for(const entry of list.values())entry.chapterTrash=[];
+  for(const t of wrState.trash)if(t.kind==='chapter')list.get(t.bookId)?.chapterTrash.push({id:t.id,pos:t.pos,at:t.at,item:{...t.item}});
   return list;
 }
 function drDirty(entry){
   const ack=wrState.cloud?.[entry.book.id];
-  return !ack || ack.edited!==entry.book.edited || ack.deleted!==entry.deleted;
+  return !ack || ack.edited!==entry.book.edited || ack.deleted!==entry.deleted ||
+    (drChapterSync && !ack.trashSynced && !!entry.chapterTrash?.length);
 }
 function drMessage(book){
   if(!drOnline())return '已保存在本机';
@@ -28,8 +34,6 @@ function drMessage(book){
 }
 function drPaint(){
   if(!drOnline() || !wrState)return;
-  const status=document.getElementById('dr-status');
-  if(status) status.textContent=drMessage(null);
   const saved=document.getElementById('wr-saved');
   if(saved && current==='editor' && !wrUnsaved) saved.textContent=drMessage(wrBook());
 }
@@ -44,12 +48,12 @@ function drChanged(){
   if(!drOnline())return;
   if(drSession!==acSession)drSwitch();
   // Throttle even continuous typing. Long drafts still get regular checkpoints.
-  drSchedule(drDelay||900);drPaint();
+  drSchedule(drDelay||10000);drPaint();
 }
 function drRender(id){
   if(!drOnline())return;
   if(drSession!==acSession)drSwitch();
-  if(['studio','chapters'].includes(id) || (drDeferred && id!=='editor' && id!=='editCover')){
+  if(['studio','chapters'].includes(id) || (drDeferred && !['editor','editCover','wrHistory'].includes(id))){
     if(drDeferred)drDeferred=false;
     drSchedule(150);
   }
@@ -60,9 +64,13 @@ function drCheck(session){if(acSession!==session || drSession!==session || !wrEn
 function drCommit(){
   if(!wrPersist(false,false))throw Error('本机存储失败，等待重试。');
 }
-function drAck(book,deleted,version){
+function drCopyBook(book){
+  return {...book,chapters:book.chapters.map(c=>({...c}))};
+}
+function drAck(book,deleted,version,chapterTrash){
   wrState.cloud||={};
-  wrState.cloud[book.id]={version,edited:book.edited,deleted};
+  wrState.cloud[book.id]={version,edited:book.edited,deleted,trashSynced:drChapterSync};
+  if(drChapterSync)drBases.set(book.id,{version,book:drCopyBook(book),chapterTrash:chapterTrash||[]});
 }
 function drInstall(remote){
   const book=remote.book,id=book.id;
@@ -73,24 +81,77 @@ function drInstall(remote){
     wrState.trash.unshift({id:wrId(),kind:'book',bookId:id,bookTitle:book.title,pos:Math.max(0,index),item:book,at:Date.now()});
   }else if(index>=0)wrState.books[index]=book;
   else wrState.books.unshift(book);
-  drAck(book,remote.deleted,remote.version);
+  if(remote.chapterTrash){
+    wrState.trash=wrState.trash.filter(t=>t.kind!=='chapter' || t.bookId!==id);
+    wrState.trash.push(...remote.chapterTrash.map(t=>({...t,kind:'chapter',bookId:id,bookTitle:book.title})));
+  }
+  drAck(book,remote.deleted,remote.version,remote.chapterTrash);
 }
 function drEqual(a,b){
-  return a.deleted===b.deleted && ['id','title','color','coverImage','author','edited'].every(k=>a.book[k]===b.book[k])
+  return a.deleted===b.deleted && (!b.chapterTrash || drSameTrash(a.chapterTrash||[],b.chapterTrash)) &&
+    ['id','title','color','coverImage','author','edited'].every(k=>a.book[k]===b.book[k])
     && a.book.chapters.length===b.book.chapters.length && a.book.chapters.every((c,i)=>{
       const d=b.book.chapters[i];return c.id===d.id && c.title===d.title && c.body===d.body;
     });
 }
+function drSameTrash(left,right){
+  return left.length===right.length && left.every((t,i)=>{
+    const r=right[i];
+    return t.id===r.id && t.pos===r.pos && t.at===r.at && t.item.id===r.item.id &&
+      t.item.title===r.item.title && t.item.body===r.item.body;
+  });
+}
+function drPatch(book,base){
+  const patch={chapters:[]};
+  for(const k of ['title','author','color','coverImage','edited','lastChapterId']){
+    if(book[k]!==base[k])patch[k]=book[k]??null;
+  }
+  const old=new Map(base.chapters.map(c=>[c.id,c]));
+  for(const c of book.chapters){
+    const before=old.get(c.id);
+    if(!before){patch.chapters.push(c);continue;}
+    if(c.title===before.title && c.body===before.body)continue;
+    const splice=wrTextDelta(before.body,c.body);
+    patch.chapters.push(splice.text.length+64<c.body.length?{id:c.id,title:c.title,splice}:c);
+  }
+  if(book.chapters.length!==base.chapters.length || book.chapters.some((c,i)=>c.id!==base.chapters[i].id))
+    patch.order=book.chapters.map(c=>c.id);
+  return patch;
+}
 async function drPush(session,entry,base){
-  const book=JSON.parse(JSON.stringify(entry.book)), deleted=entry.deleted;
-  const result=await acApi('drafts/'+book.id,{base,book,deleted},session);
+  const book=drCopyBook(entry.book), deleted=entry.deleted, chapterTrash=entry.chapterTrash||[];
+  const known=drBases.get(book.id);
+  const payload={base,deleted};
+  if(drChapterSync && known?.version===base)payload.patch=drPatch(book,known.book);
+  else payload.book=book;
+  // Explicit empty trash also distinguishes a restoration from an older client.
+  if(drChapterSync && (!payload.patch || !drSameTrash(chapterTrash,known.chapterTrash)))
+    payload.chapterTrash=chapterTrash;
+  let result;
+  try {
+    result=await acApi('drafts/'+book.id,payload,session);
+    if(!Number.isSafeInteger(result?.version) || result.version<1)throw Error('书稿版本无效。');
+  } catch(error) {
+    const s=error.status,why=s===409?'conflict':s===429?'busy':s===401||s===403?'session':s>=500?'service':s>=400?'invalid':'network';
+    if(session===acSession)window.acDraftAttempt?.(why,book.id);
+    throw error;
+  }
   drCheck(session);
-  if(!Number.isSafeInteger(result.version) || result.version<1)throw Error('书稿版本无效。');
-  drAck(book,deleted,result.version);drCommit();
+  window.acDraftAttempt?.('ok',book.id);
+  const oldAck=wrState.cloud?.[book.id];
+  drAck(book,deleted,result.version,chapterTrash);
+  if(!wrPersistAcknowledgement(book.id)){
+    if(oldAck)wrState.cloud[book.id]=oldAck;
+    else delete wrState.cloud?.[book.id];
+    drBases.delete(book.id);
+    throw Error('本机存储失败，等待重试。');
+  }
 }
 async function drSyncBook(session,id,header){
   const entry=drEntries().get(id), ack=wrState.cloud?.[id];
   const dirty=entry && drDirty(entry);
+  if(drChapterSync && entry && !dirty && header?.version===ack?.version && !drBases.has(id))
+    drBases.set(id,{version:ack.version,book:drCopyBook(entry.book),chapterTrash:entry.chapterTrash});
   if(!header || (header.version===ack?.version && !header.legacy) ||
       (header.legacy && entry && (!ack || dirty) && entry.book.edited>=header.revision)){
     if(entry && (!header || dirty))await drPush(session,entry,header?.version||0);
@@ -100,31 +161,25 @@ async function drSyncBook(session,id,header){
   const remote=await acApi('drafts/'+id,undefined,session);
   drCheck(session);
   if(!wrValidBook(remote.book) || remote.book.id!==id || !Number.isSafeInteger(remote.version))throw Error('云端书稿无效。');
+  if(remote.chapterTrash!==undefined && (!Array.isArray(remote.chapterTrash) || !remote.chapterTrash.every(t=>
+    t && wrStoredId(t.id) && Number.isSafeInteger(t.pos) && t.pos>=0 && Number.isSafeInteger(t.at) && wrValidChapter(t.item))))
+    throw Error('云端章节回收记录无效。');
   // Re-read the local object after the request, since the user may still be typing.
   const local=drEntries().get(id);
   if(local && drEqual(local,remote)){
-    drAck(local.book,local.deleted,remote.version);drCommit();return false;
+    drAck(local.book,local.deleted,remote.version,local.chapterTrash);drCommit();return false;
   }
-  if(local && drDirty(local) && local.deleted){
-    // A deliberate move to trash wins locally. Keep the newer remote text recoverable in trash.
-    const next=remote.book.edited>=local.book.edited?remote.book:local.book;
-    await drPush(session,{book:next,deleted:true},remote.version);
-    const now=drEntries().get(id);
-    if(now?.deleted && now.book.edited===local.book.edited){
-      const t=wrState.trash.find(t=>t.kind==='book' && t.bookId===id);
-      if(t)t.item=next;
-      drCommit();
-    }
-    return true;
-  }
-  const editing=['editor','editCover'].includes(current) && wrBookId===id;
+  const editing=['editor','editCover','wrHistory'].includes(current) && wrBookId===id;
   if(local && editing && !drDirty(local)){drDeferred=true;return false;}
   if(local && drDirty(local)){
     // Both sides wrote after the same base. Keep the local text in a separately editable copy.
     const fork={...local.book,id:wrId(),title:local.book.title+'（本机副本）',edited:Date.now()};
-    wrState.books.unshift(fork);
+    if(local.deleted){
+      const t=wrState.trash.find(t=>t.kind==='book' && t.bookId===id);
+      wrState.trash.unshift({...t,id:wrId(),bookId:fork.id,bookTitle:fork.title,item:fork});
+    }else wrState.books.unshift(fork);
     for(const t of wrState.trash){
-      if(t.kind==='chapter' && t.bookId===id){t.bookId=fork.id;t.bookTitle=fork.title;}
+      if(t.kind==='chapter' && t.bookId===id){t.id=wrId();t.bookId=fork.id;t.bookTitle=fork.title;}
     }
     if(wrBookId===id)wrBookId=fork.id;
     if(wrCoverDraft?.id===id)wrCoverDraft.id=fork.id;
@@ -136,6 +191,7 @@ async function drCycle(session){
   const list=await acApi('drafts',undefined,session);
   drCheck(session);
   if(!Array.isArray(list.items))throw Error('无法读取云端书目。');
+  drChapterSync=list.chapterSync===1;
   const remote=new Map(list.items.map(r=>[r.id,r]));
   const ids=new Set([...drEntries().keys(),...remote.keys()]);
   let changed=false,errors=[];
@@ -169,7 +225,7 @@ function drFlush(){
     if(session===drSession){
       drRunning=null;drPaint();
       if(drDelay)drSchedule(drDelay);
-      else if([...drEntries().values()].some(drDirty))drSchedule(900);
+      else if([...drEntries().values()].some(drDirty))drSchedule(10000);
       else if(['studio','chapters','editor'].includes(current))drSchedule(45000);
     }
   });

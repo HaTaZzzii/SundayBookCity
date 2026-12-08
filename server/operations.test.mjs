@@ -204,3 +204,26 @@ test('Android 调试来源只在显式开启并匹配回环 Host 时可用',asyn
   const app = 'https://appassets.androidplatform.net';
   assert.deepEqual(await off.cors(app,host),[204,app]);
 });
+
+test('书稿保存按实际尝试去重，统计受影响作品并按时间和账号隔离',async t=>{
+  const {api,admin,restart}=await fixture(t);
+  const addUser=async name=> 'Bearer '+(await api('/api/register',null,{name,password},201)).token;
+  const a=await addUser('flow_one'),b=await addUser('flow_two');
+  const latest={kind:'draft',work:'wr-private-key',event:event(),at:new Date().toISOString(),code:'network'};
+  const record=(token,body,status=200)=>api('/api/flows',token,body,status);
+  await record(a,latest);await record(a,latest);
+  await record(a,{...latest,event:event(),code:'ok'});await record(b,latest);
+  const past=new Date(Date.now()-10*86400000).toISOString();
+  await record(a,{...latest,event:event(),at:past,work:'wr-old',code:'conflict'});
+  await record(a,{...latest,code:'私密报错文本'},400);
+  await record(a,{...latest,body:'章节正文'},400);
+  await record(a,{...latest,at:'2020-01-01T00:00:00Z'},400);
+  await record(null,latest,401);await restart();
+  const flow=async days=>(await api('/admin/operations?days='+days,admin)).flows;
+  const week=await flow(7);
+  assert.deepEqual(week.draft,{attempts:3,failures:2,affectedWorks:2,reasons:[{code:'network',count:2,label:'连接或应答异常'}]});
+  assert.equal((await flow(30)).draft.affectedWorks,3);
+  assert.ok(!JSON.stringify(week).includes('private-key'));
+  await api('/api/account/delete',a,{name:'flow_one',password});
+  assert.deepEqual((await flow(7)).draft,{attempts:1,failures:1,affectedWorks:1,reasons:[{code:'network',count:1,label:'连接或应答异常'}]});
+});

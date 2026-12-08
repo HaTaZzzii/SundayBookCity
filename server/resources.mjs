@@ -21,6 +21,8 @@ function metadata(params) {
   const kind=value('kind',6), key=value('key',128), format=value('format',12);
   const title=value('title',180), author=value('author',180,true), filename=value('filename',180);
   const revision=Number(value('revision',16)), original=params.get('original') ?? '1';
+  const encoding=params.get('encoding')||'';
+  check(!encoding || (kind==='import' && format==='txt' && ['UTF-8','UTF-16LE','UTF-16BE','GB18030'].includes(encoding)),400,'文字编码无效。');
   const pin=params.get('pin') ?? '0';
   check(pin==='0' || pin==='1',400,'附件保留参数无效。');
   const preview=Array.from((params.get('preview')||'').replace(/\r\n?/g,'\n')).slice(0,240).join('');
@@ -28,7 +30,7 @@ function metadata(params) {
   check((kind==='file' ? ['file','txt','epub'] : ['txt','epub']).includes(format),400,'资源格式无效。');
   check(kind==='file' || filename.toLowerCase().endsWith('.'+format),400,'书籍扩展名与格式不符。');
   check(Number.isSafeInteger(revision) && revision>=0 && (original==='0'||original==='1'),400,'资源版本无效。');
-  return {kind,key,format,title,author,filename,revision,original:Number(original),preview,pin:pin==='1'};
+  return {kind,key,format,title,author,filename,revision,original:Number(original),preview,encoding,pin:pin==='1'};
 }
 export function createResources(db, isShared) {
   db.exec(`
@@ -43,6 +45,8 @@ export function createResources(db, isShared) {
     CREATE INDEX IF NOT EXISTS archive_digest ON archive_resources(digest);
     CREATE TABLE IF NOT EXISTS archive_heads(owner TEXT NOT NULL, kind TEXT NOT NULL, local_key TEXT NOT NULL,
        id TEXT UNIQUE NOT NULL REFERENCES archive_resources(id) ON DELETE CASCADE, PRIMARY KEY(owner,kind,local_key));
+    CREATE TABLE IF NOT EXISTS archive_encodings(
+       resource_id TEXT PRIMARY KEY REFERENCES archive_resources(id) ON DELETE CASCADE, encoding TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS archive_share_reservations(
        resource_id TEXT PRIMARY KEY REFERENCES archive_resources(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
     -- If the previous process stopped mid-download, its reader no longer pins these chunks.
@@ -125,6 +129,8 @@ export function createResources(db, isShared) {
       const oldOriginal=head && m.kind==='import' && head.original>m.original;
       if (head && ((!m.pin && oldOriginal) || (head.digest===digest && head.title===m.title && head.author===m.author && head.original===m.original && head.filename===m.filename && head.format===m.format))) {
         if (!oldOriginal && m.revision>head.revision) run('UPDATE archive_resources SET revision=? WHERE id=?',m.revision,head.id);
+        if (m.encoding && !oldOriginal && m.revision>=head.revision)
+          run('INSERT OR REPLACE INTO archive_encodings VALUES(?,?)',head.id,m.encoding);
         return commitResource(owner,head.id,m.pin);
       }
       // A selected book may finish uploading after autosync advanced the library.
@@ -154,6 +160,7 @@ export function createResources(db, isShared) {
       }
       const id=randomUUID(), created=new Date().toISOString();
       run('INSERT INTO archive_resources VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,owner,m.kind,m.key,m.title,m.author,m.filename,m.format,size,digest,m.revision,m.original,m.preview,created);
+      if(m.encoding) run('INSERT INTO archive_encodings VALUES(?,?)',id,m.encoding);
       if(!historical) run('INSERT INTO archive_heads VALUES(?,?,?,?)',owner,m.kind,m.key,id);
       if(dropOld) pruneBlob(head.digest);
       return commitResource(owner,id,m.pin);
@@ -170,7 +177,8 @@ export function createResources(db, isShared) {
     const stored='SELECT '+columns+',r.owner FROM archive_heads h JOIN archive_resources r ON r.id=h.id';
     const source=includeDrafts ? stored+` WHERE h.kind!='work' OR NOT EXISTS
       (SELECT 1 FROM cloud_drafts d WHERE d.local_key=h.local_key AND d.owner=h.owner AND (d.legacy=0 OR d.revision>=r.revision))
-      UNION ALL SELECT id,'work' AS kind,title,author,title||'.epub' AS filename,'epub' AS format,length(epub) AS size,
+      UNION ALL SELECT id,'work' AS kind,title,author,title||'.epub' AS filename,'epub' AS format,
+      coalesce(nullif(length(epub),0),(SELECT x.epub_size FROM cloud_draft_details x WHERE x.owner=d.owner AND x.local_key=d.local_key)) AS size,
       revision,1 AS original,preview,created,owner FROM cloud_drafts d WHERE deleted=0 AND (legacy=0 OR NOT EXISTS
       (SELECT 1 FROM archive_heads h JOIN archive_resources ar ON ar.id=h.id WHERE h.kind='work' AND h.owner=d.owner
        AND h.local_key=d.local_key AND ar.revision>d.revision))` : stored;
@@ -178,6 +186,17 @@ export function createResources(db, isShared) {
     const total=get('SELECT count(*) n'+from,...args).n;
     const pageSize=25, actual=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
     const items=db.prepare('SELECT '+columns+',u.name account,r.owner AS userId'+from+' ORDER BY r.created DESC,r.id DESC LIMIT ? OFFSET ?').all(...args,pageSize,(actual-1)*pageSize);
+    return {items,total,page:actual,pageSize};
+  }
+  function personalShelf(owner,params) {
+    const page=Number(params.get('page')||1), pageSize=40;
+    check(Number.isSafeInteger(page) && page>=1 && page<=1000000,400,'书架页码无效。');
+    const total=get("SELECT count(*) n FROM archive_heads WHERE owner=? AND kind='import'",owner).n;
+    const actual=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
+    const items=db.prepare(`SELECT r.id,r.local_key AS cloudKey,r.digest,r.title,r.author,r.filename,r.format,r.size,
+      r.original,r.revision,e.encoding FROM archive_heads h JOIN archive_resources r ON r.id=h.id
+      LEFT JOIN archive_encodings e ON e.resource_id=r.id WHERE h.owner=? AND h.kind='import'
+      ORDER BY r.created DESC,r.id DESC LIMIT ? OFFSET ?`).all(owner,pageSize,(actual-1)*pageSize);
     return {items,total,page:actual,pageSize};
   }
   async function download(res,id,userId,canDownload,admin=false) {
@@ -210,5 +229,5 @@ export function createResources(db, isShared) {
       else { reading.delete(digest); pruneBlob(digest); }
     }
   }
-  return {upload,shareableResource,prepareShare,list,download,sweep,eraseOwner};
+  return {upload,shareableResource,prepareShare,list,personalShelf,download,sweep,eraseOwner};
 }

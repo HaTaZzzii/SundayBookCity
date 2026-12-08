@@ -8,6 +8,7 @@ import { checkedUsage, initializeOperations, reasons } from './operations.mjs';
 import { createAdminSessions, sameAdminOrigin } from './admin-sessions.mjs';
 import { createSocial } from './social.mjs';
 import { createDrafts } from './drafts.mjs';
+import { createReadingState } from './reading-state.mjs';
 import { createResources } from './resources.mjs';
 import {
   assertReaderDatabase, checkLegacyDatabase, isMainModule,
@@ -71,11 +72,12 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   if (existingDatabase) requireExistingDatabase(file);
   else if (file !== ':memory:') mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db = new DatabaseSync(file);
-  let operations, resources, social, drafts;
+  let operations, resources, social, drafts, reading;
   try {
     if (existingDatabase) assertReaderDatabase(db);
     operations = initializeSchema(db);
     drafts = createDrafts(db);
+    reading = createReadingState(db);
     resources = createResources(db,id=>social.isResourceReferenced(id));
     social = createSocial(db,{shareableResource:resources.shareableResource});
   } catch (error) {
@@ -144,6 +146,7 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
     run('DELETE FROM usage_events WHERE at < ?',new Date(Date.now()-31*86400000).toISOString());
     run('DELETE FROM sessions WHERE expires <= ?',Date.now());
     resources.sweep();
+    operations.pruneFlows();
   },60000).unref();
   const server = http.createServer({requestTimeout:300000,headersTimeout:10000},async (req,res) => {
     try {
@@ -179,9 +182,9 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
           return send(res,200,{ok:true},{'Set-Cookie':adminSessions.end(req)});
         }
         expect(expiresAt,401,'请重新登录运营后台。');
-        if(method==='GET' && path==='/admin/books') return send(res,200,resources.list(url.searchParams,true));
+        if(method==='GET' && path==='/admin/books') return send(res,200,await drafts.sizes(resources.list(url.searchParams,true)));
         const adminBook=path.match(/^\/admin\/books\/([a-f0-9-]{36})\/download$/);
-        if(method==='GET' && adminBook && drafts.download(res,adminBook[1])) return;
+        if(method==='GET' && adminBook && await drafts.download(res,adminBook[1])) return;
         if(method==='GET' && adminBook) return await resources.download(res,adminBook[1],null,social.canDownload,true);
         if (method==='GET' && path==='/admin/session') return send(res,200,{ok:true,expiresAt,expiresInMs:Math.max(0,expiresAt-Date.now())});
         if (method==='GET' && path === '/admin/data') return send(res,200,dashboard());
@@ -249,9 +252,21 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         return send(res,200,{ok:true});
       }
       const session = authenticated(req);
+      if(path==='/api/library' && method==='GET') return send(res,200,resources.personalShelf(session.id,url.searchParams));
+      if(path==='/api/reading-state' && method==='POST'){
+        rateLimit('reading-state:'+session.id,180);
+        const body=await json(req,256*1024);
+        authenticated(req);
+        return send(res,200,reading.sync(session.id,body));
+      }
       if(path==='/api/drafts' && method==='GET') return send(res,200,drafts.list(session.id));
       const draft=path.match(/^\/api\/drafts\/(wr-[a-zA-Z0-9-]{1,120})$/);
-      if(draft && method==='GET') return send(res,200,drafts.load(session.id,draft[1]));
+      if(draft && method==='GET'){
+        const result=url.searchParams.has('chapter')
+          ? drafts.history(session.id,draft[1],url.searchParams.get('chapter'),url.searchParams.get('version'))
+          : drafts.load(session.id,draft[1]);
+        return send(res,200,result);
+      }
       if(draft && method==='POST'){
         rateLimit('drafts:'+session.id,180);
         const body=await json(req,32*1024*1024);
@@ -322,8 +337,8 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         run('UPDATE users SET active=? WHERE id=?',iso(),session.id);
         return send(res,200,{id:session.id,name:session.name,expires:session.expires});
       }
-      expect(method==='POST' && ['/api/logout','/api/feedback','/api/metrics','/api/usage'].includes(path),404,'接口不存在。');
-      rateLimit((path==='/api/usage'?'usage:':'events:')+session.id,180);
+      expect(method==='POST' && ['/api/logout','/api/feedback','/api/metrics','/api/usage','/api/flows'].includes(path),404,'接口不存在。');
+      rateLimit((path==='/api/flows'?'flows:':path==='/api/usage'?'usage:':'events:')+session.id,180);
       const body = await json(req);
       // The body may have arrived after an administrator disabled the account.
       authenticated(req);
@@ -333,6 +348,8 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
           run('DELETE FROM sessions WHERE token=?',hash(session.token));
           record(session.id,'auth_logout');
         });
+      } else if (path==='/api/flows') {
+        operations.recordFlow(session.id,body);
       } else if (path==='/api/usage') {
         fields(body,['event','action','at']);
         const at = checkedUsage(body);
@@ -365,7 +382,7 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   server.on('close',() => {clearInterval(sweep);db.close();});
   return server;
 }
-function start() {
+async function start() {
   const file = productionDatabasePath();
   if (process.argv[2] === '--init-db' && process.argv.length === 3) {
     checkLegacyDatabase();
@@ -376,7 +393,17 @@ function start() {
     console.log('正式数据库已创建：'+file);
     return;
   }
-  if (process.argv.length > 2) throw new Error('用法：node server.mjs [--init-db]');
+  if (process.argv[2] === '--prepare-legacy-exports' && process.argv.length === 3) {
+    requireExistingDatabase(file);
+    const db = new DatabaseSync(file);
+    try {
+      assertReaderDatabase(db);
+      const count=await createDrafts(db).prepareLegacyExports();
+      console.log('已补齐 '+count+' 部书稿的 EPUB，在架书稿均可供旧版下载。');
+    } finally { db.close(); }
+    return;
+  }
+  if (process.argv.length > 2) throw new Error('用法：node server.mjs [--init-db | --prepare-legacy-exports]');
   const host = process.env.HOST || '127.0.0.1', port = Number(process.env.PORT || 8787);
   const password = process.env.ADMIN_PASSWORD || randomBytes(18).toString('base64url');
   const service = createService({file,adminPassword:password,allowLocalAndroid:process.env.LOCAL_ANDROID==='1',existingDatabase:true});
@@ -389,6 +416,9 @@ function start() {
   process.once('SIGINT',()=>service.close());
 }
 if (isMainModule(import.meta.url)) {
-  try { start(); }
-  catch (error) { console.error('后台启动失败：'+error.message); process.exitCode = 1; }
+  try { await start(); }
+  catch (error) {
+    const action=process.argv[2]==='--prepare-legacy-exports'?'书稿降级准备失败':'后台启动失败';
+    console.error(action+'：'+error.message); process.exitCode = 1;
+  }
 }

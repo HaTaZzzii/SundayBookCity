@@ -12,7 +12,7 @@ const chrome=process.env.CHROME_BIN || (process.platform==='darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 const dir=mkdtempSync(join(tmpdir(),'weekend-reader-layout-'));
 
-function verify(){
+async function verify(){
   const check=(ok,message)=>{if(!ok)throw new Error(message);};
   acSwitch({base:'',name:'pagination'});go('home');
   const id='a'.repeat(64);
@@ -60,18 +60,49 @@ function verify(){
   verifyAll(wrBook().chapters.map(c=>c.title+c.body).join(''));
   wrPreviewChapter('wr-first');rdTurn(1);wrBack('preview');wrOpenPreviewFromShelf('wr-book');
   check(rdLayout.column===1,'manuscript resume failed');
+  rdOpenWorkMarks();rdToggleWorkMark();
+  check(rdState().marks['wr__wr-book'][0].chapter==='wr-first','manuscript bookmark missing');
+  rdOpenWorkMark(0);check(rdLayout.column===1,'manuscript bookmark jump failed');
+  wrBack('preview');check(document.querySelector('.rdFeature h2')?.textContent==='草木','authored book missing from Continue');
+  const tail='寻找远山',across='春分时节';
+  const split=id.replaceAll('a','c');
+  const long='山月照渡口。'.repeat(120);
+  const text=[long+tail+'春分','时节星辰。'];
+  rdState().books.push({id:split,kind:'TXT',title:'检索',author:'河西',pageCount:2,noChapters:false,chapters:[{title:'春日',start:0}]});
+  Android.readPage=(_,p)=>text[p];
+  rdOpen(split);
+  check(rdPercent(rdCurrentBook())===0,'first screen falsely counted as read');
+  rdTurn(1);check(rdPercent(rdCurrentBook())>0 && rdPercent(rdCurrentBook())<100,'progress skipped within part');
+  for(const term of [tail,across]){
+    go('bookSearch');await rdFind(term);
+    check(rdResults.length===1,'missing match '+term);rdJumpHit(0);
+    const marks=Array.from(document.querySelectorAll('.rdColumns mark'));
+    check(marks.map(m=>m.textContent).join('')===term,'hit highlight failed');
+    const lead=marks[0].getBoundingClientRect(), viewport=rdLayout.window.getBoundingClientRect();
+    check(lead.right>viewport.left && lead.left<viewport.right && rdLayout.column>0,'jump missed the visible screen');
+  }
+  const saved=rdState().positions[split];
+  const variant={...rdCurrentBook(),id:'b'.repeat(64),pageCount:4};
+  const all=text.join(''),reflowed=[all.slice(0,280),all.slice(280,540),all.slice(540,603),all.slice(603)];
+  Android.readPage=(book,p)=>book===variant.id?reflowed[p]:text[p];
+  const translated=await rdTranslateLocation(variant,saved,()=>true);
+  check(translated.page===3 && translated.anchor===long.length+tail.length-603,'text archive lost its paragraph after reindexing');
+  go('bookSearch');await rdFind('山月');await rdFind('山月',true);
+  check(rdResults.length===60 && new Set(rdResults.map(r=>r.spans[0].from)).size===60,'matches lost between batches');
+  rdGoPage(1);while(rdLayout.column+1<rdLayout.count)rdTurn(1);
+  check(rdPercent(rdCurrentBook())===100,'last screen not marked complete');
 }
 
 try{
   const bootstrap=`<base href="${assets.href}"><script>window.Android={ready(){},apiBase:()=>'',setBarsDark(){},useLibrary(){},setReadingImmersive(){},saveData(){return true},loadData(){return ''}};</script>`;
-  const run=`<script>window.addEventListener('load',()=>{try{(${verify.toString()})();document.title='PASS';}catch(e){document.title='FAILED '+e.message;}});</script>`;
+  const run=`<script>window.addEventListener('load',async()=>{try{await (${verify.toString()})();document.title='PASS';}catch(e){document.title='FAILED '+e.message;}});</script>`;
   const page=join(dir,'reader.html');
   writeFileSync(page,readFileSync(new URL('index.html',assets),'utf8').replace('<head>','<head>'+bootstrap).replace('</body>',run+'</body>'));
   const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking',
     '--allow-file-access-from-files','--force-prefers-reduced-motion','--user-data-dir='+join(dir,'profile'),
-    '--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
+    '--virtual-time-budget=3000','--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
   if(result.error)throw result.error;
   assert.equal(result.status,0,result.stderr);
   assert.equal(result.stdout.match(/<title>(.*?)<\/title>/)?.[1],'PASS');
-  console.log('Fixed-page layout passed: all text and glyphs visible, large fonts, tools, bookmarks, legacy positions and manuscripts.');
+  console.log('Reader verified: complete fixed-page text, portable anchors, manuscript resume and bookmarks, exact search and highlights.');
 }finally{rmSync(dir,{recursive:true,force:true});}

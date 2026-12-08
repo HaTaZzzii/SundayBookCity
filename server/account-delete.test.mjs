@@ -38,6 +38,11 @@ test('注销以当前密码和会话确认，删除个人资料并保留其他�
   const incoming=(await call('social/friends',bl)).incoming[0];
   await call('social/requests/'+incoming.requestId+'/accept',bl,{});
   await call('social/chats/'+bl.id+'/messages',al,{clientId:randomUUID(),text:'note',resourceId:same.id});
+  const changes=[{book:'wr__'+work.id,key:'pos',at:15,nonce:'c'.repeat(32),value:{chapter:'wr-line',anchor:3}}];
+  await call('reading-state',null,{cursor:0,changes},401);
+  await call('reading-state',al,{cursor:0,changes});
+  assert.equal((await call('reading-state',second,{cursor:0,changes:[]})).items[0].value.anchor,3);
+  assert.deepEqual((await call('reading-state',bl,{cursor:0,changes:[]})).items,[]);
   await call('account/delete',al,{...a,password:randomUUID()},403);
   await call('account/delete',bl,a,400);
   await call('account/delete',null,a,401);
@@ -49,7 +54,7 @@ test('注销以当前密码和会话确认，删除个人资料并保留其他�
   assert.equal((await call('social/friends',bl)).friends.length,0);
   assert.equal(await (await fetch(url+'resources/'+owned.id+'/download',{headers:headers(bl)})).text(),'independent copy');
   await call('resources/'+same.id+'/download',bl,null,404);
-  for (const [table,col] of [['users','id'],['sessions','user_id'],['feedback','user_id'],['usage_events','user_id'],['metrics','user_id'],['archive_resources','owner']]){
+  for (const [table,col] of [['users','id'],['sessions','user_id'],['feedback','user_id'],['usage_events','user_id'],['metrics','user_id'],['archive_resources','owner'],['reading_state','owner']]){
     assert.equal(db.prepare('SELECT count(*) AS n FROM '+table+' WHERE '+col+'=?').get(al.id).n,0,table);
   }
   assert.equal(db.prepare('SELECT count(*) AS n FROM social_messages').get().n,0);

@@ -12,7 +12,8 @@ function checkIntegrity(db) {
   }
 }
 
-function migrateDatabase(source, target) {
+export function snapshotDatabase(source, target) {
+  if (!isAbsolute(target)) throw new Error('请提供新备份文件的绝对路径。');
   if (!isAbsolute(source) || !statSync(source, {throwIfNoEntry:false})?.isFile()) {
     throw new Error('请提供已存在的旧 SQLite 主文件的绝对路径。');
   }
@@ -39,12 +40,13 @@ function migrateDatabase(source, target) {
 
 if (isMainModule(import.meta.url)) {
   try {
-    if (process.argv.length !== 3) throw new Error('用法：node migrate-database.mjs /旧版数据目录/weekend.sqlite');
-    const target = productionDatabasePath();
-    migrateDatabase(process.argv[2], target);
-    console.log('迁移完成，已校验的数据库保存在 ' + target + '。');
+    const snapshot=process.argv[2]==='--snapshot';
+    if (process.argv.length !== (snapshot?5:3)) throw new Error('用法：node migrate-database.mjs /旧库，或 npm run db:backup -- /源库 /新备份。');
+    const target = snapshot?process.argv[4]:productionDatabasePath();
+    snapshotDatabase(process.argv[snapshot?3:2], target);
+    console.log((snapshot?'备份':'迁移')+'完成，已校验的数据库保存在 ' + target + '。');
   } catch (err) {
-    console.error('数据库迁移失败。' + err.message);
+    console.error('数据库复制失败。' + err.message);
     process.exitCode = 1;
   }
 }

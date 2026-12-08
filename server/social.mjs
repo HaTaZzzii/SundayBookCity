@@ -50,6 +50,11 @@ export function createSocial(db, {shareableResource}) {
     );
     CREATE INDEX IF NOT EXISTS social_chat_messages ON social_messages(connection_id,message_id);
     CREATE INDEX IF NOT EXISTS social_shared_files ON social_messages(resource_id,connection_id) WHERE resource_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS shared_book_receipts(
+      message_id INTEGER PRIMARY KEY REFERENCES social_messages(message_id) ON DELETE CASCADE,
+      recipient TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      sent_at TEXT NOT NULL, shelved INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS shared_book_period ON shared_book_receipts(sent_at);
   `);
 
   const statements = new Map();
@@ -171,6 +176,10 @@ export function createSocial(db, {shareableResource}) {
       const sentAt=new Date().toISOString();
       const inserted=query(`INSERT INTO social_messages(connection_id,sender_id,client_id,body,resource_id,resource_json,sent_at)
         VALUES(?,?,?,?,?,?,?) RETURNING *`).get(chat.id,me,clientId,text,resourceId,resource && JSON.stringify(resource),sentAt);
+      if (resource && ((resource.format==='txt' && resource.size<=16*1024*1024) ||
+          (resource.format==='epub' && resource.size<=48*1024*1024))) {
+        query('INSERT INTO shared_book_receipts(message_id,recipient,sent_at) VALUES(?,?,?)').run(inserted.message_id,peer,sentAt);
+      }
       return {message:message(inserted)};
     });
   }

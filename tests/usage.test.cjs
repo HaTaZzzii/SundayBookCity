@@ -51,6 +51,31 @@ function device(records = new Map(), onlineBase = base) {
   };
 }
 
+test('only a durably saved incoming book emits a shelf receipt, and offline flow reports stay account-scoped',async()=>{
+  const d=device(),a=d.ctx;
+  d.login('first');
+  const book={id:'9'.repeat(64),kind:'TXT',title:'私密书名',filename:'私密.txt',author:'笔名',encoding:'UTF-8',canRecode:true,
+    pageCount:1,chapters:[],preview:'私密正文',noChapters:true,size:42};
+  const pick=()=>{a.rdStartImport();a.rdChooseFile();a.bookPicked(book,42);};
+  const flows=()=>d.queue().filter(e=>e.path==='flows').map(e=>e.body);
+  pick();assert.equal(flows().length,0);a.rdStartImport();
+  pick();d.Android.commitBook=()=> '空间不足';a.rdCommit();assert.equal(flows().length,0);
+  pick();d.Android.commitBook=()=>'';d.Android.recodeBook=(_,encoding)=>({...book,encoding});
+  a.rdRecode('GB18030');a.rdCommit();a.rdCommit();
+  a.acDraftAttempt('network','wr-local-id');
+  assert.deepEqual(flows().map(e=>e.kind),['shelf','draft']);
+  assert.equal(flows()[0].message,42);assert.equal(flows()[1].code,'network');
+  assert.doesNotMatch(JSON.stringify(flows()),/私密|笔名/);
+  const events=flows().map(e=>e.event);
+  d.login('other');
+  d.ctx.navigator.onLine=true;await a.acFlush();
+  assert.equal(d.requests.filter(r=>r.name==='flows').length,0);
+  d.offline();d.login('first');
+  const restored=device(d.records);restored.login('first');
+  assert.deepEqual(restored.queue().filter(e=>e.path==='flows').map(e=>e.body.event),events);
+  restored.offline();
+});
+
 test('reader and shelf count explicit actions and never send search, file or book data',async () => {
   const d = device(), a = d.ctx;
   d.login('first');
@@ -393,4 +418,46 @@ test('custom manuscript covers persist across picker recreation, shelf, account 
   assert.equal(a.wrShelfBooks().length, 0);
   assert.equal(a.resumePicker(picker), false);
   assert.ok(!JSON.stringify(d.queue('first')).includes(jpeg.slice(0, 48)));
+});
+
+test('a device account can export EPUB via the system picker and resume after recreation',()=>{
+  const d=device(new Map(),''),a=d.ctx;
+  a.acSwitch({name:'local_writer',base:''});
+  a.go('studio');
+  d.node('wr-new-title').value='春/日';d.node('wr-new-author').value='江';
+  a.wrCreate({preventDefault(){}});
+  a.wrOpenExport('chapters');
+  let picked;
+  d.Android.createDocument=(name,mime,value,owner)=>{picked={name,mime,book:JSON.parse(value),owner};};
+  a.wrWriteEpub();
+  assert.equal(picked.mime,'application/epub+zip');
+  assert.equal(picked.name,'春_日.epub');
+  assert.equal(picked.book.id,a.wrBook().id);
+  assert.equal(picked.book.chapters[0].id,a.wrBook().chapters[0].id);
+  const context=a.capturePicker();
+  assert.equal(context.write.owner,picked.owner);
+  a.wrSwitchUser();
+  assert.equal(a.resumePicker(context),true);
+  assert.equal(d.run('current'),'exportBook');
+  a.documentSaved(true,picked.name);
+  assert.equal(d.run('current'),'exportDone');
+  assert.match(a.wrExportDone(),/春_日.epub/);
+  const content=a.wrExportText(picked.book);
+  assert.doesNotMatch(content,/第一章　第一章/);
+});
+
+test('selecting the original file replaces a restored text fallback and preserves the canonical book position',()=>{
+  const d=device(),a=d.ctx,original='a'.repeat(64),fallback='b'.repeat(64);
+  d.login('reader');
+  const s=a.rdState();
+  s.books=[{id:fallback,cloudKey:original,title:'旧书',kind:'TXT',author:'江',hasOriginal:false}];
+  s.positions[fallback]={page:1,anchor:4};s.marks[fallback]=[{page:1,anchor:4}];s.lastRead=fallback;
+  a.rdSave();
+  a.rdStartImport();a.rdChooseFile();a.bookPicked({id:original,kind:'EPUB',title:'旧书',author:'江',
+    hasCover:true,chapters:[{title:'序',start:0}],pageCount:3});
+  a.rdCommit();
+  const saved=JSON.parse(d.records.get(a.rdKey()));
+  assert.deepEqual(saved.books.map(b=>b.id),[original]);assert.equal(saved.books[0].hasOriginal,true);
+  assert.deepEqual(saved.positions,{[original]:{page:1,anchor:4}});
+  assert.deepEqual(saved.marks,{[original]:[{page:1,anchor:4}]});assert.equal(saved.lastRead,original);
 });

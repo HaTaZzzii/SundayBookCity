@@ -15,3 +15,7 @@ body {display:flex;flex-direction:column}
 button {font-family:inherit}
 
 .initial-brand{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#eaf1ef;padding:20px}.initial-brand img{width:min(80%,300px)}.initial-brand small{font-size:14px;line-height:1.6}
+
+/* Keep the tab bar outside the scrolling content on both library screens. */
+.wrBody.wrStudio{min-height:0;overflow-y:auto}
+.rdHome > .rdShelfHead,.wrStudio > .wrStudioHead{position:sticky;top:0;z-index:3;background:var(--paper)}

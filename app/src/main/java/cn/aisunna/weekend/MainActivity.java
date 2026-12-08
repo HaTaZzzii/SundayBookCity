@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private String libraryKey, libraryTag;
     private boolean readingImmersive;
     private String pickerContext;
+    private String exportOwner;
     private boolean restorePicker;
     private LocalData records;
     private boolean ready;
@@ -63,6 +64,7 @@ public final class MainActivity extends Activity {
         exportBuffer = new File(getCacheDir(), "pending-document");
         if (activeRequest != EXPORT) exportBuffer.delete();
         pickerContext = saved == null ? null : saved.getString("picker");
+        exportOwner = saved == null ? null : saved.getString("exportOwner");
         restorePicker = pickerContext != null && activeRequest != 0;
         records = new LocalData(getFilesDir());
         archive = new ArchiveTransfer(records,getCacheDir());
@@ -199,6 +201,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putInt("request", activeRequest);
         out.putString("picker",pickerContext);
+        out.putString("exportOwner",exportOwner);
     }
     @Override protected void onDestroy() {
         ready = false;
@@ -220,6 +223,7 @@ public final class MainActivity extends Activity {
             boolean restore = restorePicker;
             restorePicker = false;
             pickerContext = null;
+            exportOwner = null;
             activeRequest = 0;
             if (restore && context != null) {
                 deliver("if (resumePicker(" + context + ")) {" + js + "}");
@@ -311,6 +315,7 @@ public final class MainActivity extends Activity {
         io.execute(() -> {
             try {
                 if (request == EXPORT) {
+                    if (!exportBelongsToSession()) throw new IOException("账号已切换或登录已过期，请重新导出。");
                     try (InputStream input = new FileInputStream(exportBuffer);
                          OutputStream output = getContentResolver().openOutputStream(uri,"wt")) {
                         if (output == null) throw new IOException("无法写入所选文件夹。");
@@ -340,6 +345,18 @@ public final class MainActivity extends Activity {
     private static String archiveResult(String job,JSONObject value,String error) {
         return "window.arResult?.("+JSONObject.quote(job)+","+(value==null?"null":value.toString())+","
                 +JSONObject.quote(error==null?"":error)+")";
+    }
+    private boolean exportBelongsToSession() {
+        try {
+            String base=BuildConfig.API_BASE;
+            boolean online=!base.isEmpty();
+            JSONObject session=new JSONObject(records.load("auth.session."+(online?"remote":"device")));
+            String scope=online?"remote."+session.getString("id"):"device."+session.getString("name");
+            JSONObject picker=new JSONObject(pickerContext);
+            String owner="manuscripts-v1:"+scope;
+            return base.equals(session.getString("base")) && (!online || session.getLong("expires")>System.currentTimeMillis())
+                    && owner.equals(exportOwner) && owner.equals(picker.getJSONObject("write").getString("owner"));
+        } catch (Exception invalid) { return false; }
     }
     private static String transferError(Exception failure){
         if(failure instanceof java.net.SocketTimeoutException) return "文件传输超时，请重试。";
@@ -465,17 +482,26 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void pickBook() { runOnUiThread(() -> startPicker(BOOK,"*/*","")); }
         @JavascriptInterface public void pickBackup() { runOnUiThread(() -> startPicker(BACKUP,"*/*","")); }
         @JavascriptInterface public void pickCover() { runOnUiThread(() -> startPicker(COVER,"image/*","")); }
-        @JavascriptInterface public void createDocument(String name,String mime,String text) {
-            if (text == null || name == null || !("application/json".equals(mime) || "text/plain".equals(mime))) {
+        @JavascriptInterface public void createDocument(String name,String mime,String text,String owner) {
+            if (text == null || name == null || !("application/json".equals(mime) || "text/plain".equals(mime) || "application/epub+zip".equals(mime))) {
                 failed(EXPORT,"导出格式无效。"); return;
             }
             runOnUiThread(() -> {
                 if (!reserve(EXPORT)) return;
+                exportOwner=owner;
                 io.execute(() -> {
                     try (FileOutputStream out = new FileOutputStream(exportBuffer)) {
-                        out.write(text.getBytes(StandardCharsets.UTF_8));
-                        out.getFD().sync();
-                    } catch (IOException e) { failed(EXPORT,"无法准备导出文件。"); return; }
+                        if ("application/epub+zip".equals(mime)) {
+                            ManuscriptEpub.write(new JSONObject(text),out);
+                        } else {
+                            out.write(text.getBytes(StandardCharsets.UTF_8));
+                            out.getFD().sync();
+                        }
+                    } catch (Exception e) {
+                        exportBuffer.delete();
+                        failed(EXPORT,e instanceof IOException && e.getMessage()!=null ? e.getMessage() : "无法准备导出文件。");
+                        return;
+                    }
                     runOnUiThread(() -> { if (!isDestroyed()) launchPicker(EXPORT,mime,name); });
                 });
             });

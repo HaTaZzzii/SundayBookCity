@@ -19,10 +19,9 @@ function app(){
   c.window=c;vm.createContext(c);script.runInContext(c);c.arSwitchUser();
   return {c,calls,store,imported};
 }
-test('imported originals require consent and a reselected source is uploaded as a new revision',async()=>{
+test('imported originals sync by default and a reselected source is uploaded as a new revision',async()=>{
   const {c,calls,imported}=app();
-  c.arAfterRender('home');await c.arFlush();assert.equal(calls.length,0);
-  c.arControl(true,true);const first=c.arFlush();
+  c.arAfterRender('home');const first=c.arFlush();
   assert.equal(calls[0].info.kind,'import');
   imported.archiveRevision=11;
   c.arResult(calls[0].id,{id:'first'},'');await first;
@@ -32,10 +31,11 @@ test('imported originals require consent and a reselected source is uploaded as 
   c.arResult(calls[1].id,{id:'second'},'');await revised;
   assert.equal((await c.arShareBook('import','source')).id,'second');
   await c.arFlush();assert.equal(calls.length,2);
-  c.acSession={id:'B'};c.arSwitchUser();await c.arFlush();assert.equal(calls.length,2);
+  c.acSession={id:'B'};c.arSwitchUser();
+  assert.equal(c.arPending().length,1); // The previous account's acknowledgement is private.
 });
 test('failed native uploads remain pending and late callbacks cannot update another account',async()=>{
-  const {c,calls,store}=app();c.arControl(true,false);
+  const {c,calls,store}=app();
   const first=c.arFlush();c.arResult(calls[0].id,null,'网络中断');await first;
   assert.equal(c.arPending().length,1);
   const pending=c.arShareBook('import','source');
@@ -57,4 +57,41 @@ test('sharing a superseded cached resource reuploads the selected snapshot and r
   assert.equal(calls[1].info.book.chapters[0].body,'河流');
   c.arResult(calls[1].id,{id:'pinned'},'');
   assert.equal((await second).id,'pinned');
+});
+
+test('an explicit pause survives login and stays separate from a new account default',async()=>{
+  const {c,calls,store}=app();
+  store.set('archives-v1:A',JSON.stringify({enabled:false,prompted:true,sent:{}}));
+  c.arSwitchUser();await c.arFlush();assert.equal(calls.length,0);
+  c.arControl(true);assert.equal(c.arCanSync(),true);
+  c.arControl(false);c.arSwitchUser();assert.equal(c.arCanSync(),false);
+  c.acSession={id:'B'};c.arSwitchUser();assert.equal(c.arCanSync(),true);
+  c.navigator.onLine=false;await c.arFlush();assert.equal(calls.length,0);
+});
+
+test('a cloud text fallback retains its original library key, resumes before opening, and does not upload a duplicate',async()=>{
+  const {c,calls}=app(),bookKey='a'.repeat(64),digest='b'.repeat(64),opened=[],restored=[];
+  const shelf={books:[],positions:{},marks:{}};
+  const resource={id:'remote-one',cloudKey:bookKey,digest,format:'txt',original:0,encoding:'UTF-8',filename:'副本.txt',
+    size:30,revision:41,title:'云端书名',author:'作者'};
+  const nodes=new Map();
+  c.current='cloudShelf';c.rdState=()=>shelf;c.rdSave=()=>true;
+  c.ic=()=>'';c.rdBytes=String;c.rdEsc=String;c.rdParseResult=v=>v;c.rdShelfItem=b=>({...b});
+  c.rdInstallEdition=item=>{shelf.books=[item];return true;};
+  c.document.getElementById=id=>{if(!nodes.has(id))nodes.set(id,{isConnected:true});return nodes.get(id);};
+  c.acApi=async()=>({items:[resource],page:1,pageSize:40,total:1});
+  c.rdOpen=id=>opened.push(id);
+  c.rsRestore=async b=>{assert.equal(opened.length,0);restored.push(b.cloudKey);};
+  new vm.Script(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/cloud-shelf.js'),'utf8')).runInContext(c);
+  await c.arLoadShelf();
+  const pending=c.arShelfSelect(0);
+  const duplicate=c.arShelfSelect(0);
+  assert.equal(calls.length,1);assert.equal(calls[0].info.mode,'cloud');
+  c.arResult(calls[0].id,{id:digest,title:'副本',kind:'TXT'},'');
+  await Promise.all([pending,duplicate]);
+  assert.deepEqual(opened,[digest]);assert.deepEqual(restored,[bookKey]);
+  assert.equal(shelf.books[0].title,'云端书名');assert.equal(shelf.books[0].hasOriginal,false);
+  assert.equal(c.arPending().length,0);
+  await c.arShelfSelect(0);assert.equal(calls.length,1);
+  assert.equal(c.arLocalCopy({...resource,original:1}),undefined);
 });

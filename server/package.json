@@ -10,6 +10,8 @@
     "start": "node server.mjs",
     "db:init": "node server.mjs --init-db",
     "db:migrate": "node migrate-database.mjs",
+    "db:backup": "node migrate-database.mjs --snapshot",
+    "db:drill": "node --test restore-drill.test.mjs",
     "test": "node --test *.test.mjs",
     "local": "node local-operations.mjs"
   },

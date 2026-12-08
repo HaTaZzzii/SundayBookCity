@@ -26,7 +26,8 @@ let rdOwner='',rd=null,rdQuery='',rdSortOpen=false,rdNotice='',rdRemoveId='';
 let rdShelfSearchCounted=false;
 let rdPending=null,rdPicking=false,rdPickOwner='',rdIssue='',rdDuplicateId='',rdLastAdded='';
 let rdCurrentRoute='',rdSearchTurn=0,rdResults=[],rdSearchPage=0,rdNeedle='',rdSearchBook='';
-let rdToolsShown=false;
+let rdSearchOffset=0,rdActiveHit=null;
+let rdToolsShown=false,rdLookup=0;
 function rdEsc(text){return String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function rdKey(){return typeof acLocalKey==='function'?acLocalKey(rdStoreName):rdStoreName;}
 function rdFresh(){return {books:[],selected:rdSampleBook.id,positions:{},marks:{},size:19,theme:'paper',leading:1.9,filter:'全部',order:'recent'};}
@@ -56,7 +57,7 @@ function rdReleasePending(){
 }
 function rdSwitchUser(){
   rdReleasePending();rdPicking=false;rdPickOwner='';rd=null;rdQuery='';rdSortOpen=false;rdNotice='';rdIssue='';rdDuplicateId='';rdLastAdded='';
-  rdSearchBook='';rdResults=[];rdNeedle='';rdSearchTurn++;rdShelfSearchCounted=false;rdState();
+  rdSearchBook='';rdResults=[];rdNeedle='';rdSearchTurn++;rdLookup++;rdWorkScreen=null;rdShelfSearchCounted=false;rdActiveHit=null;rdState();window.rsSwitch?.();
 }
 const rdSettingActions={filter:'shelf_filter',order:'shelf_sort',theme:'theme_change',size:'font_change',leading:'spacing_change'};
 function rdSet(k,v,to){
@@ -84,7 +85,21 @@ function rdSection(b,p){
   while(low<high){const mid=Math.ceil((low+high)/2);if(b.chapters[mid].start<=p)low=mid;else high=mid-1;}
   return {...b.chapters[low],index:low};
 }
-function rdPercent(b){return Math.round((rdLocation(b).page+1)/b.pageCount*100);}
+function rdPercent(b){
+  const pos=rdState().positions[b.id];
+  if(!pos)return 0;
+  if(pos.progress!==undefined)return pos.progress;
+  if(!b.pageCount)return 0;
+  return Math.min(99,Math.floor(100*(pos.page||0)/b.pageCount));
+}
+function rdOnline(){return typeof arOnline==='function' && arOnline();}
+function rdRemember(id,position,opening){
+  const state=rdState(),changedBook=state.lastRead!==id;
+  if(JSON.stringify(position)===JSON.stringify(state.positions[id]) && state.lastRead===id)return;
+  state.lastRead=id;state.positions[id]=position;
+  window.rsPosition?.(id,position,opening,changedBook);
+  rdSave();
+}
 function rdNumber(i){return ['一','二','三','四','五','六','七','八','九','十'][i]||String(i+1);}
 function rdIco(name,label,act,cls=''){return `<button type="button" class="rdIco ${cls}" aria-label="${label}" title="${label}" onclick="${act}">${ic(name,20)}</button>`;}
 function rdCover(b,cls=''){
@@ -104,27 +119,89 @@ function rdHead(){
   return `<header class="rdShelfHead"><div><div class="rdKicker"><span></span>周末读书</div><h1>我的书架</h1></div><div class="rdTools">${rdIco('search','搜索书架',"go('shelfSearch')")}${rdIco('plus','导入图书',"rdStartImport()", 'rdTint')}</div></header>`;
 }
 function rdReaderId(){return rdState().theme==='dark'?'nightReader':'reader';}
-function rdOpen(id){
+function rdWithLocation(book,location,open){
+  const ticket=++rdLookup,owner=rdKey(),route=rdCurrentRoute;
+  if(!location?.quote || !location.edition || location.edition===book.id){open(location);return;}
+  const current=()=>ticket===rdLookup && owner===rdKey() && route===rdCurrentRoute;
+  rdTranslateLocation(book,location,current).then(found=>{if(current())open(found);});
+}
+async function rdTranslateLocation(book,location,current){
+  // Older archives may contain a reconstructed TXT with different part
+  // boundaries. Search outwards from the old address using surrounding prose.
+  const cache=new Map();
+  function part(page){
+    if(!cache.has(page)){
+      let text='';try{text=rdText(book,page);}catch(_){}
+      const section=rdSection(book,page);
+      cache.set(page,(rdChapterHeading(book,section,page,text)?section.title:'')+text.replace(/\n/g,''));
+    }
+    return cache.get(page);
+  }
+  const center=Math.min(book.pageCount-1,location.page),needle=location.quote;
+  for(let distance=0;center-distance>=0 || center+distance<book.pageCount;distance++){
+    if(!current())break;
+    for(const page of distance?[center-distance,center+distance]:[center]){
+      if(page<0 || page>=book.pageCount)continue;
+      const first=part(page);
+      let text=first,end=page;
+      while(end+1<book.pageCount && text.length-first.length<needle.length-1)text+=part(++end);
+      let hit=text.indexOf(needle),best=-1;
+      while(hit>=0 && hit<first.length){
+        if(best<0 || Math.abs(hit+location.pivot-location.anchor)<Math.abs(best+location.pivot-location.anchor))best=hit;
+        hit=text.indexOf(needle,hit+1);
+      }
+      if(best>=0){
+        let target=page,anchor=best+location.pivot;
+        while(anchor>=part(target).length && target<end)anchor-=part(target++).length;
+        return {...location,page:target,anchor,edition:book.id,offset:0};
+      }
+    }
+    if(distance%24===23){cache.clear();await new Promise(resolve=>setTimeout(resolve,0));}
+  }
+  return {...location,page:Math.max(0,Math.min(book.pageCount-1,location.page)),edition:book.id};
+}
+function rdQuoteIndex(text,position){
+  if(!position?.quote)return -1;
+  const expected=Math.max(0,(position.anchor||0)-(position.pivot||0));
+  if(text.startsWith(position.quote,expected))return expected+(position.pivot||0);
+  const left=text.lastIndexOf(position.quote,expected),right=text.indexOf(position.quote,expected);
+  const match=right<0 || (left>=0 && expected-left<=right-expected)?left:right;
+  return match<0?-1:match+(position.pivot||0);
+}
+function rdStamp(layout,location,index){
+  const text=layout.text ||= layout.flow.textContent,start=Math.max(0,index-10);
+  location.edition=layout.preview?'wr__'+wrBook().id:layout.body.dataset.book;
+  location.quote=text.slice(start,index+26);
+  location.pivot=index-start;
+  return location;
+}
+function rdOpen(id,countUsage=true){
+  if(rdActiveHit?.book!==id)rdActiveHit=null;
   if(id.startsWith('wr__')){wrOpenPreviewFromShelf(id.slice(4));return;}
   if(!rdBook(id))return;
   rdToolsShown=false;
-  rdNotice='';rdState().selected=id;rdSave();go(rdReaderId());acUsage('read_open');
+  const state=rdState();
+  rdWithLocation(rdBook(id),state.positions[id],position=>{
+    if(position)state.positions[id]=position;
+    rdNotice='';state.selected=id;rdSave();go(rdReaderId());if(countUsage)acUsage('read_open');
+  });
 }
 function rdTiles(items,empty){
   if(!items.length)return `<div class="rdEmpty"><strong>${empty}</strong></div>`;
   return items.map(b=>`<button type="button" class="rdTile" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${rdCover(b)}<strong>${rdEsc(b.title)}</strong><span>${rdEsc(b.author||b.kind)}</span></button>`).join('');
 }
 function rdHome(){
-  const s=rdState(),entries=rdEntries(),b=rdBook(s.selected)||s.books[0]||rdSampleBook;
-  const owned=s.books.some(item=>item.id===b.id),loc=rdLocation(b),sec=rdSection(b,loc.page);
+  const s=rdState(),entries=rdEntries(),b=entries.find(item=>item.id===s.lastRead)||rdBook(s.lastRead)||rdBook(s.selected)||s.books[0]||rdSampleBook;
+  const owned=b.id!==rdSampleBook.id,position=s.positions[b.id];
   const items=entries.filter(x=>s.filter==='全部'||(s.filter==='自制'?x.kind==='自制':x.kind!=='自制'));
   if(s.order==='name')items.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
   const orderMenu=rdSortOpen?`<div class="rdOrder">${['recent','name'].map((k,i)=>`<button onclick="rdSortOpen=false;rdSet('order','${k}','home')">${['上架顺序','书名排序'][i]}${s.order===k?ic('check',16):''}</button>`).join('')}<button onclick="rdSortOpen=false;go('shelfManage')">管理藏书${ic('library',15)}</button></div>`:'';
   const hasStarted=Boolean(s.positions[b.id]);
-  const subtitle=owned||hasStarted?(b.noChapters?'全文':sec.title)+' · 第 '+(loc.page+1)+' 页':'沈青 · 山居随笔';
+  const subtitle=b.kind==='自制'?(wrState.books.find(work=>'wr__'+work.id===b.id)?.chapters.find(c=>c.id===position?.chapter)?.title||'自创作品'):
+    owned||hasStarted?rdSection(b,rdLocation(b).page).title:'沈青 · 山居随笔';
   return `<div class="rdHome">${rdHead()}<div class="rdFeature"><div class="rdFeatureCopy"><div class="rdBadge"><i></i>${owned?(hasStarted?'正在读':'最近加入'):'免费样书'}</div><h2>${rdEsc(b.title)}</h2><p>${rdEsc(subtitle)}</p><button class="rdContinue" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${hasStarted?'继续阅读':owned?'开始阅读':'打开示例书'}${ic('arrow-right',15)}</button></div><div class="rdHeroArt">${rdCover(b,'rdHeroCover')}</div>${hasStarted?`<div class="rdFeatureFoot"><span>已读 ${rdPercent(b)}%</span><i><b style="width:${rdPercent(b)}%"></b></i></div>`:''}</div>
   <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2><div class="rdSortWrap"><button class="rdSort" aria-label="排序和管理藏书" aria-expanded="${rdSortOpen}" onclick="rdSortOpen=!rdSortOpen;go('home')">${ic('arrow-up-down',14)} ${s.order==='name'?'书名排序':'上架顺序'}</button>${orderMenu}</div></div>
-  <div class="rdChips">${['全部','导入','自制'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="rdSet('filter','${t}','home')">${t}</button>`).join('')}</div><div class="rdGrid">${rdTiles(items,'暂无图书')}</div>${rdNotice?`<p class="rdSmallNotice" role="status">${rdEsc(rdNotice)}</p>`:''}<div class="rdShelfActions"><button onclick="rdStartImport()">${ic('file-plus',17)}导入图书</button><button onclick="go('studio')">${ic('notebook-pen',17)}去创作</button></div></section></div>${tabs('home')}`;
+  <div class="rdChips">${['全部','导入','自制'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="rdSet('filter','${t}','home')">${t}</button>`).join('')}${rdOnline()?'<button class="rdCloudLink" onclick="go(\'cloudShelf\')">'+ic('archive-restore',15)+'云端藏书</button>':''}</div><div class="rdGrid">${rdTiles(items,'暂无图书')}</div>${rdNotice?`<p class="rdSmallNotice" role="status">${rdEsc(rdNotice)}</p>`:''}<div class="rdShelfActions"><button onclick="rdStartImport()">${ic('file-plus',17)}导入图书</button><button onclick="go('studio')">${ic('notebook-pen',17)}去创作</button></div></section></div>${tabs('home')}`;
 }
 function rdShelfHits(){const q=rdQuery.trim().toLocaleLowerCase();return rdTiles(rdEntries().filter(b=>(b.title+' '+b.author).toLocaleLowerCase().includes(q)),'没有找到这本书');}
 function rdTypeShelfSearch(value){
@@ -141,12 +218,13 @@ function rdManage(){
 function rdAskRemove(id){rdRemoveId=id;go('removeBook');}
 function rdRemovePage(){
   const b=rdBook(rdRemoveId);if(!b)return rdManage();
-  return topbar('移出书架','shelfManage')+`<div class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic('trash-2',32)}</div><h1>移出这本书？</h1><p>《${rdEsc(b.title)}》的本账号阅读进度和书签也会移除。原文件保留在导入位置。</p><button class="primary rdWide" onclick="rdRemove()">确认移出</button><button class="secondary rdWide" onclick="go('shelfManage')">保留图书</button></div>`;
+  return topbar('移出书架','shelfManage')+`<div class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic('trash-2',32)}</div><h1>移出这本书？</h1><p>${rdOnline()?'《'+rdEsc(b.title)+'》将移出本机。已同步的图书可从云端藏书取回，阅读进度和书签也会恢复。':'《'+rdEsc(b.title)+'》的本账号阅读进度和书签也会移除。原文件保留在导入位置。'}</p><button class="primary rdWide" onclick="rdRemove()">确认移出</button><button class="secondary rdWide" onclick="go('shelfManage')">保留图书</button></div>`;
 }
 function rdRemove(){
   const s=rdState(),id=rdRemoveId;if(!s.books.some(b=>b.id===id))return go('shelfManage');
   const before=JSON.stringify(s);
   s.books=s.books.filter(b=>b.id!==id);delete s.positions[id];delete s.marks[id];
+  if(s.lastRead===id)delete s.lastRead;
   if(s.selected===id)s.selected=s.books[0]?.id||rdSampleBook.id;
   if(!rdSave()){rd=JSON.parse(before);go('home');return;}
   acUsage('book_remove');rdFreeIfUnused(id);rdNotice='已移出书架';go('home');
@@ -187,16 +265,17 @@ function rdParseResult(value){
   if(!obj.chapters.every((c,i)=>typeof c.title==='string'&&Number.isSafeInteger(c.start)&&c.start>=0&&c.start<obj.pageCount&&(!i||c.start>=obj.chapters[i-1].start)))throw Error('书籍章节目录损坏。');
   return obj;
 }
-window.bookPicked=function(value){
+window.bookPicked=function(value,shareMessageId){
   const wanted=rdPicking&&acLocalKey('saf-owner')===rdPickOwner;rdPicking=false;
   try{
     const b=rdParseResult(value);
     if(!wanted)return;
+    if(shareMessageId)b.shareMessageId=shareMessageId;
     rdPending=b;rdDuplicateId='';
     const existing=rdState().books.find(x=>x.id===b.id);
     if(existing){
       rdDuplicateId=b.id;rdReleasePending();
-      if(b.hasOriginal && !existing.hasOriginal){
+      if(b.hasOriginal && !existing.hasOriginal && (!existing.cloudKey || existing.id===existing.cloudKey)){
         existing.hasOriginal=true;existing.archiveRevision=Date.now();
         if(rdSave()) window.arChanged?.();
         else {delete existing.hasOriginal;delete existing.archiveRevision;}
@@ -239,24 +318,50 @@ function rdRecode(encoding){
   if(encoding===rdPending.encoding)return;
   const before=rdPending.encoding;
   try{
+    const messageId=rdPending.shareMessageId;
     rdPending=rdParseResult(Android.recodeBook(rdPending.id,encoding));rdIssue='';
+    if(messageId)rdPending.shareMessageId=messageId;
     if(rdPending.encoding!==before)acUsage('encoding_change');
   }
   catch(e){rdIssue=e.message?.startsWith('Unexpected')?'该编码无法解读此文件，请选择另一种。':String(e.message||'编码不兼容');}
   go('importEncoding');
+}
+function rdShelfItem(b){
+  const item={id:b.id,title:b.title||'未命名图书',author:b.author||'佚名',kind:b.kind,pageCount:b.pageCount,noChapters:b.noChapters,chapters:b.chapters,added:Date.now(),size:b.size};
+  if(b.kind==='EPUB')item.hasCover=b.hasCover===true;
+  item.hasOriginal=true;
+  return item;
+}
+// A legacy cloud TXT and its original EPUB can have different content hashes.
+function rdInstallEdition(item,select){
+  const s=rdState(),key=item.cloudKey||item.id;
+  const old={books:s.books,positions:s.positions,marks:s.marks,selected:s.selected,lastRead:s.lastRead,filter:s.filter};
+  const replaced=old.books.filter(b=>b.id!==item.id && (b.cloudKey||b.id)===key);
+  s.books=[item,...old.books.filter(b=>b.id!==item.id && !replaced.includes(b))];
+  if(replaced.length){
+    s.positions={...s.positions};s.marks={...s.marks};
+    for(const b of replaced){
+      if(s.positions[b.id] && !s.positions[item.id])s.positions[item.id]=s.positions[b.id];
+      if(s.marks[b.id] && !s.marks[item.id])s.marks[item.id]=s.marks[b.id];
+      delete s.positions[b.id];delete s.marks[b.id];
+      if(s.selected===b.id)s.selected=item.id;
+      if(s.lastRead===b.id)s.lastRead=item.id;
+    }
+  }
+  if(select){s.selected=item.id;s.filter='全部';}
+  if(!rdSave()){Object.assign(s,old);rdFreeIfUnused(item.id);return false;}
+  for(const b of replaced)rdFreeIfUnused(b.id);
+  return true;
 }
 function rdCommit(){
   const b=rdPending;if(!b)return go('importBook');
   const s=rdState();if(s.books.some(x=>x.id===b.id)){rdDuplicateId=b.id;rdIssue='书架已收录这本书。';rdReleasePending();go('importProblem');return;}
   let fail='';try{fail=Android.commitBook(b.id)||'';}catch(e){fail='保存书籍失败，请检查存储空间后重试。';}
   if(fail){rdIssue=String(fail);rdImportMetric('storage');go('importProblem');return;}
-  const old=JSON.stringify(s);
-  const item={id:b.id,title:b.title||'未命名图书',author:b.author||'佚名',kind:b.kind,pageCount:b.pageCount,noChapters:b.noChapters,chapters:b.chapters,added:Date.now(),size:b.size};
-  if(b.kind==='EPUB')item.hasCover=b.hasCover===true;
-  item.hasOriginal=true;
-  s.books.unshift(item);s.filter='全部';s.selected=item.id;
-  if(!rdSave()){rd=JSON.parse(old);rdIssue='书架索引保存失败。请检查本机空间后重新导入。';rdReleasePending();rdFreeIfUnused(b.id);rdImportMetric('storage');go('importProblem');return;}
+  const item=rdShelfItem(b);
+  if(!rdInstallEdition(item,true)){rdIssue='书架索引保存失败。请检查本机空间后重新导入。';rdReleasePending();rdImportMetric('storage');go('importProblem');return;}
   window.arChanged?.();
+  if(b.shareMessageId)window.acShareShelved?.(b.shareMessageId);
   rdLastAdded=item.id;rdImportMetric('ok');rdReleasePending();rdIssue='';rdNotice='';go('importDone');
 }
 function rdFreeIfUnused(id){
@@ -295,10 +400,17 @@ function rdStoredHtml(b,first,end,section){
     const heading=rdChapterHeading(b,section,page,text);
     if(heading){flush();html.push('<div data-part="'+page+'">'+heading+'</div>');}
     if(b.id===rdSampleBook.id)flush();
+    let rawOffset=0;
+    const highlight=rdActiveHit?.book===b.id && rdActiveHit.spans.find(span=>span.page===page);
     const lines=(text||'此页无法读取。请重新导入原文件。').split('\n');
     for(let i=0;i<lines.length;i++){
       if(i)flush();
-      if(lines[i])paragraph.push('<span data-part="'+page+'">'+rdEsc(lines[i])+'</span>');
+      const line=lines[i],lo=Math.max(0,(highlight?.from??0)-rawOffset),hi=Math.min(line.length,(highlight?.to??0)-rawOffset);
+      if(line){
+        const marked=lo<hi?rdEsc(line.slice(0,lo))+'<mark class="rdSearchHit">'+rdEsc(line.slice(lo,hi))+'</mark>'+rdEsc(line.slice(hi)):rdEsc(line);
+        paragraph.push('<span data-part="'+page+'">'+marked+'</span>');
+      }
+      rawOffset+=line.length+1;
     }
   }
   flush();return html.join('');
@@ -357,16 +469,28 @@ function rdPlace(layout,column){
 function rdFirstCharacter(layout){
   return rdLowerBound(layout.index.total,i=>rdColumnAt(layout,i)>=layout.column);
 }
-function rdSaveScreen(layout){
-  const i=rdFirstCharacter(layout);
+function rdSaveScreen(layout,focus){
+  if(!layout.width || !layout.index.total)return;
+  const opening=focus!==undefined;
+  if(!opening){layout.interacted=true;focus=rdFirstCharacter(layout);}
+  const i=Math.max(0,Math.min(layout.index.total-1,focus));
   layout.focus=i;
+  const lastColumn=layout.column===layout.count-1;
   if(layout.preview){
     wrPreviewAnchor=i;
-    if(wrPreviewBack==='home'){
-      rdState().positions['wr__'+wrBook().id]={chapter:wrChapter()?.id,anchor:i};rdSave();
-    }
+    if(wrPreviewBack!=='home')return;
+    const book=wrBook(),chapter=wrChapter();
+    if(!chapter)return;
+    const part=book.chapters.indexOf(chapter);
+    const progress=lastColumn && part===book.chapters.length-1?100:Math.min(99,Math.floor(100*(part+i/layout.index.total)/book.chapters.length));
+    rdRemember('wr__'+book.id,rdStamp(layout,{chapter:chapter.id,anchor:i,progress},i),opening);
   }else{
-    rdState().positions[layout.body.dataset.book]=layout.index.address(i);rdSave();
+    const book=rdCurrentBook(),position=layout.index.address(i);
+    const start=layout.index.parts.get(position.page)??0;
+    const end=layout.index.parts.get(position.page+1)??layout.index.total;
+    position.progress=lastColumn && Number(layout.body.dataset.end)===book.pageCount?100:
+      Math.min(99,Math.floor(100*(position.page+position.anchor/Math.max(1,end-start))/book.pageCount));
+    rdRemember(book.id,rdStamp(layout,position,i),opening);
   }
 }
 function rdReflow(layout=rdLayout){
@@ -381,19 +505,30 @@ function rdMount(body,preview){
   const flow=body.querySelector('.rdColumns');
   const layout={body,flow,preview,window:flow.parentElement,index:rdIndexText(flow),column:0,count:1,focus:0};
   rdLayout=layout;
-  if(preview){layout.focus=wrPreviewAnchor;}
+  if(preview){
+    layout.focus=wrPreviewAnchor;
+    if(wrPreviewBack==='home'){
+      const pos=rdState().positions['wr__'+wrBook().id];
+      if(pos?.quote && pos.chapter===wrChapter()?.id && pos.anchor===wrPreviewAnchor){
+        const anchor=rdQuoteIndex(layout.text ||= flow.textContent,pos);
+        if(anchor>=0)layout.focus=anchor;
+      }
+    }
+  }
   else{
     const book=rdCurrentBook(),pos=rdLocation(book);
     layout.focus=(layout.index.parts.get(pos.page)||0)+rdLegacyAnchor(layout,pos);
     const marks=rdState().marks[book.id]||[];
-    let changed=false;
+    let changed=false;const migrated=[];
     for(const mark of [rdState().positions[book.id],...marks]){
       if(!mark?.offset || !layout.index.parts.has(mark.page))continue;
+      if(marks.includes(mark) && typeof rsMarkKey==='function'){mark.syncKey=rsMarkKey(mark);migrated.push(mark);}
       mark.anchor=rdLegacyAnchor(layout,mark);delete mark.offset;changed=true;
     }
-    if(changed)rdSave();
+    if(changed){window.rsMigrateMarks?.(book.id,migrated);rdSave();}
   }
   rdReflow(layout);
+  rdSaveScreen(layout,layout.focus);
   if(typeof ResizeObserver!=='undefined'){
     layout.observer=new ResizeObserver(()=>rdReflow(layout));
     layout.observer.observe(layout.window);
@@ -403,7 +538,12 @@ function rdMount(body,preview){
 }
 function rdMarkOnScreen(mark){
   const l=rdLayout;
-  if(!l || l.preview || !l.index.parts.has(mark.page))return false;
+  if(!l || l.preview)return false;
+  if(mark.quote && mark.edition!==l.body.dataset.book){
+    const hit=rdQuoteIndex(l.text ||= l.flow.textContent,mark);
+    return hit>=0 && rdColumnAt(l,hit)===l.column;
+  }
+  if(!l.index.parts.has(mark.page))return false;
   return rdColumnAt(l,l.index.parts.get(mark.page)+(mark.anchor||0))===l.column;
 }
 function rdUpdatePager(){
@@ -542,16 +682,26 @@ function rdChapterHeading(b,section,page,content){
   if(!title || compact(content).startsWith(title))return '';
   return '<h1>'+rdEsc(section.title)+'</h1>';
 }
-function rdGoPage(page,action){
+function rdGoPage(page,action,anchor=0){
   const b=rdCurrentBook(),previous=rdLocation(b).page;
   if(!Number.isInteger(page)||page<0||page>=b.pageCount)return;
-  rdState().positions[b.id]={page,offset:0};
+  rdState().positions[b.id]={page,anchor};
   rdNotice='';rdSave();go(rdReaderId());
   if(action==='toc_jump' || (action==='page_turn' && previous!==page))acUsage(action);
 }
 function rdBack(id=rdCurrentRoute){
   if(id!=='reader'&&id!=='nightReader')return false;
   rdLeave('home');return true;
+}
+function rdWriteMarks(id,next,removed,added){
+  const state=rdState(),previous=state.marks[id]||[];
+  state.marks[id]=next;
+  const undo=window.rsMarkEdits?.(id,removed,added);
+  if(!rdSave()){
+    state.marks[id]=previous;undo?.();
+    return false;
+  }
+  acUsage(removed.length?'bookmark_remove':'bookmark_add');return true;
 }
 function rdToggleMark(){
   const b=rdCurrentBook(),p=rdLocation(b),s=rdState(),marks=s.marks[b.id]||[];
@@ -560,12 +710,12 @@ function rdToggleMark(){
   const location=rdLayout?rdLayout.index.address(rdFirstCharacter(rdLayout)):p;
   if(rdLayout && !found){
     const at=rdFirstCharacter(rdLayout);
+    rdStamp(rdLayout,location,at);
     location.excerpt=Array.from(rdLayout.flow.textContent.slice(at,at+56)).slice(0,28).join('');
   }
-  s.marks[b.id]=found?marks.filter(m=>!match(m)):[location,...marks];
-  rdNotice=found?'已移除本页书签':'已添加本页书签';
-  if(rdSave())acUsage(found?'bookmark_remove':'bookmark_add');
-  else s.marks[b.id]=marks;
+  const removed=found?marks.filter(match):[],added=found?[]:[location];
+  if(rdWriteMarks(b.id,found?marks.filter(m=>!match(m)):[location,...marks],removed,added))
+    rdNotice=found?'已移除本页书签':'已添加本页书签';
   go(rdReaderId());
 }
 function rdReader(){
@@ -583,11 +733,54 @@ function rdToc(){
 }
 function rdJumpMark(i){
   const b=rdCurrentBook(),mark=(rdState().marks[b.id]||[])[i];if(!mark)return;
-  rdState().positions[b.id]={page:mark.page,anchor:mark.anchor||0,offset:mark.offset||0};rdNotice='';rdSave();go(rdReaderId());acUsage('bookmark_jump');
+  rdWithLocation(b,mark,position=>{
+    Object.assign(mark,position);
+    rdState().positions[b.id]={page:position.page,anchor:position.anchor||0,offset:position.offset||0};
+    rdNotice='';rdSave();go(rdReaderId());acUsage('bookmark_jump');
+  });
 }
 function rdBookmarks(){
   const b=rdCurrentBook(),marks=rdState().marks[b.id]||[];
   return topbar('书签',rdReaderId())+`<div class="rdPad"><h2 class="rdH">《${rdEsc(b.title)}》的书签</h2>${marks.length?`<div class="rdList">${marks.map((m,i)=>rdChoice('bookmark',rdSection(b,m.page).title,m.excerpt||'第 '+(m.page+1)+' 页','rdJumpMark('+i+')')).join('')}</div>`:`<div class="rdBlank">${ic('bookmark',32)}<h2>还没有书签</h2><p>点书页右上角的书签，标记想再读的位置。</p><button class="secondary rdWide" onclick="rdToggleMark()">标记当前页</button></div>`}</div>`;
+}
+let rdWorkScreen=null;
+function rdOpenWorkMarks(){
+  const layout=rdLayout,chapter=wrChapter();
+  if(!layout?.preview || wrPreviewBack!=='home' || !chapter)return;
+  const anchor=rdFirstCharacter(layout);
+  const end=rdLowerBound(layout.index.total,i=>rdColumnAt(layout,i)>layout.column);
+  rdWorkScreen=rdStamp(layout,{book:'wr__'+wrBook().id,chapter:chapter.id,anchor,end,excerpt:layout.flow.textContent.slice(anchor,anchor+28)},anchor);
+  rdWorkScreen.text=layout.text;
+  go('workBookmarks');
+}
+function rdWorkMarkHere(mark){
+  if(mark.chapter!==rdWorkScreen.chapter)return false;
+  const match=rdQuoteIndex(rdWorkScreen.text,mark),anchor=match<0?mark.anchor:match;
+  return anchor>=rdWorkScreen.anchor && anchor<rdWorkScreen.end;
+}
+function rdToggleWorkMark(){
+  if(!rdWorkScreen || rdWorkScreen.book!=='wr__'+wrBook()?.id)return;
+  const {book,chapter,anchor,excerpt}=rdWorkScreen,marks=rdState().marks[book]||[],found=marks.filter(rdWorkMarkHere);
+  const item={chapter,anchor,excerpt,edition:book,quote:rdWorkScreen.quote,pivot:rdWorkScreen.pivot};
+  rdWriteMarks(book,found.length?marks.filter(mark=>!rdWorkMarkHere(mark)):[item,...marks],found,found.length?[]:[item]);
+  go('workBookmarks');
+}
+function rdOpenWorkMark(index){
+  const mark=(rdState().marks[rdWorkScreen?.book]||[])[index];
+  if(!wrBook()?.chapters.some(chapter=>chapter.id===mark?.chapter))return;
+  wrChapterId=mark.chapter;wrPreviewAnchor=mark.anchor;wrPreviewToc=false;
+  rdState().positions[rdWorkScreen.book]={...mark};
+  go('preview');acUsage('bookmark_jump');
+}
+function rdWorkBookmarks(){
+  const book=wrBook(),marks=rdState().marks['wr__'+book?.id]||[];
+  if(!book || rdWorkScreen?.book!=='wr__'+book.id)return rdHome();
+  const button=marks.some(rdWorkMarkHere)?'移除本页书签':'标记当前页';
+  const rows=marks.map((mark,i)=>{
+    const chapter=book.chapters.find(c=>c.id===mark.chapter);
+    return chapter?rdChoice('bookmark',chapter.title,mark.excerpt||'章节书签','rdOpenWorkMark('+i+')'):'';
+  }).join('');
+  return topbar('作品书签','preview')+'<section class="rdPad"><h2 class="rdH">《'+rdEsc(book.title)+'》的书签</h2><button class="secondary rdWide" onclick="rdToggleWorkMark()">'+button+'</button><div class="rdList">'+(rows||'<p class="rdSmallNotice">还没有书签。</p>')+'</div></section>';
 }
 function rdSettings(){
   const s=rdState(),tones={paper:'纸白',mist:'薄雾',dark:'夜间'};
@@ -597,32 +790,66 @@ function rdSettings(){
   <section class="rdSetting"><h2>行距</h2><div class="rdSeg">${[1.6,1.9,2.2].map((n,i)=>`<button class="${s.leading===n?'on':''}" onclick="rdSet('leading',${n},'readSettings')">${['紧凑','标准','宽松'][i]}</button>`).join('')}</div></section>
   <button class="primary rdWide" onclick="rdNotice='';go(rdReaderId())">返回阅读</button></section>`;
 }
+function rdJumpHit(index){
+  const hit=rdResults[index],book=rdCurrentBook();
+  if(!hit || rdSearchBook!==book.id)return;
+  rdActiveHit={...hit,book:book.id};
+  const text=rdText(book,hit.page),section=rdSection(book,hit.page);
+  const heading=rdChapterHeading(book,section,hit.page,text)?section.title.length:0;
+  rdGoPage(hit.page,undefined,heading+text.slice(0,hit.spans[0].from).replace(/\n/g,'').length);
+}
 function rdSearchRows(){
-  return rdResults.map(r=>rdChoice('search',rdSection(rdCurrentBook(),r.page).title+' · 第 '+(r.page+1)+' 页',r.snippet,'rdGoPage('+r.page+')')).join('');
+  return rdResults.map((r,i)=>rdChoice('search',rdSection(rdCurrentBook(),r.page).title,r.snippet,'rdJumpHit('+i+')')).join('');
+}
+function rdMoreButton(){
+  return rdNeedle && rdSearchPage<rdCurrentBook().pageCount?'<button class="secondary rdWide" onclick="rdFind(rdNeedle,true)">继续查找</button>':'';
 }
 function rdSearchBookPage(){
   const b=rdCurrentBook();
-  if(rdSearchBook!==b.id){rdSearchBook=b.id;rdResults=[];rdNeedle='';rdSearchPage=0;}
-  return topbar('书内查找','toc')+`<div class="rdPad"><form class="rdSearch" onsubmit="event.preventDefault();rdFind(this.query.value)">${ic('search',18)}<input name="query" value="${rdEsc(rdNeedle)}" type="search" aria-label="查找正文" placeholder="查找正文中的文字"><button class="rdTextBtn">查找</button></form><p id="rdSearchStatus" class="rdSmallNotice" role="status">${rdNeedle?'已找到 '+rdResults.length+' 个匹配页':''}</p><div id="rdSearchResults" class="rdList">${rdSearchRows()}</div><div id="rdSearchMore"></div></div>`;
+  if(rdSearchBook!==b.id){rdSearchBook=b.id;rdResults=[];rdNeedle='';rdSearchPage=rdSearchOffset=0;}
+  return topbar('书内查找','toc')+`<div class="rdPad"><form class="rdSearch" onsubmit="event.preventDefault();rdFind(this.query.value)">${ic('search',18)}<input name="query" maxlength="120" value="${rdEsc(rdNeedle)}" type="search" aria-label="查找正文" placeholder="查找正文中的文字"><button class="rdTextBtn">查找</button></form><p id="rdSearchStatus" class="rdSmallNotice" role="status">${rdNeedle?'已找到 '+rdResults.length+' 处匹配':''}</p><div id="rdSearchResults" class="rdList">${rdSearchRows()}</div><div id="rdSearchMore">${rdMoreButton()}</div></div>`;
 }
 async function rdFind(value,more=false){
-  const q=value.trim(),b=rdCurrentBook(),turn=++rdSearchTurn,result=document.getElementById('rdSearchResults'),status=document.getElementById('rdSearchStatus'),next=document.getElementById('rdSearchMore');
+  const q=value.trim().slice(0,120),b=rdCurrentBook(),turn=++rdSearchTurn,result=document.getElementById('rdSearchResults'),status=document.getElementById('rdSearchStatus'),next=document.getElementById('rdSearchMore');
   if(!result||!status||!next)return;
-  if(!more){rdNeedle=q;rdSearchPage=0;rdResults=[];result.innerHTML='';}
+  if(!more){rdNeedle=q;rdSearchPage=rdSearchOffset=0;rdResults=[];rdActiveHit=null;result.innerHTML='';}
   next.innerHTML='';if(!q){status.textContent='请输入要查找的文字。';return;}
   const max=rdResults.length+30;status.textContent='正在查找…';
+  const escaped=Array.from(q,c=>'\\^$.*+?()[]{}|'.includes(c)?'\\'+c:c).join('');
+  const expression=new RegExp(escaped,'giu'),cache=new Map();
+  function read(page){
+    if(!cache.has(page)){try{cache.set(page,rdText(b,page));}catch(_){cache.set(page,'');}}
+    return cache.get(page);
+  }
   while(rdSearchPage<b.pageCount && rdResults.length<max){
     if(turn!==rdSearchTurn||!status.isConnected)return;
-    const p=rdSearchPage++;
-    let text='';try{text=rdText(b,p);}catch(e){}
-    const at=text.toLocaleLowerCase().indexOf(q.toLocaleLowerCase());
-    if(at>=0)rdResults.push({page:p,snippet:(at>20?'…':'')+text.slice(Math.max(0,at-20),at+q.length+45).replace(/\s+/g,' ')});
-    if(p%8===0){status.textContent='正在查找 · '+(p+1)+' / '+b.pageCount+' 页';await new Promise(resolve=>setTimeout(resolve,0));}
+    const p=rdSearchPage,first=read(p),parts=[{page:p,start:0,end:first.length}];
+    let text=first;
+    const section=rdSection(b,p),end=b.chapters[section.index+1]?.start??b.pageCount;
+    for(let n=p+1;first.length && n<end && text.length-first.length<q.length-1;n++){
+      if(b.id===rdSampleBook.id)text+='\n';
+      const start=text.length;
+      text+=read(n).slice(0,q.length-1);
+      parts.push({page:n,start,end:text.length});
+    }
+    expression.lastIndex=rdSearchOffset;
+    let match;
+    while(rdResults.length<max && (match=expression.exec(text)) && match.index<first.length){
+      const start=match.index,end=start+match[0].length;
+      const spans=parts.filter(part=>start<part.end && end>part.start).map(part=>({
+        page:part.page,from:Math.max(0,start-part.start),to:Math.min(part.end,end)-part.start
+      }));
+      rdResults.push({page:p,spans,snippet:(start>20?'…':'')+text.slice(Math.max(0,start-20),end+45).replace(/\s+/g,' ')});
+      rdSearchOffset=expression.lastIndex;
+    }
+    if(rdResults.length===max && rdSearchOffset<first.length)break;
+    rdSearchPage++;rdSearchOffset=0;cache.delete(p);
+    if(p%8===0){status.textContent='正在查找…';await new Promise(resolve=>setTimeout(resolve,0));}
   }
   if(turn!==rdSearchTurn||!status.isConnected)return;
   if(!more)acUsage('book_search');
-  result.innerHTML=rdSearchRows();status.textContent=rdResults.length?'已找到 '+rdResults.length+' 个匹配页':'未找到匹配的文字。';
-  if(rdSearchPage<b.pageCount)next.innerHTML='<button class="secondary rdWide" onclick="rdFind(rdNeedle,true)">继续查找</button>';
+  result.innerHTML=rdSearchRows();status.textContent=rdResults.length?'已找到 '+rdResults.length+' 处匹配':'未找到匹配的文字。';
+  next.innerHTML=rdMoreButton();
 }
 function rdAfterRender(id){
   rdLayout?.observer?.disconnect();rdLayout=null;
@@ -646,5 +873,5 @@ window.addEventListener('resize',()=>rdReflow());
 Object.assign(pages,{
   home:rdHome,shelfSearch:rdShelfSearch,shelfManage:rdManage,removeBook:rdRemovePage,
   importBook:rdImportPage,importReview:rdReview,importEncoding:rdEncodingPage,importDone:rdImportDone,importProblem:rdImportProblem,
-  reader:rdReader,nightReader:rdReader,toc:rdToc,bookmarks:rdBookmarks,readSettings:rdSettings,bookSearch:rdSearchBookPage
+  reader:rdReader,nightReader:rdReader,toc:rdToc,bookmarks:rdBookmarks,workBookmarks:rdWorkBookmarks,readSettings:rdSettings,bookSearch:rdSearchBookPage
 });

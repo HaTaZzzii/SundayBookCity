@@ -1,10 +1,13 @@
 // Works are stored in one atomic, account-scoped document in the app's private directory.
 const wrStorageKey = 'manuscripts-v1';
+const wrEditKey = 'manuscripts-edit-v1';
 const wrColors = ['teal', 'sand', 'clay'];
 const wrMaxPhotoLength = 'data:image/jpeg;base64,'.length + 4 * Math.ceil(128 * 1024 / 3);
 let wrState,
   wrOwnerKey = '',
   wrSnapshot = '',
+  wrJournal = null,
+  wrJournalBase = '',
   wrReadError = false;
 let wrPreviewAnchor = 0, wrPreviewBack = 'editor',
   wrTrashBack = 'studio',
@@ -21,6 +24,7 @@ let wrBookId = '',
   wrUnsaved = false;
 let wrBackupNote = '',
   wrExportNote = '';
+let wrHistoryView = null;
 
 function wrEmptyState() {
   return { version: 1, books: [], trash: [] };
@@ -74,6 +78,9 @@ function wrValidState(s) {
 function wrSwitchUser() {
   wrOwnerKey = acLocalKey(wrStorageKey);
   wrReadError = false;
+  wrJournal = null;
+  wrJournalBase = '';
+  wrHistoryView = null;
   wrState = wrEmptyState();
   wrBookId = '';
   wrChapterId = '';
@@ -97,6 +104,14 @@ function wrSwitchUser() {
       wrState = loaded;
     }
     wrSnapshot = JSON.stringify(wrState);
+    const edit = Android.loadData(acLocalKey(wrEditKey));
+    if (edit) {
+      const journal = JSON.parse(edit);
+      if (journal.epoch === (wrState.editEpoch || '')) {
+        wrApplyJournal(journal);
+        wrJournal = journal;
+      }
+    }
   } catch (e) {
     wrReadError = true;
     wrSnapshot = '';
@@ -108,16 +123,84 @@ function wrEnsureAccount() {
   return !wrReadError;
 }
 
+function wrApplyJournal(edit) {
+  const b = wrState.books.find(b => b.id === edit.bookId);
+  const c = b?.chapters.find(c => c.id === edit.chapter?.id);
+  const patch=edit.chapter?.splice;
+  if (!c || typeof edit.chapter.title!=='string' || !Number.isSafeInteger(edit.edited) ||
+      !patch || !Number.isSafeInteger(patch.at) || !Number.isSafeInteger(patch.remove) ||
+      patch.at<0 || patch.remove<0 || patch.at+patch.remove>c.body.length || typeof patch.text!=='string')
+    throw Error('invalid saved edit');
+  wrJournalBase=c.body;
+  c.title=edit.chapter.title;
+  c.body=c.body.slice(0,patch.at)+patch.text+c.body.slice(patch.at+patch.remove);
+  b.edited = edit.edited;
+  b.lastChapterId = c.id;
+  if (edit.ack) {
+    wrState.cloud ||= {};
+    wrState.cloud[b.id] = edit.ack;
+  }
+}
+
+function wrRollback() {
+  wrState = wrSnapshot ? JSON.parse(wrSnapshot) : wrEmptyState();
+  if (wrJournal) wrApplyJournal(wrJournal);
+}
+
+function wrWriteJournal(edit) {
+  if (wrReadError || wrOwnerKey !== acLocalKey(wrStorageKey)) return false;
+  try {
+    if (Android.saveData(acLocalKey(wrEditKey), JSON.stringify(edit)) !== true) return false;
+    wrJournal = edit;
+    return true;
+  } catch { return false; }
+}
+
+function wrTextDelta(before,after) {
+  if(after.startsWith(before))return {at:before.length,remove:0,text:after.slice(before.length)};
+  if(before.startsWith(after))return {at:after.length,remove:before.length-after.length,text:''};
+  let at=0, end=0;
+  const size=Math.min(before.length,after.length);
+  while(at<size && before.charCodeAt(at)===after.charCodeAt(at))at++;
+  while(end<size-at && before.charCodeAt(before.length-1-end)===after.charCodeAt(after.length-1-end))end++;
+  return {at,remove:before.length-at-end,text:after.slice(at,after.length-end)};
+}
+
+function wrPersistEdit(b, c, previousBody) {
+  if (wrJournal && (wrJournal.bookId !== b.id || wrJournal.chapter.id !== c.id)) {
+    // One editor can be active. Commit its previous chapter before reusing the journal.
+    return wrPersist(false);
+  }
+  if(!wrJournal)wrJournalBase=previousBody;
+  const chapter={id:c.id,title:c.title,splice:wrTextDelta(wrJournalBase,c.body)};
+  const edit = {epoch: wrState.editEpoch || '', bookId: b.id, chapter, edited: b.edited, ack: wrState.cloud?.[b.id]};
+  if (!wrWriteJournal(edit)) { wrRollback(); return false; }
+  window.drChanged?.();
+  return true;
+}
+
+function wrPersistAcknowledgement(bookId) {
+  if (wrJournal?.bookId !== bookId) return wrPersist(false, false);
+  return wrWriteJournal({...wrJournal, ack: wrState.cloud[bookId]});
+}
+
 function wrPersist(showFailure = true, notify = true) {
   try {
     if (wrReadError || wrOwnerKey !== acLocalKey(wrStorageKey)) throw Error();
+    if (wrJournal) wrState.editEpoch = wrId();
     const json = JSON.stringify(wrState);
     if (Android.saveData(wrOwnerKey, json) !== true) throw Error();
     wrSnapshot = json;
+    if (wrJournal) {
+      // A crash before deleting the old journal is safe: the new snapshot has a new epoch.
+      wrJournal = null;
+      wrJournalBase = '';
+      try { Android.saveData(acLocalKey(wrEditKey), ''); } catch {}
+    }
     if(notify){window.arChanged?.();window.drChanged?.();}
     return true;
   } catch (e) {
-    wrState = wrSnapshot ? JSON.parse(wrSnapshot) : wrEmptyState();
+    wrRollback();
     if (showFailure) alert('未能保存作品，请检查设备的可用空间后重试。');
     return false;
   }
@@ -247,7 +330,6 @@ function wrStudio() {
   const b = wrState.books.reduce((last, book) => (!last || book.edited > last.edited ? book : last), null),
     c = b?.chapters.find((c) => c.id === b.lastChapterId) || b?.chapters[0];
   return `<div class="wrBody wrStudio"><header class="wrStudioHead"><div><div class="wrImprint"><i></i>周末读书</div><h1>创作台</h1></div>${wrBtn('archive-restore', '回收站', "wrOpenTrash('studio')")}</header>
-  ${typeof drOnline==='function' && drOnline()?'<div class="wrTip"><div><b>账号云书稿</b><p>作品自动保存到运营后台，换设备登录此账号即可继续编辑。运营人员可查看、下载。</p><p id="dr-status" role="status"></p><button class="wrText" onclick="drRetry()">立即同步</button></div></div>':''}
   ${b ? `<section class="wrLead"><div class="wrLeadInfo"><div class="wrLeadLabel"><i></i>最近写作</div><h2>${wrEsc(b.title)}</h2><p>${c ? '第' + wrNum(b.chapters.indexOf(c) + 1) + '章 · ' + wrEsc(c.title) : '还没有章节'}</p><button onclick="wrContinue('${b.id}')">继续写作 ${ic('arrow-right', 15)}</button></div>${wrCover(b)}</section>` : ''}
   ${wrAction('新建作品', 'wrNew()', 'plus', 'secondary')}
   <div class="wrSection"><h2>我的作品 <small>${wrState.books.length}</small></h2><button class="wrText" onclick="wrManage=wrManage==='books'?'':'books';go('studio')">${wrManage === 'books' ? '完成' : '管理'}</button></div>
@@ -436,7 +518,7 @@ function wrChapters() {
   if (!b) return wrEmptyBook();
   const manage = wrManage === 'chapters';
   return (
-    topbar('作品目录', 'studio', wrBtn('file-output', '导出 TXT', "wrOpenExport('chapters')")) +
+    topbar('作品目录', 'studio', wrBtn('file-output', '导出作品', "wrOpenExport('chapters')")) +
     `<div class="wrBody"><div class="wrBookHead">${wrCover(b, true)}<div><h1>${wrEsc(b.title)}</h1><p>${wrEsc(b.author)}</p><small>${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div><button class="wrEditCover" type="button" onclick="wrEditCover()">编辑封面</button></div>
   <div class="wrSection"><h2>章节目录</h2><button class="wrText" onclick="wrManage=wrManage==='chapters'?'':'chapters';go('chapters')">${ic(manage ? 'check' : 'list-ordered', 15)}${manage ? '完成' : '管理章节'}</button></div>
   <div class="wrChapterList">${
@@ -466,12 +548,14 @@ function wrTyping() {
   input.dataset.empty = String(body.length === 0);
   const changedBody = c.body !== body && c.body.replace(/\r\n?/g, '\n') !== body;
   const changed = c.title !== title || changedBody;
+  const previousBody = c.body;
   c.title = title;
   if (changedBody) c.body = body;
-  if(changed || b.lastChapterId!==c.id)b.edited = wrTouch(b);
+  const needsSave = changed || b.lastChapterId !== c.id || wrUnsaved;
+  if(needsSave)b.edited = wrTouch(b);
   b.lastChapterId = c.id;
   const count = wrCount(c.body);
-  wrUnsaved = !wrPersist(false);
+  wrUnsaved = needsSave && !wrPersistEdit(b, c, previousBody);
   if (!wrUnsaved && changed && !wrEditCounted) {
     wrEditCounted = true;
     window.acUsage?.('chapter_edit');
@@ -510,11 +594,67 @@ function wrEditor() {
     </div>
     <footer class="wrDeskFoot">
       <div class="wrDeskStatus"><span id="wr-saved" role="status">${ic('check',14)}已自动保存</span><span id="wr-count">${wrCount(c.body)} 字</span></div>
+      <button type="button" class="wrDeskLayoutOpen" onclick="wrOpenHistory()">历史</button>
       <button id="wr-layout-open" class="wrDeskLayoutOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="wr-layout"
         onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('settings-2',17)}排版</button>
     </footer>
     ${wrLayoutPanel()}
   </main>`;
+}
+async function wrOpenHistory(version) {
+  if (current === 'editor' && wrUnsaved && !wrTyping()) return;
+  const b = wrBook(), c = wrChapter(b);
+  if (!b || !c) return;
+  const view = {bookId:b.id, chapterId:c.id, version, shown:8000, items:[], loading:true, error:''};
+  wrHistoryView = view;
+  go('wrHistory');
+  try {
+    if (!window.drOnline?.() || !drNetwork()) throw Error('联网后可以查看已保存到云端的历史版本。');
+    if (!wrState.cloud?.[b.id]) { view.loading = false;return; }
+    const query = '?chapter='+encodeURIComponent(c.id)+(version?'&version='+version:'');
+    const result = await acApi('drafts/'+b.id+query, undefined, acSession);
+    if (version) {
+      if (typeof result.chapter?.body !== 'string') throw Error('当前服务器暂不支持章节历史。');
+      view.chapter = result.chapter;
+    } else {
+      if (!Array.isArray(result.items)) throw Error('当前服务器暂不支持章节历史。');
+      view.items = result.items;
+    }
+  } catch(error) { view.error = String(error.message || '历史版本读取失败。'); }
+  finally {
+    view.loading=false;
+    if (wrHistoryView===view && current==='wrHistory') go('wrHistory');
+  }
+}
+
+function wrHistoryPage() {
+  const view=wrHistoryView;
+  if(!view)return wrChapters();
+  let body='';
+  if(view.loading)body='<p role="status">正在读取历史版本…</p>';
+  else if(view.error)body='<p>'+wrEsc(view.error)+'</p>'+wrAction('重新读取','wrOpenHistory('+Number(view.version||0)+')');
+  else if(view.chapter){
+    const c=view.chapter;
+    body='<h2>'+wrEsc(c.title)+'</h2><p>'+wrEsc(new Date(c.saved).toLocaleString())+'</p>'+
+      wrAction('恢复为新章节','wrCopyHistory()')+
+      '<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+wrEsc(c.body.slice(0,view.shown))+'</p>'+
+      (view.shown<c.body.length?wrAction('继续预览',"wrHistoryView.shown+=8000;go('wrHistory')"):'');
+  }else{
+    body='<p class="wrHint">保留最近 20 个已替换的云端版本。账号历史空间满时会先清理最早的版本。</p>'+
+      (view.items.map(v=>'<button class="wrUtility" onclick="wrOpenHistory('+Number(v.version)+')">'+
+        wrEsc(v.title)+' · '+wrEsc(new Date(v.saved).toLocaleString())+'</button>').join('')||'<p>这章还没有历史版本。</p>');
+  }
+  return wrTopBack('章节历史','wrHistory','')+'<div class="wrBody">'+body+'</div>';
+}
+
+function wrCopyHistory() {
+  const view=wrHistoryView, b=wrBook();
+  if(current!=='wrHistory' || !view?.chapter || !b || b.id!==view.bookId ||
+      !b.chapters.some(c=>c.id===view.chapterId))return;
+  const c={id:wrId(),title:view.chapter.title.slice(0,54)+'（历史副本）',body:view.chapter.body};
+  b.chapters.splice(b.chapters.findIndex(c=>c.id===view.chapterId)+1,0,c);
+  b.lastChapterId=c.id;b.edited=wrTouch(b);
+  if(wrPersist()){wrHistoryView=null;wrEdit(c.id);}
 }
 function wrPreviewChapter(id) {
   wrChapterId = id;
@@ -538,9 +678,9 @@ function wrPreviewPage() {
   const pages=c?`<h1>${wrEsc(c.title)}</h1><div class="wrProse">${c.body.split(/\n+/).filter(p=>p.trim()).map(p=>'<p>'+wrEsc(p)+'</p>').join('') || '<p class="wrBlankText">这一章还没有正文。</p>'}</div>`:'<p class="wrHint">这本作品还没有章节。</p>';
   const header=reading?'':`<div class="wrPreviewHead"><span>${wrEsc(b.title)}</span><small>${wrEsc(b.author)} 著</small></div>${c?'<div class="wrPreviewLabel"><i></i>第'+wrNum(i+1)+'章<i></i></div>':''}`;
   return `<div class="${reading?'rdFocusReader wrShelfReader':'wrDraftPreview'}">${reading?rdToolsButton():''}`+
-    wrTopBack(reading?wrEsc(b.title):'读者预览','preview',wrBtn('list','查看目录','wrTogglePreviewToc()'))+
+    wrTopBack(reading?wrEsc(b.title):'读者预览','preview',(reading && c?wrBtn('bookmark','作品书签','rdOpenWorkMarks()'):'')+wrBtn('list','查看目录','wrTogglePreviewToc()'))+
     `<div class="rdPageStage"><div class="wrPreviewWrap"><div class="rdPageWindow"><article class="rdColumns">${header}${pages}</article></div></div>${menu}</div>${footer}`+
-    (reading?'':wrAction('导出 TXT',"wrOpenExport('preview')",'file-output','secondary'))+'</div>';
+    (reading?'':wrAction('导出作品',"wrOpenExport('preview')",'file-output','secondary'))+'</div>';
 }
 function wrTrash() {
   return (
@@ -551,34 +691,35 @@ function wrTrash() {
   );
 }
 function wrExportText(b) {
-  return [
-    b.title,
-    b.author + ' 著',
-    ...b.chapters.map((c, i) => '第' + wrNum(i + 1) + '章　' + c.title + '\n\n' + c.body),
-  ].join('\n\n');
+  const chapters=b.chapters.map((c,i)=>{
+    const title=c.title.trim(), label='第'+wrNum(i+1)+'章';
+    const heading=/^第[一二三四五六七八九十百千万零〇两0-9]+[章节回]/.test(title)?title:[label,title].filter(Boolean).join('　');
+    return heading+'\n\n'+c.body;
+  });
+  return [b.title,b.author+' 著',...chapters].join('\n\n');
 }
-function wrFileName(b) {
-  return (b.title.replace(/[\\/:*?"<>|]/g, '_').trim() || '作品') + '.txt';
-}
-function wrFileCard(b) {
-  return `<div class="wrFileCard"><div class="wrFileIcon">${ic('file-text', 32)}<small>TXT</small></div><div><b>${wrEsc(wrFileName(b))}</b><small>UTF-8 · ${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div></div>`;
+function wrFileName(b,format='txt') {
+  return (b.title.replace(/[\\/:*?"<>|]/g,'_').trim() || '作品')+'.'+format;
 }
 function wrExportPage() {
-  const b = wrBook();
-  if (!b) return wrEmptyBook();
-  return (
-    topbar('导出作品', wrExportBack || 'chapters') +
-    `<div class="wrBody wrExport"><h1>导出为 TXT</h1><p>按目录顺序，将书名、作者和章节正文存成一个文本文件。</p>${wrFileCard(b)}<div class="wrInfoRow"><b>文件格式</b><span>纯文本（.txt）</span></div><details class="wrExportChapters"><summary><b>导出章节</b><span>全部 ${b.chapters.length} 章 ${ic('chevron-down', 14)}</span></summary><ol>${b.chapters.map((c) => '<li>' + wrEsc(c.title) + '</li>').join('')}</ol></details>
-  <aside class="wrTip">${ic('info', 17)}<div><b>作品备份</b><p>TXT 方便阅读和分享。联网账号可换设备恢复云书稿。需要离线备份时可将作品保存为 JSON。</p></div></aside><p role="status" class="wrHint">${wrEsc(wrExportNote)}</p>${wrAction('选择保存位置', 'wrWriteTxt()', 'folder-open')}</div>`
-  );
+  const b=wrBook();
+  if(!b)return wrEmptyBook();
+  return topbar('导出作品',wrExportBack || 'chapters')+
+    `<main class="wrBody wrExport"><h1>${wrEsc(b.title)}</h1><p>${b.chapters.length} 章 · ${wrTotal(b)} 字</p>
+      <details class="wrExportChapters"><summary><b>查看导出目录</b>${ic('chevron-down',14)}</summary>
+      <ol>${b.chapters.map(c=>'<li>'+wrEsc(c.title)+'</li>').join('')}</ol></details>
+      <h2>电子书 EPUB</h2><p>保留封面与目录，可在阅读器中打开。</p>
+      ${wrAction('保存 EPUB','wrWriteEpub()','file-output')}
+      <h2>纯文本 TXT</h2><p>按章节顺序保存为 UTF-8 文本。</p>
+      ${wrAction('保存 TXT','wrWriteTxt()','file-text','secondary')}
+      <p role="status" class="wrHint">${wrEsc(wrExportNote)}</p></main>`;
 }
-
 function wrStartFile(kind, filename, mime, text) {
   if (wrFileRequest) return;
   wrFileRequest = { kind, filename, owner: wrOwnerKey };
   try {
-    Android.createDocument(filename, mime, text);
-    if (kind === 'txt') window.acUsage?.('export_start');
+    Android.createDocument(filename, mime, text, wrOwnerKey);
+    if (kind === 'txt' || kind === 'epub') window.acUsage?.('export_start');
   } catch (e) {
     window.documentSaved(false, '系统文件选择器未能打开，请重试。');
   }
@@ -589,12 +730,17 @@ function wrWriteTxt() {
   if (book) wrStartFile('txt', wrFileName(book), 'text/plain', wrExportText(book));
 }
 
+function wrWriteEpub() {
+  const book=wrBook();
+  if(book)wrStartFile('epub',wrFileName(book,'epub'),'application/epub+zip',JSON.stringify(book));
+}
+
 window.documentSaved = function (ok, message) {
   const req = wrFileRequest;
   if (!req || req.kind === 'restore') return;
   wrFileRequest = null;
   if (req.owner !== acLocalKey(wrStorageKey)) return;
-  if (req.kind === 'txt' && (ok || message)) acMetric('export', ok ? 'ok' : 'io');
+  if ((req.kind === 'txt' || req.kind === 'epub') && (ok || message)) acMetric('export', ok ? 'ok' : 'io');
   if (req.kind === 'backup') {
     if (ok) window.acUsage?.('backup_save');
     wrBackupNote = ok ? '作品备份已保存。' : message || '已取消保存备份。';
@@ -613,7 +759,7 @@ function wrExportDone() {
   return (
     topbar('导出结果', 'studio') +
     `<div class="wrBody wrDone"><div class="wrDoneMark">${ic('check', 30)}</div><h1>作品已导出</h1>
-    <p>${wrEsc(wrExportComplete)}</p><p class="wrHint">可在刚才选择的文件夹中打开 TXT 文件。</p>
+    <p>${wrEsc(wrExportComplete)}</p><p class="wrHint">文件已保存到所选位置。</p>
     ${wrAction('回到创作台', "go('studio')")}</div>`
   );
 }
@@ -723,6 +869,11 @@ function wrTopBack(title, page, tools) {
 }
 
 function wrBack(page) {
+  if (page==='wrHistory') {
+    if (wrHistoryView?.version) wrOpenHistory();
+    else { wrHistoryView=null;go('editor'); }
+    return true;
+  }
   if (page === 'editor' && document.querySelector('#wr-layout[open]')) {
     document.getElementById('wr-layout').close();
     return true;
@@ -766,6 +917,7 @@ const wrPages = {
   editCover: wrNewBook,
   chapters: wrChapters,
   editor: wrEditor,
+  wrHistory: wrHistoryPage,
   preview: wrPreviewPage,
   exportBook: wrExportPage,
   exportDone: wrExportDone,

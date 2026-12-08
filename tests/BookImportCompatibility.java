@@ -239,6 +239,21 @@ public final class BookImportCompatibility {
         equal(approved[0],2);
     }
 
+    private static void cloudRestore(Path root) throws Exception {
+        BookImporter store=new BookImporter(root.toFile());
+        byte[] bytes="雾散之后，一切如初。".getBytes(java.nio.charset.Charset.forName("GB18030"));
+        String digest=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        String staged=store.prepare(new ByteArrayInputStream(bytes),"原书.txt").getString("id");
+        try { store.restore(new ByteArrayInputStream(bytes),"原书.txt","GB18030",digest); throw new AssertionError("Lost pending selection"); }
+        catch (IOException expected) { equal(expected.getMessage().contains("正在进行"),true); }
+        store.discard(staged);
+        try { store.restore(new ByteArrayInputStream(bytes),"原书.txt","GB18030","0".repeat(64)); throw new AssertionError("Accepted invalid digest"); }
+        catch (IOException expected) { equal(expected.getMessage().contains("校验失败"),true); }
+        JSONObject book=store.restore(new ByteArrayInputStream(bytes),"原书.txt","GB18030",digest);
+        equal(book.getString("encoding"),"GB18030");equal(store.readPage(digest,0),"雾散之后，一切如初。");
+        equal(store.restore(new ByteArrayInputStream(bytes),"原书.txt","",digest).getString("id"),digest);
+    }
+
     private static void sharedManuscript(Path root) throws Exception {
         JSONArray chapters=new JSONArray().put(new JSONObject().put("title","卷一").put("body","清晨 & <河流>\n下午。"))
             .put(new JSONObject().put("title","卷二").put("body","月色🌙"));
@@ -287,6 +302,7 @@ public final class BookImportCompatibility {
             epubContents(store, true);
             covers(temp);
             vectors(temp);
+            cloudRestore(temp.resolve("cloud"));
             sharedManuscript(temp);
             System.out.println("TXT, EPUB navigation, covers, legacy refresh and shared manuscript round-trip passed.");
         } finally {

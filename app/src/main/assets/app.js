@@ -83,6 +83,6 @@ function resumePicker(context) {
         go(wrCoverDraft.id ? 'editCover' : 'newBook');
         return true;
     }
-    go(context.write.kind === 'txt' ? 'exportBook' : 'wrBackup');
+    go(['txt','epub'].includes(context.write.kind) ? 'exportBook' : 'wrBackup');
     return true;
 }

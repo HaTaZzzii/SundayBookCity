@@ -124,7 +124,9 @@
 .rdToolsToggle{position:absolute;z-index:3;top:4px;left:4px;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;border:0}
 .rdToolsToggle:focus-visible{width:auto;height:auto;clip-path:none;min-height:44px;padding:0 12px;color:var(--ink);background:var(--paper);border-radius:6px}
 
-.arConsent{margin:0 0 18px;padding:16px;border:1px solid #c9d7ce;border-radius:12px;background:#eaf1eb;color:#243e3a}
-.arConsent h2{font-size:18px;margin:0}
-.arConsent p{font-size:14px;line-height:1.6;margin:8px 0 12px}
-.arConsent div{display:flex;gap:10px}.arConsent button{width:auto;min-height:42px;padding:8px 16px}
+.rdColumns .rdSearchHit { background: #f0d187; color: #28251c; border-radius: .12em; }
+.rdDark .rdColumns .rdSearchHit { background: #806332; color: #fff6dc; }
+.rdChips .rdCloudLink { margin-left:auto; display:inline-flex; align-items:center; gap:4px; color:var(--rd-sea); }
+.rdChips .rdCloudLink::before { background:transparent; }
+.wrShelfReader > .topbar { grid-template-columns:auto minmax(0,1fr) auto; }
+.wrShelfReader > .topbar > span { display:flex; }

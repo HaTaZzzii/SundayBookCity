@@ -66,16 +66,20 @@ async function soLoadDirectory(generation){
   }
 }
 function soStartSearch(){
-  soQuery='';soResult=undefined;go('friendSearch');
+  soSearchSerial++;soQuery='';soResult=undefined;go('friendSearch');
 }
 function soSearchPage(){
-  return topbar('添加好友','friends')+'<main class="soPage soSearch"><form onsubmit="event.preventDefault();soFind(this)"><label for="so-query">对方的账号</label><div class="soField">'+ic('search',20)+'<input id="so-query" name="account" required maxlength="24" value="'+acEsc(soQuery)+'" placeholder="输入完整账号" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="search"><button class="soPill">搜索</button></div></form>'+soStatus+'<section id="so-result">'+soFound()+'</section></main>';
+  return topbar('添加好友','friends')+'<main class="soPage soSearch"><form onsubmit="event.preventDefault();soFind(this)"><label for="so-query">对方的账号</label><div class="soField">'+ic('search',20)+'<input id="so-query" name="account" required maxlength="24" value="'+acEsc(soQuery)+'" oninput="soEditQuery(this.value)" placeholder="输入完整账号" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="search"><button class="soPill">搜索</button></div></form>'+soStatus+'<section id="so-result">'+soFound()+'</section></main>';
+}
+function soEditQuery(value){
+  soSearchSerial++;soQuery=value;soResult=undefined;
+  soNode('result').innerHTML='';soNote('');
 }
 function soFound(){
   if(soResult===undefined)return '';
   if(!soResult)return '<div class="soEmpty"><h3>没有找到这个账号</h3><p>请核对字母、数字和下划线，再试一次。</p></div>';
   const u=soResult;
-  const controls={self:'<small>我自己</small>',outgoing:'<small>等待同意</small>',friend:'<button class="soPill" onclick="soOpen(soResult)">发消息</button>',incoming:'<button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意申请</button>',none:'<button class="soPill" onclick="soRequest(this)">加好友</button>'};
+  const controls={self:'<small>我自己</small>',outgoing:'<small>等待同意</small>',friend:'<button class="soPill" onclick="soOpen(soResult)">发消息</button>',incoming:'<button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意申请</button>',none:'<button class="soPill" data-id="'+acEsc(u.id)+'" onclick="soRequest(this)">加好友</button>'};
   return '<h2>搜索结果</h2><article class="soPerson">'+soAvatar(u.name)+'<div><strong>'+acEsc(u.name)+'</strong></div>'+(controls[u.relation]||'')+'</article>';
 }
 async function soFind(form){
@@ -85,7 +89,8 @@ async function soFind(form){
   soNote('正在查找…');
   try{
     const data=await acApi('social/search?account='+encodeURIComponent(query),undefined,acSession);
-    if(generation!==soGeneration||serial!==soSearchSerial)return;
+    if(generation!==soGeneration||serial!==soSearchSerial || current!=='friendSearch' ||
+        form.elements.account.value.trim().toLowerCase()!==query)return;
     soResult=data.user;soNode('result').innerHTML=soFound();soNote('');
   }catch(e){if(generation===soGeneration && serial===soSearchSerial)soNote(soError(e));}
 }
@@ -101,7 +106,11 @@ async function soRelationship(path,body,button){
   }catch(e){if(generation===soGeneration)soNote(soError(e));}
   finally{if(session===acSession)soRequestBusy=false;button.disabled=false;}
 }
-function soRequest(button){return soRelationship('social/requests',{userId:soResult.id},button);}
+function soRequest(button){
+  if(!soResult || soResult.relation!=='none' || soResult.id!==button.dataset.id ||
+      soNode('query').value.trim().toLowerCase()!==soQuery)return;
+  return soRelationship('social/requests',{userId:soResult.id},button);
+}
 function soDecide(button,accept){return soRelationship('social/requests/'+encodeURIComponent(button.dataset.id)+(accept?'/accept':'/decline'),{},button);}
 function soOpenRow(button){
   const peer=soDirectory.friends.find(f=>f.id===button.dataset.peer);if(peer)soOpen(peer);
@@ -254,12 +263,12 @@ async function soConfirmBook(button){
 }
 function soPick(){soNode('tray').hidden=true;return soAttach(()=>arPickFile(),false);}
 async function soReceive(button,mode){
-  const file=soFeed.find(m=>m.id===Number(button.dataset.message))?.resource;
+  const message=soFeed.find(m=>m.id===Number(button.dataset.message)),file=message?.resource;
   if(!file || button.disabled)return;
   button.disabled=true;
   const generation=soGeneration;soNote('正在读取文件…');
   try{
-    const ok=await arReceive(file,mode);
+    const ok=await arReceive(file,mode,message.senderId===acSession.id?undefined:message.id);
     if(generation===soGeneration)soNote(ok && mode==='save'?'已保存到选定位置。':'');
   }catch(e){if(generation===soGeneration)soNote(soError(e));}
   finally{button.disabled=false;}
