@@ -41,6 +41,10 @@ function rdState(){
     const data=JSON.parse(raw||'null');
     if(data && !Array.isArray(data.books))throw Error('无效的书库');
     if(data)Object.assign(rd,data);
+    for(const book of rd.books){
+      if(!book.source && book.cloudArchive?.source==='push')book.source='push';
+    }
+    if(!['全部','导入','收到'].includes(rd.filter))rd.filter='全部';
   }catch(e){rdReadFault=true;rdNotice='本机书架读取失败，请重新打开应用。';}
   return rd;
 }
@@ -70,8 +74,15 @@ function rdSet(k,v,to){
   go(to);
 }
 function rdEntries(){
-  const own=typeof wrShelfBooks==='function'?wrShelfBooks():[];
-  return [...rdState().books,...own.map(b=>({...b,id:'wr__'+b.id,kind:'自制',skin:'journal'}))];
+  const state=rdState(), seen=new Set(state.books.flatMap(book=>[book.id,book.cloudKey]));
+  const pushed=[];
+  for(const resource of state.pushes || []){
+    if(seen.has(resource.digest) || seen.has(resource.cloudKey))continue;
+    seen.add(resource.digest);
+    pushed.push({id:resource.digest,title:resource.title,author:resource.author,kind:resource.format.toUpperCase(),
+      source:'push',resource,added:resource.pushedAt||0});
+  }
+  return [...pushed,...state.books].sort((a,b)=>(b.added||0)-(a.added||0));
 }
 function rdBook(id=rdState().selected){return rdState().books.find(b=>b.id===id)||(id===rdSampleBook.id?rdSampleBook:null);}
 function rdCurrentBook(){return rdBook()||rdSampleBook;}
@@ -178,7 +189,11 @@ function rdStamp(layout,location,index){
 function rdOpen(id,countUsage=true){
   if(rdActiveHit?.book!==id)rdActiveHit=null;
   if(id.startsWith('wr__')){wrOpenPreviewFromShelf(id.slice(4));return;}
-  if(!rdBook(id))return;
+  if(!rdBook(id)){
+    const pushed=rdEntries().find(book=>book.id===id && book.resource);
+    if(pushed)window.arOpenPush?.(pushed.resource);
+    return;
+  }
   rdToolsShown=false;
   const state=rdState();
   rdWithLocation(rdBook(id),state.positions[id],position=>{
@@ -191,17 +206,19 @@ function rdTiles(items,empty){
   return items.map(b=>`<button type="button" class="rdTile" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${rdCover(b)}<strong>${rdEsc(b.title)}</strong><span>${rdEsc(b.author||b.kind)}</span></button>`).join('');
 }
 function rdHome(){
-  const s=rdState(),entries=rdEntries(),b=entries.find(item=>item.id===s.lastRead)||rdBook(s.lastRead)||rdBook(s.selected)||s.books[0]||rdSampleBook;
-  const owned=b.id!==rdSampleBook.id,position=s.positions[b.id];
-  const items=entries.filter(x=>s.filter==='全部'||(s.filter==='自制'?x.kind==='自制':x.kind!=='自制'));
+  const s=rdState(),entries=rdEntries(),b=entries.find(item=>item.id===s.lastRead)||(s.lastRead===rdSampleBook.id?rdSampleBook:null)||entries.find(item=>item.id===s.selected)||entries[0]||rdSampleBook;
+  const owned=b.id!==rdSampleBook.id;
+  const items=entries.filter(x=>s.filter==='全部'||s.filter===(x.source==='push'||x.source==='friend'?'收到':'导入'));
   if(s.order==='name')items.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
-  const orderMenu=rdSortOpen?`<div class="rdOrder">${['recent','name'].map((k,i)=>`<button onclick="rdSortOpen=false;rdSet('order','${k}','home')">${['上架顺序','书名排序'][i]}${s.order===k?ic('check',16):''}</button>`).join('')}<button onclick="rdSortOpen=false;go('shelfManage')">管理藏书${ic('library',15)}</button></div>`:'';
+  const orderMenu=rdSortOpen?`<div class="rdOrder">${['recent','name'].map((k,i)=>`<button onclick="rdSortOpen=false;rdSet('order','${k}','home')">${['上架顺序','书名排序'][i]}${s.order===k?ic('check',16):''}</button>`).join('')}</div>`:'';
   const hasStarted=Boolean(s.positions[b.id]);
-  const subtitle=b.kind==='自制'?(wrState.books.find(work=>'wr__'+work.id===b.id)?.chapters.find(c=>c.id===position?.chapter)?.title||'自创作品'):
-    owned||hasStarted?rdSection(b,rdLocation(b).page).title:'沈青 · 山居随笔';
+  const subtitle=b.resource?'书库推送 · '+b.kind:owned||hasStarted?rdSection(b,rdLocation(b).page).title:'沈青 · 山居随笔';
   return `<div class="rdHome">${rdHead()}<div class="rdFeature"><div class="rdFeatureCopy"><div class="rdBadge"><i></i>${owned?(hasStarted?'正在读':'最近加入'):'免费样书'}</div><h2>${rdEsc(b.title)}</h2><p>${rdEsc(subtitle)}</p><button class="rdContinue" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${hasStarted?'继续阅读':owned?'开始阅读':'打开示例书'}${ic('arrow-right',15)}</button></div><div class="rdHeroArt">${rdCover(b,'rdHeroCover')}</div>${hasStarted?`<div class="rdFeatureFoot"><span>已读 ${rdPercent(b)}%</span><i><b style="width:${rdPercent(b)}%"></b></i></div>`:''}</div>
-  <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2><div class="rdSortWrap"><button class="rdSort" aria-label="排序和管理藏书" aria-expanded="${rdSortOpen}" onclick="rdSortOpen=!rdSortOpen;go('home')">${ic('arrow-up-down',14)} ${s.order==='name'?'书名排序':'上架顺序'}</button>${orderMenu}</div></div>
-  <div class="rdChips">${['全部','导入','自制'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="rdSet('filter','${t}','home')">${t}</button>`).join('')}${rdOnline()?'<button class="rdCloudLink" onclick="go(\'cloudShelf\')">'+ic('archive-restore',15)+'云端藏书</button>':''}</div><div class="rdGrid">${rdTiles(items,'暂无图书')}</div>${rdNotice?`<p class="rdSmallNotice" role="status">${rdEsc(rdNotice)}</p>`:''}<div class="rdShelfActions"><button onclick="rdStartImport()">${ic('file-plus',17)}导入图书</button><button onclick="go('studio')">${ic('notebook-pen',17)}去创作</button></div></section></div>${tabs('home')}`;
+  <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2><div class="rdSortWrap"><button class="rdShelfManage" onclick="go('shelfManage')">管理</button><button class="rdSort" aria-label="排列藏书" aria-expanded="${rdSortOpen}" onclick="rdSortOpen=!rdSortOpen;go('home')">${ic('arrow-up-down',14)} ${s.order==='name'?'书名排序':'上架顺序'}</button>${orderMenu}</div></div>
+  <div class="rdChips">${['全部','导入','收到'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="rdSet('filter','${t}','home')">${t}</button>`).join('')}${rdOnline()?'<button class="rdCloudLink" onclick="go(\'cloudShelf\')">'+ic('archive-restore',15)+'云端藏书</button>':''}</div>${rdShelfNotice()}<div class="rdGrid">${rdTiles(items,'暂无图书')}</div><div class="rdShelfActions"><button onclick="rdStartImport()">${ic('file-plus',17)}导入图书</button><button onclick="go('studio')">${ic('notebook-pen',17)}去创作</button></div></section></div>${tabs('home')}`;
+}
+function rdShelfNotice(){
+  return '<p id="rd-shelf-notice" role="status" class="rdSmallNotice" '+(rdNotice?'':'hidden')+'>'+rdEsc(rdNotice)+'</p>';
 }
 function rdShelfHits(){const q=rdQuery.trim().toLocaleLowerCase();return rdTiles(rdEntries().filter(b=>(b.title+' '+b.author).toLocaleLowerCase().includes(q)),'没有找到这本书');}
 function rdTypeShelfSearch(value){
@@ -210,24 +227,32 @@ function rdTypeShelfSearch(value){
   if(!value.trim())rdShelfSearchCounted=false;
   else if(!rdShelfSearchCounted)rdShelfSearchCounted=acUsage('shelf_search');
 }
-function rdShelfSearch(){return topbar('搜索书架','home')+`<section class="rdPad"><label class="rdSearch">${ic('search',18)}<input aria-label="书名或作者" placeholder="输入书名或作者" value="${rdEsc(rdQuery)}" oninput="rdTypeShelfSearch(this.value)"></label><h2 class="rdH">书架中的图书</h2><div class="rdGrid" id="rdHits">${rdShelfHits()}</div></section>`;}
+function rdShelfSearch(){return topbar('搜索书架','home')+`<section class="rdPad"><label class="rdSearch">${ic('search',18)}<input aria-label="书名或作者" placeholder="输入书名或作者" value="${rdEsc(rdQuery)}" oninput="rdTypeShelfSearch(this.value)"></label><h2 class="rdH">书架中的图书</h2>${rdShelfNotice()}<div class="rdGrid" id="rdHits">${rdShelfHits()}</div></section>`;}
 function rdManage(){
-  const books=rdState().books;
-  return topbar('管理藏书','home')+`<div class="rdPad"><div class="rdList">${books.map(b=>rdChoice('book-open',b.title,b.kind,'rdAskRemove(\''+b.id+'\')','trash-2')).join('')||'<div class="rdEmpty">暂时没有已导入的藏书。</div>'}</div></div>`;
+  const books=rdEntries();
+  return topbar('管理藏书','home')+`<div class="rdPad"><div class="rdList">${books.map(b=>rdChoice('book-open',b.title,(b.source==='push'?'书库推送 · ':b.source==='friend'?'好友分享 · ':'')+b.kind,'rdAskRemove(\''+b.id+'\')','trash-2')).join('')||'<div class="rdEmpty">暂时没有已导入的藏书。</div>'}</div></div>`;
 }
 function rdAskRemove(id){rdRemoveId=id;go('removeBook');}
 function rdRemovePage(){
-  const b=rdBook(rdRemoveId);if(!b)return rdManage();
-  return topbar('移出书架','shelfManage')+`<div class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic('trash-2',32)}</div><h1>移出这本书？</h1><p>${rdOnline()?'《'+rdEsc(b.title)+'》将移出本机。已同步的图书可从云端藏书取回，阅读进度和书签也会恢复。':'《'+rdEsc(b.title)+'》的本账号阅读进度和书签也会移除。原文件保留在导入位置。'}</p><button class="primary rdWide" onclick="rdRemove()">确认移出</button><button class="secondary rdWide" onclick="go('shelfManage')">保留图书</button></div>`;
+  const b=rdEntries().find(book=>book.id===rdRemoveId);if(!b)return rdManage();
+  const pushed=(rdState().pushes||[]).some(r=>r.digest===b.id || r.cloudKey===(b.cloudKey||b.id)) || b.source==='push';
+  return topbar('移出书架','shelfManage')+`<div class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic('trash-2',32)}</div><h1>移出这本书？</h1><p>${pushed?'《'+rdEsc(b.title)+'》将移出本机。此账号的其他设备联网后也会移除这次书库推送。':rdOnline()?'《'+rdEsc(b.title)+'》将移出本机。已同步的图书可从云端藏书取回，阅读进度和书签也会恢复。':'《'+rdEsc(b.title)+'》的本账号阅读进度和书签也会移除。原文件保留在导入位置。'}</p><button class="primary rdWide" onclick="rdRemove()">确认移出</button><button class="secondary rdWide" onclick="go('shelfManage')">保留图书</button></div>`;
 }
 function rdRemove(){
-  const s=rdState(),id=rdRemoveId;if(!s.books.some(b=>b.id===id))return go('shelfManage');
-  const before=JSON.stringify(s);
+  const s=rdState(),id=rdRemoveId;if(!rdEntries().some(b=>b.id===id))return go('shelfManage');
+  const before=JSON.stringify(s),book=rdBook(id);
+  const removed=(s.pushes||[]).filter(r=>r.digest===id || r.cloudKey===(book?.cloudKey||id));
+  const ids=new Set(removed.map(r=>r.id));
+  if(book?.source==='push' && book.cloudArchive?.id)ids.add(book.cloudArchive.id);
+  if(ids.size){
+    s.dismissPushes=[...new Set([...(s.dismissPushes||[]),...ids])];
+    s.pushes=(s.pushes||[]).filter(r=>!ids.has(r.id));
+  }
   s.books=s.books.filter(b=>b.id!==id);delete s.positions[id];delete s.marks[id];
   if(s.lastRead===id)delete s.lastRead;
   if(s.selected===id)s.selected=s.books[0]?.id||rdSampleBook.id;
   if(!rdSave()){rd=JSON.parse(before);go('home');return;}
-  acUsage('book_remove');rdFreeIfUnused(id);rdNotice='已移出书架';go('home');
+  acUsage('book_remove');rdFreeIfUnused(id);window.arPushSoon?.();rdNotice='已移出书架';go('home');
 }
 function rdBytes(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B';}
 function rdImportMetric(code){
@@ -328,6 +353,7 @@ function rdRecode(encoding){
 }
 function rdShelfItem(b){
   const item={id:b.id,title:b.title||'未命名图书',author:b.author||'佚名',kind:b.kind,pageCount:b.pageCount,noChapters:b.noChapters,chapters:b.chapters,added:Date.now(),size:b.size};
+  if(b.shareMessageId)item.source='friend';
   if(b.kind==='EPUB')item.hasCover=b.hasCover===true;
   item.hasOriginal=true;
   return item;

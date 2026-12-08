@@ -361,9 +361,10 @@ function wrCoverControls() {
     return `<button type="button" aria-label="${['墨绿', '沙金', '陶红'][i]}书衣" aria-pressed="${chosen}" class="${color} ${chosen ? 'on' : ''}" onclick="wrSetColor('${color}')">${ic('check', 14)}</button>`;
   }).join('');
   return `${wrCover(draft)}<div class="wrCoverChoices"><h2>作品封面</h2>
-    <button type="button" class="wrPickCover" onclick="wrPickCover()">${draft.coverImage ? '从相册更换' : '从相册选图'}</button>
-    ${window.wkAiAvailable?.() ? `<button type="button" class="wkArtCoverButton" onclick="wkOpenArt('cover')">AI 生成封面</button>` : ''}
-    <div class="wrSwatches" role="group" aria-label="使用纯色书衣">${swatches}</div></div>`;
+    <span id="wr-swatch-label">纯色书衣</span>
+    <div class="wrSwatches" role="group" aria-labelledby="wr-swatch-label">${swatches}</div></div>
+    <div class="wrCoverActions"><button type="button" class="wrPickCover" onclick="wrPickCover()">${draft.coverImage ? '从相册更换' : '从相册选图'}</button>
+    ${window.wkAiAvailable?.() ? `<button type="button" class="wkArtCoverButton" onclick="wkOpenArt('cover')">AI 生成封面</button>` : ''}</div>`;
 }
 function wrNewBook() {
   const d = wrCoverDraft;
@@ -537,8 +538,9 @@ function wrChapters() {
   const manage = wrManage === 'chapters';
   return (
     topbar('作品目录', 'studio', wrBtn('file-output', '导出作品', "wrOpenExport('chapters')")) +
-    `<div class="wrBody"><div class="wrBookHead">${wrCover(b, true)}<div><h1>${wrEsc(b.title)}</h1><p>${wrEsc(b.author)}</p><small>${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div><button class="wrEditCover" type="button" onclick="wrEditCover()">编辑封面</button></div>
-  ${window.wkAiAvailable?.() || b.characters?.length ? `<button type="button" class="wkArtBookButton" onclick="wkOpenArt('character')"><span>人物图</span><small data-art-count>${b.characters?.length ? b.characters.length+' 张' : ''}</small>${ic('chevron-right',16)}</button>` : ''}
+    `<div class="wrBody"><div class="wrBookHead">${wrCover(b, true)}<div class="wrBookInfo"><h1>${wrEsc(b.title)}</h1><p>${wrEsc(b.author)}</p><small>${b.chapters.length} 章 · ${wrTotal(b)} 字</small></div>
+    <div class="wrBookTools"><button class="wrEditCover" type="button" onclick="wrEditCover()">${ic('notebook-pen',16)}编辑封面</button>
+    ${window.wkAiAvailable?.() || b.characters?.length ? `<button type="button" class="wkArtBookButton" onclick="wkOpenArt('character')">${ic('user-round',16)}人物图<small data-art-count>${b.characters?.length ? b.characters.length+' 张' : ''}</small></button>` : ''}</div></div>
   <div class="wrSection"><h2>章节目录</h2><button class="wrText" onclick="wrManage=wrManage==='chapters'?'':'chapters';go('chapters')">${ic(manage ? 'check' : 'list-ordered', 15)}${manage ? '完成' : '管理章节'}</button></div>
   <div class="wrChapterList">${
     b.chapters

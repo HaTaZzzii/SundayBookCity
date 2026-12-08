@@ -368,7 +368,7 @@ test('the USB loopback service can receive events when Android reports no intern
   d.offline();
 });
 
-test('custom manuscript covers persist across picker recreation, shelf, account switches and backups', () => {
+test('custom manuscript covers persist across picker recreation, studio, account switches and backups', () => {
   const d = device(), a = d.ctx;
   const jpeg = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/cover.jpg')).toString('base64');
   const image = 'data:image/jpeg;base64,' + jpeg;
@@ -392,8 +392,8 @@ test('custom manuscript covers persist across picker recreation, shelf, account 
   assert.equal(a.wrBook().coverImage, image);
   const originalId = a.wrBook().id;
   a.wrSwitchUser();
-  const tile = a.rdEntries().find(b => b.id === 'wr__' + originalId);
-  assert.ok(a.rdCover(tile).includes(image));
+  assert.ok(!a.rdEntries().some(b => b.id === 'wr__' + originalId));
+  assert.ok(a.wrCover(a.wrBook()).includes(image));
   a.wrOpenBook(originalId);
   a.wrEditCover();
   a.wrPickCover(); a.coverPicked('', ''); // system picker canceled
@@ -460,4 +460,94 @@ test('selecting the original file replaces a restored text fallback and preserve
   assert.deepEqual(saved.books.map(b=>b.id),[original]);assert.equal(saved.books[0].hasOriginal,true);
   assert.deepEqual(saved.positions,{[original]:{page:1,anchor:4}});
   assert.deepEqual(saved.marks,{[original]:[{page:1,anchor:4}]});assert.equal(saved.lastRead,original);
+});
+
+function shelfDevice(records) {
+  const d=device(records),a=d.ctx;
+  a.setTimeout=()=>1;a.clearTimeout=()=>{};
+  for(const name of ['archive','cloud-shelf']){
+    new vm.Script(fs.readFileSync(path.join(__dirname,'../app/src/main/assets',name+'.js'),'utf8')).runInContext(a);
+  }
+  d.login('first');a.navigator.onLine=true;a.go('home');
+  return d;
+}
+
+test('assigned files appear once automatically, cache on first open, and offline removal survives login and retries',async()=>{
+  const records=new Map();
+  const id='d'.repeat(64);
+  const resource={id:'delivery',digest:id,cloudKey:id,title:'由运营分发',author:'远山',source:'push',
+    pushedAt:1777777777777,size:40,format:'epub',original:1,revision:2,filename:'文集.epub'};
+  const replies=rows=>({items:rows,page:1,pageSize:40,total:rows.length});
+  const d=shelfDevice(records),a=d.ctx;
+  a.acApi=async()=>replies([resource]);
+  await a.arSyncPushes();
+  assert.equal(a.rdEntries().length,1);assert.equal(a.acShelfCount(),1);
+  assert.match(d.node('screen').innerHTML,/由运营分发/);assert.equal(a.rdState().books.length,0);
+  let downloads=0;
+  a.arNative=async(action,params)=>{
+    assert.equal(action,'download');assert.equal(params.id,'delivery');downloads++;
+    return {id,kind:'EPUB',title:'文集',pageCount:1,chapters:[],size:40,hasCover:true,noChapters:true};
+  };
+  await a.arOpenPush(resource);
+  assert.equal(downloads,1);assert.equal(a.rdState().books[0].source,'push');
+  assert.equal(a.rdEntries().length,1);assert.equal(a.arPending().length,0);
+  // A second device which already cached this file removes only its assigned copy.
+  const c=shelfDevice(new Map(records)).ctx;
+  c.acApi=async()=>replies([]);await c.arSyncPushes();
+  assert.equal(c.rdState().books.length,0);assert.equal(c.rdEntries().length,0);
+  a.go('home');a.navigator.onLine=false;
+  a.rdAskRemove(id);assert.match(d.node('screen').innerHTML,/其他设备/);
+  a.rdRemove();assert.equal(a.rdEntries().length,0);
+  const b=shelfDevice(records).ctx;
+  assert.equal(b.rdEntries().length,0);assert.equal(b.rdState().dismissPushes[0],'delivery');
+  b.acApi=async()=>{throw Error('临时断网');};await b.arSyncPushes();
+  assert.equal(b.rdState().dismissPushes.length,1);
+  let dismissed=false;
+  b.acApi=async(path,body,who)=>{
+    assert.equal(who.id,'first');
+    if(path.endsWith('/dismiss')){assert.deepEqual(Object.keys(body),[]);dismissed=true;return {};}
+    assert.equal(dismissed,true);return replies([]);
+  };
+  await b.arSyncPushes();assert.equal(b.rdState().dismissPushes.length,0);assert.equal(b.rdEntries().length,0);
+  assert.equal(a.wrShelfBooks().length,0);
+});
+
+test('a delayed delivery list cannot enter another account, and duplicate personal imports remain independent',async()=>{
+  const d=shelfDevice(),a=d.ctx;
+  const id='b'.repeat(64);
+  const row={id:'delivery',digest:id,cloudKey:id,source:'push',format:'txt',size:8,pushedAt:1,title:'共享文本'};
+  const data=r=>({items:r,page:1,pageSize:40,total:r.length});
+  let finish;
+  a.acApi=()=>new Promise(r=>finish=r);
+  const pending=a.arSyncPushes();d.login('other');finish(data([row]));await pending;
+  assert.equal(a.rdEntries().length,0);
+  a.rdState().books.push({id,kind:'TXT',title:'原有导入',chapters:[],noChapters:true,size:8,pageCount:1});
+  a.acApi=async()=>data([row]);await a.arSyncPushes();
+  assert.equal(a.rdEntries().length,1);
+  a.acApi=async()=>data([]);await a.arSyncPushes();
+  assert.equal(a.rdEntries().length,1);assert.equal(a.rdState().books[0].title,'原有导入');
+});
+
+test('dismissals for missing IDs do not block live deliveries and survive a missing feed or an inconsistent response',async()=>{
+  const a=shelfDevice().ctx;
+  const missing=Object.assign(Error('未找到'),{status:404});
+  const row={id:'fresh',digest:'f'.repeat(64),cloudKey:'f'.repeat(64),source:'push',format:'epub',size:83,title:'新推送'};
+  const old={...row,id:'still-visible',digest:'d'.repeat(64),cloudKey:'d'.repeat(64)};
+  a.rdState().dismissPushes=['unknown','still-visible','confirmed'];
+  a.acApi=async()=>{throw missing;};
+  await a.arSyncPushes();
+  assert.deepEqual([...a.rdState().dismissPushes],['unknown','still-visible','confirmed']);
+  const attempts=[];
+  a.acApi=async path=>{
+    if(path.endsWith('/dismiss')){
+      const id=path.split('/')[2];attempts.push(id);
+      if(id!=='confirmed')throw missing;
+      return {};
+    }
+    return {total:2,items:[old,row],page:1,pageSize:40};
+  };
+  await a.arSyncPushes();
+  assert.deepEqual(attempts,['unknown','still-visible','confirmed']);
+  assert.deepEqual([...a.rdState().dismissPushes],['still-visible']);
+  assert.deepEqual([...a.rdEntries()].map(b=>b.title),['新推送']);
 });

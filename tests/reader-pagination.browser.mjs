@@ -63,7 +63,7 @@ async function verify(){
   rdOpenWorkMarks();rdToggleWorkMark();
   check(rdState().marks['wr__wr-book'][0].chapter==='wr-first','manuscript bookmark missing');
   rdOpenWorkMark(0);check(rdLayout.column===1,'manuscript bookmark jump failed');
-  wrBack('preview');check(document.querySelector('.rdFeature h2')?.textContent==='草木','authored book missing from Continue');
+  wrBack('preview');check(document.querySelector('.rdFeature h2')?.textContent==='山水','authored manuscript leaked into Continue');
   const tail='寻找远山',across='春分时节';
   const split=id.replaceAll('a','c');
   const long='山月照渡口。'.repeat(120);

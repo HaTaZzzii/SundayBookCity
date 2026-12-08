@@ -160,12 +160,13 @@ function soPaintDraft(){
 function soClearFile(){const draft=soDraft();if(!draft.busy){draft.file=null;draft.retry=null;soNote('');soPaintDraft();}}
 function soInput(el){soDraft().text=el.value;soPaintDraft();}
 function soSize(bytes){return bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.ceil(bytes/1024))+' KB';}
+function soOwnWork(message){return message.senderId===acSession.id && message.resource?.kind==='work';}
 function soMessage(m){
   const file=m.resource, mine=m.senderId===acSession.id;
   let attachment='';
   if(file){
     const book=['txt','epub'].includes(String(file.format).toLowerCase());
-    const canImport=book && file.size<=(file.format==='txt'?16:48)*1024*1024;
+    const canImport=book && !soOwnWork(m) && file.size<=(file.format==='txt'?16:48)*1024*1024;
     attachment='<div class="soResource">'+ic(book?'book-open':'file-text',22)+'<div><strong>'+acEsc(file.filename||file.title)+'</strong><small>'+acEsc(soSize(file.size))+'</small></div></div><div class="soFileActions">'+(canImport?'<button data-message="'+Number(m.id)+'" onclick="soReceive(this,\'shelf\')">加入书架</button>':'')+'<button data-message="'+Number(m.id)+'" onclick="soReceive(this,\'save\')">保存文件</button></div>';
   }
   return '<article class="soMessage '+(mine?'soMine':'')+'"><small class="soStamp">'+(mine?'我':acEsc(pfDisplayName(soPeer)))+' · '+acEsc(soDate(m.created))+'</small><div class="soBubble">'+(m.text?'<p>'+acEsc(m.text)+'</p>':'')+attachment+'</div></article>';
@@ -288,7 +289,7 @@ async function soConfirmBook(button){
 function soPick(){soNode('tray').hidden=true;return soAttach(()=>arPickFile(),false);}
 async function soReceive(button,mode){
   const message=soFeed.find(m=>m.id===Number(button.dataset.message)),file=message?.resource;
-  if(!file || button.disabled)return;
+  if(!file || button.disabled || (mode==='shelf' && soOwnWork(message)))return;
   button.disabled=true;
   const generation=soGeneration;soNote('正在读取文件…');
   try{

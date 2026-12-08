@@ -195,3 +195,17 @@ test('chat updates peer presentation after a rename while preserving the account
   assert.match(ctx.soDetails(),/新名/);
   assert.equal(ctx.soActiveConversation().id,'peer');
 });
+
+test('own manuscript messages allow file saving while only the recipient can add the shared work to their shelf',async()=>{
+  const {ctx,get}=chat(), file={id:'work-resource',kind:'work',format:'epub',filename:'山谷.epub',size:120};
+  const own={...msg(5),resource:file,senderId:'me'}, received={...msg(6),resource:file};
+  assert.doesNotMatch(ctx.soMessage(own),/加入书架/);
+  assert.match(ctx.soMessage(own),/保存文件/);
+  assert.match(ctx.soMessage(received),/加入书架/);
+  get('soFeed').push(own,received);
+  const calls=[];ctx.arReceive=async(f,mode,id)=>{calls.push([mode,id]);return true;};
+  await ctx.soReceive({dataset:{message:'5'}},'shelf');
+  await ctx.soReceive({dataset:{message:'5'}},'save');
+  await ctx.soReceive({dataset:{message:'6'}},'shelf');
+  assert.deepEqual(calls,[['save',undefined],['shelf',6]]);
+});

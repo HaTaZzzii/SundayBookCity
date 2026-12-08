@@ -1,8 +1,5 @@
-.wkArtCoverButton,.wkArtBookButton,.wkArtSheet button {font:inherit;cursor:pointer}
-.wkArtCoverButton {display:block;border:1px solid #bacbc4;border-radius:8px;min-height:44px;padding:6px 12px;background:#eef2ec;color:#284e55;font-size:14px}
-.wkArtBookButton {display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:10px 14px;border:1px solid #d5ded6;border-radius:10px;background:#f0f3ec;color:#284e55;text-align:start}
-.wkArtBookButton svg {margin-left:auto}
-.wkArtBookButton small,.wkArtSheet small {color:#566b63}
+.wkArtSheet button {font:inherit;cursor:pointer}
+.wkArtSheet small {color:#566b63}
 .wkArtSheet {padding:0;color:#263e3e}
 .wkArtSheet button:disabled {cursor:default;opacity:.55}
 .wkArtHead {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:12px 20px 8px;border-bottom:1px solid #dce1d9}

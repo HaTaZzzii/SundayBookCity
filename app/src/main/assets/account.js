@@ -446,7 +446,7 @@ function acMePage() {
       <span data-pf-portrait>${pfAvatar(pfSelf(),'ac-reader-portrait')}</span>
     </button>
     <div class="ac-library-counts">
-      <button type="button" onclick="acGo('home')"><strong>${rdReadFault || workCount === null ? '—' : shelfCount}</strong><span>书架藏书 ${ic('chevron-right',14)}</span></button>
+      <button type="button" onclick="acGo('home')"><strong>${rdReadFault ? '—' : shelfCount}</strong><span>书架藏书 ${ic('chevron-right',14)}</span></button>
       <button type="button" onclick="acGo('studio')"><strong>${workCount ?? '—'}</strong><span>我的作品 ${ic('chevron-right',14)}</span></button>
     </div>
     <section class="ac-services">
@@ -467,7 +467,7 @@ Object.assign(pages,{
   me:acMePage,
   deleteAccount:()=>topbar('注销账号','me')+'<main class="pagebody ac-auth">'+
     acTitle('永久注销账号','将删除账号 <strong>'+acEsc(acCurrent())+'</strong> '+(acBase?
-      '的云端书稿、同步书库、好友关系和聊天记录，并清除本机账号资料。好友已经另存的文件和书籍副本仍由对方保管。':
+      '的个人云端书稿、书架、好友关系和聊天记录，并清除本机账号资料。系统书库已收录的书籍文件和好友已另存的副本会保留。':
       '的登录资料、书架、阅读进度和创作草稿。已导出到手机的文件会保留。'))+
     '<form onsubmit="event.preventDefault();acDeleteAccount(this)">'+acField('password','验证当前密码',{password:true,complete:'current-password'})+
     '<label class="ac-delete-ack"><input type="checkbox" name="acknowledge" required>我了解注销后无法恢复账号和作品</label>'+acAlert()+

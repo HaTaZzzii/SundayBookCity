@@ -9,12 +9,17 @@ function valid(ok) {
 
 // ManuscriptEpub writes a single ZIP disk, without comments or ZIP64. The central
 // directory gives the lengths even when Java wrote a data descriptor after the entry.
-function manuscriptFiles(bytes) {
-  valid(bytes.length >= 22 && bytes.length <= 32 * MiB);
-  const end = bytes.length - 22;
-  valid(bytes.readUInt32LE(end) === 0x06054b50 && bytes.readUInt32LE(end+4) === 0 && bytes.readUInt16LE(end+20) === 0);
+export function epubFiles(bytes, {maxBytes=32*MiB, maxExpanded=64*MiB, maxEntries=4096, allowComment=false} = {}) {
+  valid(bytes.length >= 22 && bytes.length <= maxBytes);
+  let end = bytes.length - 22;
+  if (allowComment) {
+    const first=Math.max(0,end-65535);
+    while(end>=first && (bytes.readUInt32LE(end)!==0x06054b50 || end+22+bytes.readUInt16LE(end+20)!==bytes.length)) end--;
+    valid(end>=first);
+  }
+  valid(bytes.readUInt32LE(end) === 0x06054b50 && bytes.readUInt32LE(end+4) === 0 && end+22+bytes.readUInt16LE(end+20) === bytes.length);
   const count = bytes.readUInt16LE(end+10), start = bytes.readUInt32LE(end+16);
-  valid(count === bytes.readUInt16LE(end+8) && count <= 4096 && start+bytes.readUInt32LE(end+12) === end);
+  valid(count === bytes.readUInt16LE(end+8) && count <= maxEntries && start+bytes.readUInt32LE(end+12) === end);
   const entries = new Map();
   let offset = start, expanded = 0;
   for (let i=0; i<count; i++) {
@@ -29,7 +34,7 @@ function manuscriptFiles(bytes) {
     const data = local+30+localNameLength+bytes.readUInt16LE(local+28);
     expanded += size;
     valid((flags & 1) === 0 && (method === 0 || method === 8) && !entries.has(name) &&
-      data+compressed <= start && expanded <= 64 * MiB && bytes.readUInt16LE(local+8) === method &&
+      data+compressed <= start && expanded <= maxExpanded && bytes.readUInt16LE(local+8) === method &&
       utf8.decode(bytes.subarray(local+30,local+30+localNameLength)) === name);
     entries.set(name,{method,compressed,size,checksum,data});
     offset = next;
@@ -60,7 +65,7 @@ function chapterId(bookId, name) {
   return 'wr-'+createHash('sha256').update(bookId+'/'+name).digest('hex').slice(0,32);
 }
 function epubWork(bytes,book) {
-  const files = manuscriptFiles(bytes);
+  const files = epubFiles(bytes);
   valid(files.text('mimetype',64) === 'application/epub+zip');
   const opf = files.text('book.opf',MiB);
   valid(unescapeText(between(opf,'<dc:identifier id="work">','</dc:identifier>')) === book.id);

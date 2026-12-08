@@ -203,7 +203,7 @@ function arSettings(){
   if(!arOnline())return topbar('书库同步','account')+'<main class="pagebody"><p>使用联网账号登录后，可以同步本机书库。</p></main>';
   arAccount();
   const enabled=arState.enabled===true;
-  return topbar('书库同步','account')+'<main class="pagebody ac-detail"><div class="ac-group"><h2>书库同步</h2><p>书库同步默认开启。开启时，当前账号已有和新导入的图书会上传至周末读书服务器，运营人员可查看、下载。联网账号的创作作品会自动保存到云端，换设备登录也能继续编辑。</p><p>旧版仅保留正文的藏书会先同步为 TXT。重新选择当时的原文件可补齐原件。关闭同步或移出本机图书时，云端已存版本会保留。</p></div><p id="ar-status" class="ac-note" role="status"></p>'+
+  return topbar('书库同步','account')+'<main class="pagebody ac-detail"><div class="ac-group"><h2>书库同步</h2><p>书库同步默认开启。开启时，当前账号已有和新导入的图书会收录到系统书库，运营人员可查看、下载，并推送给指定读者。联网账号的创作作品会自动保存到云端，换设备登录也能继续编辑。</p><p>旧版仅保留正文的藏书会先同步为 TXT。重新选择当时的原文件可补齐原件。关闭同步或移出本机图书时，云端已存版本会保留。</p></div><p id="ar-status" class="ac-note" role="status"></p>'+
     (enabled?'<button class="primary" onclick="arRetry()">立即同步</button><button class="secondary" onclick="arControl(false)">关闭自动同步</button>':'<button class="primary" onclick="arControl(true)">开启自动同步</button>')+'</main>';
 }
 function arStatus(){
@@ -217,6 +217,7 @@ function arAfterRender(id){
   window.drRender?.(id);
   if(!arOnline())return;
   arAccount();
+  window.arPushOnPage?.();
   if(id==='archiveSettings')arStatus();
   if(id==='cloudShelf')arLoadShelf();
   if(arState.enabled && !arDelay)arSchedule(1200);

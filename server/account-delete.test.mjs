@@ -58,7 +58,8 @@ test('注销以当前密码和会话确认，删除个人资料并保留其他�
     assert.equal(db.prepare('SELECT count(*) AS n FROM '+table+' WHERE '+col+'=?').get(al.id).n,0,table);
   }
   assert.equal(db.prepare('SELECT count(*) AS n FROM social_messages').get().n,0);
-  assert.equal(db.prepare('SELECT count(*) AS n FROM archive_blobs').get().n,1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM archive_blobs').get().n,2);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM system_books').get().n,2);
   assert.equal(db.prepare('SELECT count(*) n FROM cloud_drafts WHERE owner=?').get(al.id).n,0);
   assert.equal((await call('drafts/wr-example',bl)).book.title,'星河');
   const fresh=await call('register',null,a,201);

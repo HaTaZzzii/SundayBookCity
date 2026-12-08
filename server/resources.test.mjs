@@ -164,7 +164,7 @@ test('大文件替换、下载中断重启和配额拒绝保留正确的版本',
   db.exec("PRAGMA foreign_keys=ON; CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT); INSERT INTO users VALUES ('reader','reader')");
   const service=createResources(db,()=>false);
   const count=(db,table)=>db.prepare('SELECT COUNT(*) n FROM '+table).get().n;
-  const params=new URLSearchParams({kind:'work',key:'work-one',title:'海堤',author:'',filename:'海堤.txt',format:'txt',revision:'1'});
+  const params=new URLSearchParams({kind:'file',key:'file-one',title:'海堤',author:'',filename:'海堤.txt',format:'txt',revision:'1'});
   async function put(bytes,info=params) {
     const req=Readable.from([bytes.subarray(0,19),bytes.subarray(19)]);
     req.headers={'content-type':'application/octet-stream'};
@@ -207,7 +207,7 @@ test('大文件替换、下载中断重启和配额拒绝保留正确的版本',
   db.prepare('UPDATE archive_resources SET size=? WHERE id=?').run(1024**3-7,reserved.id);
   params.set('revision','3');
   await assert.rejects(put(Buffer.from('这一版超过剩余配额')),err=>err.status===413);
-  assert.equal(service.list(new URLSearchParams()).items.some(book=>book.id===second.id),true);
+  assert.ok(service.shareableResource('reader',second.id));
   assert.equal(count(db,'archive_heads'),2);
   assert.equal(count(db,'archive_resources'),2);
   assert.equal(count(db,'archive_blobs'),2);

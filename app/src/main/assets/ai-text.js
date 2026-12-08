@@ -2,6 +2,7 @@
 
 let wkText = null;
 const wkTextTabs = {polish:'选段润色', proofread:'章节纠错', generate:'按描述生成'};
+const wkTextKinds = ['场景描写','人物小传','人物对话','章节大纲','其他内容'];
 
 function wkAiTextButton() {
   if (!window.wkAiAvailable?.()) return '';
@@ -92,8 +93,8 @@ function wkTextOpen(button) {
   const dialog = document.createElement('dialog');
   dialog.className = 'wkAiSheet wkTextSheet';
   dialog.setAttribute('aria-labelledby','wk-text-title');
-  dialog.addEventListener('cancel', event => {event.preventDefault();wkTextClose();});
-  dialog.addEventListener('click', event => {if (event.target === dialog) wkTextClose();});
+  dialog.addEventListener('cancel', event => {event.preventDefault();wkTextBack();});
+  dialog.addEventListener('click', event => {if (event.target === dialog) wkTextBack();});
   const s = wkText = {field,dialog,button,previous,session:acSession,owner:wrOwnerKey,book:wrBookId,chapter:wrChapterId,body,
     start,end,tab:start===end?'proofread':'polish',description:'',kind:'场景描写',parts:wkTextParts(body),
     part:0,result:null,issues:null,request:null,notice:''};
@@ -126,7 +127,65 @@ function wkTextClose() {
 }
 function wkTextBack() {
   if (!wkText) return false;
-  wkTextClose();return true;
+  if (wkText.picking) wkTextReturnToForm();
+  else wkTextClose();
+  return true;
+}
+
+function wkTextReturnToForm() {
+  const s = wkText;
+  s.picking = false;
+  wkTextRender(s);
+  s.dialog.querySelector('#wk-kind').focus({preventScroll:true});
+}
+
+function wkTextChooseKind() {
+  const s = wkText;
+  if (!s || s.picking || !wkTextCurrent(s) || s.tab !== 'generate' || s.request) return;
+  s.picking = true;
+  s.dialog.innerHTML = `<section class="wkKindSheet"><header>
+    <button type="button" onclick="wkTextBack()">取消</button>
+    <h2 id="wk-text-title">内容类型</h2>
+    <button type="button" class="wkKindConfirm">确定</button></header>
+    <div class="wkWheelFrame"><div class="wkKindWheel" role="listbox" aria-labelledby="wk-text-title" tabindex="0">
+      ${wkTextKinds.map((kind,index)=>`<div role="option" id="wk-kind-${index}">${kind}</div>`).join('')}
+    </div></div></section>`;
+  const wheel = s.dialog.querySelector('[role="listbox"]');
+  const options = Array.from(wheel.children);
+  const rowHeight = () => options[0].getBoundingClientRect().height;
+  const centered = () => Math.max(0,Math.min(options.length-1,Math.round(wheel.scrollTop / rowHeight())));
+  function highlight(index) {
+    wheel.setAttribute('aria-activedescendant',options[index].id);
+    options.forEach((item,i)=>item.setAttribute('aria-selected',String(i === index)));
+  }
+  function move(index) {
+    wheel.scrollTop = index * rowHeight();
+    highlight(centered());
+  }
+  function confirmKind() {
+    s.kind = wkTextKinds[centered()];
+    wkTextReturnToForm();
+  }
+  wheel.onscroll = () => { if (wheel.isConnected) highlight(centered()); };
+  wheel.onclick = event => {
+    const index = options.indexOf(event.target);
+    if (index >= 0) move(index);
+  };
+  wheel.onkeydown = event => {
+    const index = centered();
+    switch (event.key) {
+      case 'ArrowDown': move(Math.min(index+1, options.length-1)); break;
+      case 'ArrowUp': move(Math.max(index-1,0)); break;
+      case 'Home': move(0); break;
+      case 'End': move(options.length-1); break;
+      case 'Enter': case ' ': confirmKind(); break;
+      default: return;
+    }
+    event.preventDefault();
+  };
+  s.dialog.querySelector('.wkKindConfirm').onclick = confirmKind;
+  move(wkTextKinds.indexOf(s.kind));
+  wheel.focus({preventScroll:true});
 }
 
 function wkTextChange(tab, part = wkText.part) {
@@ -154,10 +213,11 @@ function wkTextSource(s) {
 }
 
 function wkTextPrompt(s) {
-  if (s.tab === 'generate') return '<label for="wk-kind">内容类型</label>'+
-    '<select id="wk-kind" onchange="wkText.kind=this.value">'+
-    ['场景描写','人物小传','人物对话','章节大纲','其他内容'].map(k=>'<option '+(k===s.kind?'selected':'')+'>'+k+'</option>').join('')+'</select>'+
-    '<label for="wk-description">创作描述</label><textarea id="wk-description" maxlength="2000" rows="3" placeholder="写下人物、情境或希望的篇幅…" oninput="wkText.description=this.value">'+wrEsc(s.description)+'</textarea><p class="wkSub">生成时会将这段描述发送给豆包。</p>';
+  if (s.tab === 'generate') return `<button type="button" id="wk-kind" class="wkKindTrigger" aria-haspopup="listbox" onclick="wkTextChooseKind()">
+    <span>内容类型</span><strong>${wrEsc(s.kind)}</strong>${ic('chevron-down',16)}</button>
+    <div class="wkPromptBox"><label for="wk-description">创作描述</label>
+    <textarea id="wk-description" maxlength="2000" rows="3" placeholder="写下人物、情境或希望的篇幅…" oninput="wkText.description=this.value">${wrEsc(s.description)}</textarea></div>
+    <p class="wkSub wkPromptPrivacy">生成时会将这段描述发送给豆包。</p>`;
   if (s.tab === 'polish') {
     const quote = wkTextSource(s);
     return quote ? '<h3>原文选段</h3><blockquote>'+wrEsc(quote)+'</blockquote><p class="wkSub">获取建议时会将选段发送给豆包。</p>' :

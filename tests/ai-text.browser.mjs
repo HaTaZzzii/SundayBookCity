@@ -56,7 +56,28 @@ async function verify() {
   wkTextClose();wkTextUndo();check(text()===source.replace('以经','已经'),'undo last correction');
 
   const corrected=text();open(1,3);wkTextChange('generate');
-  wkText.description='雨夜书店';wkText.kind='人物对话';
+  const description = document.getElementById('wk-description');
+  description.value = '雨夜书店';description.dispatchEvent(new Event('input'));
+  const openKind = () => {
+    document.getElementById('wk-kind').click();
+    return wkText.dialog.querySelector('[role="listbox"]');
+  };
+  let wheel = openKind();
+  const choices = wheel.querySelectorAll('[role="option"]');
+  const row = choices[0].getBoundingClientRect().height;
+  check(getComputedStyle(wheel).scrollSnapType==='y mandatory' && row>=44,'wheel layout');
+  choices[4].click();
+  check(Math.abs(wheel.scrollTop-4*row)<2 && choices[4].getAttribute('aria-selected')==='true','last option cannot be centered');
+  wkTextBack();
+  check(wkText.kind==='场景描写' && document.activeElement.id==='wk-kind','back did not discard provisional choice');
+  wheel=openKind();
+  wheel.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+  wkText.dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+  check(wkText.kind==='场景描写' && wkText.dialog.open,'Escape closed assistant');
+  wheel=openKind();wheel.scrollTop=2*row;
+  wkText.dialog.querySelector('.wkKindConfirm').click();
+  check(wkText.kind==='人物对话' && document.getElementById('wk-description').value==='雨夜书店' &&
+    wkText.start===1 && wkText.end===3 && text()===corrected,'confirm lost description, original selection or draft');
   answer={text:'“进来吧。”'};await wkTextRun();
   check(calls.at(-1).text==='雨夜书店' && calls.at(-1).kind==='人物对话','generation request');
   wkTextApply();check(text()===corrected.slice(0,3)+answer.text+corrected.slice(3),'insertion destroyed selection');

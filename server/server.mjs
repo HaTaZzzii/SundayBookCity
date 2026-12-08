@@ -186,6 +186,21 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
           return send(res,200,{ok:true},{'Set-Cookie':adminSessions.end(req)});
         }
         expect(expiresAt,401,'请重新登录运营后台。');
+        if(method==='GET' && path==='/admin/catalog')return send(res,200,resources.catalog.list(url.searchParams));
+        if(method==='GET' && path==='/admin/catalog/users')return send(res,200,resources.catalog.users(url.searchParams));
+        if(method==='POST' && path==='/admin/catalog/import'){
+          const result=await resources.upload(req,null,url.searchParams,()=>expect(adminSessions.expiresAt(req),401,'请重新登录运营后台。'));
+          return send(res,200,result);
+        }
+        const catalogRoute=path.match(/^\/admin\/catalog\/([a-f0-9-]{36})\/(download|push)$/);
+        if(catalogRoute && catalogRoute[2]==='download' && method==='GET')
+          return await resources.download(res,catalogRoute[1],null,null,true,true);
+        if(catalogRoute && catalogRoute[2]==='push' && method==='POST'){
+          const body=await json(req);
+          fields(body,body?.redeliver===undefined?['userId']:['userId','redeliver']);
+          expect(adminSessions.expiresAt(req),401,'请重新登录运营后台。');
+          return send(res,200,tx(()=>resources.catalog.push(catalogRoute[1],body.userId,body.redeliver)));
+        }
         if(method==='GET' && path==='/admin/books') return send(res,200,await drafts.sizes(resources.list(url.searchParams,true)));
         const adminBook=path.match(/^\/admin\/books\/([a-f0-9-]{36})\/download$/);
         if(method==='GET' && adminBook && await drafts.download(res,adminBook[1])) return;
@@ -283,6 +298,13 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
       if(avatar && method==='GET'){
         const image=profiles.avatar(avatar[1],url.searchParams.get('v'));
         return send(res,200,image,{'Content-Type':'image/jpeg','Content-Length':image.length});
+      }
+      if(path==='/api/library/pushes' && method==='GET')return send(res,200,resources.personalShelf(session.id,url.searchParams,true));
+      const dismiss=path.match(/^\/api\/library\/pushes\/([a-f0-9-]{36})\/dismiss$/);
+      if(dismiss && method==='POST'){
+        fields(await json(req),[]);
+        authenticated(req);
+        return send(res,200,resources.catalog.dismiss(session.id,dismiss[1]));
       }
       if(path==='/api/library' && method==='GET') return send(res,200,resources.personalShelf(session.id,url.searchParams));
       if(path==='/api/reading-state' && method==='POST'){
