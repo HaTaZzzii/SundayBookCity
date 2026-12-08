@@ -1,0 +1,68 @@
+.tabbar button{position:relative}
+.soTabCount,.soMeta b{font:600 10px/16px var(--sans);border-radius:10px;background:#496f66;color:#fff;padding:0 4px;text-align:center;min-width:16px}
+.soTabCount{position:absolute;left:calc(50% + 6px);top:2px}
+.soPage,.soChat{--social-green:#2f5755;--social-muted:#626f69;--social-line:#dedfd5;color:#263d3a;background:var(--paper)}
+.soPage{flex:1;min-height:0;overflow:auto;padding:20px 22px 30px}
+.soPage h1{font:600 32px/1.3 var(--serif);margin:0}
+.soMainHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}
+.soAdd,.soPill,.soPlain,.soIcon,.soEarlier{border:0;font:600 14px var(--sans);color:var(--social-green)}
+.soAdd,.soPill{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:#e2ece5;border-radius:20px;padding:8px 14px;min-height:40px;white-space:nowrap}
+.soPill:disabled{opacity:.52}
+.soPlain,.soIcon,.soEarlier{background:transparent;min-height:44px}
+.soPage section{margin-bottom:25px}
+.soPage h2{font:600 18px/1.5 var(--serif);margin:0 0 10px}
+.soPage h2 small{font:500 12px var(--sans);color:var(--social-muted)}
+.soPerson{display:flex;width:100%;align-items:center;gap:10px;padding:10px 0;border:0;border-bottom:1px solid var(--social-line);background:transparent;text-align:left;color:inherit;margin:0;min-height:63px}
+.soAvatar{flex:none;background:#e4ece3;color:#31534c;font:600 20px var(--serif);border-radius:13px;height:41px;width:41px;display:grid;place-content:center}
+.soPerson>div,.soInfo{flex:1;min-width:0}
+.soPerson strong,.soInfo small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.soPerson strong{font-size:15px;font-weight:650}
+.soPerson small,.soMeta time{display:block;font:400 12px/1.5 var(--sans);color:var(--social-muted);margin-top:3px}
+.soMeta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;max-width:34%}
+.soEmpty{text-align:center;border-block:1px solid var(--social-line);padding:32px 18px;color:var(--social-green)}
+.soEmpty svg{margin-bottom:9px}
+.soEmpty h2,.soEmpty h3{font:600 19px/1.5 var(--serif);margin:0}
+.soEmpty p,.soMuted,.soQuiet{color:var(--social-muted);font-size:14px;line-height:1.75}
+.soEmpty p{max-width:270px;margin:8px auto 14px}
+.soNotice{font:500 13px/1.6 var(--sans);color:#67492f;background:#f3ecdf;margin:0 0 12px;padding:8px 12px;border-radius:6px;overflow-wrap:anywhere}
+.soSearch label{display:block;font:600 17px var(--serif);margin:4px 0 10px}
+.soField,.soComposeRow{display:flex;align-items:center;gap:8px}
+.soField{background:#fffdf7;border:1px solid #b9c9bf;padding:4px 5px 4px 11px;border-radius:9px;margin-bottom:22px;color:var(--social-green)}
+.soField input{min-width:0;flex:1;border:0;background:transparent;color:inherit;padding:6px 0;font-size:16px}
+.soField:focus-within,.soComposeRow textarea:focus{outline:2px solid #70958e;outline-offset:1px}
+.soField input:focus{outline:0}
+.soField .soPill,.soComposeRow .soPill{border-radius:7px;background:#305854;color:#fff}
+.soChat{display:flex;flex:1;min-height:0;flex-direction:column}
+.soHistory{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:12px 15px 18px;overflow-anchor:none}
+.soQuiet,.soEarlier{display:block;text-align:center;margin:12px auto}
+.soMessage{margin:10px 0 17px;display:flex;flex-direction:column;align-items:flex-start}
+.soMessage.soMine{align-items:flex-end}
+.soStamp{font:400 11px/1.6 var(--sans);color:var(--social-muted);margin:0 3px 3px;overflow-wrap:anywhere}
+.soBubble{border:1px solid #dedfd5;border-radius:3px 13px 13px 13px;padding:9px 12px;background:#fffef9;max-width:min(86%,480px);min-width:0}
+.soMine .soBubble{background:#e2ece5;border-color:#d5e1d7;border-radius:13px 3px 13px 13px}
+.soBubble p{margin:0;font:400 16px/1.55 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.soBubble p+.soResource{margin-top:10px}
+.soResource,.soDraftFile{display:flex;align-items:center;gap:8px;min-width:0}
+.soResource svg,.soDraftFile svg{flex:none}
+.soResource strong,.soResource small{display:block;font-size:14px;overflow-wrap:anywhere}
+.soResource small{font-size:11px;margin-top:4px;color:var(--social-muted)}
+.soFileActions{display:flex;gap:14px;border-top:1px solid #ccd7cc;margin-top:8px}
+.soFileActions button{background:transparent;border:0;color:var(--social-green);min-height:40px;font-size:13px;font-weight:600;padding:0}
+.soComposer{flex:none;padding:8px 12px;border-top:1px solid var(--social-line);background:#fbfaf5}
+.soComposeRow textarea{flex:1;min-width:0;resize:none;height:43px;color:#263d3a;padding:10px 9px;border:1px solid #becbc2;border-radius:8px;background:#fffef9;line-height:20px;font-size:16px}
+.soComposeRow .soPill{min-height:42px}
+.soIcon{display:grid;place-content:center;border:1px solid #b7c8be;border-radius:50%;min-width:42px}
+.soTray{display:flex;gap:14px;padding:9px 0 0}
+.soTray[hidden]{display:none}
+.soTray button{border:0;background:#e9eee6;color:var(--social-green);border-radius:7px;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;min-height:44px}
+.soChat .soNotice{margin:4px 10px;border-radius:5px}
+.soDraftFile{font-size:13px;padding:1px 0 5px}
+.soDraftFile span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+@media(max-width:350px){.soPage{padding-inline:14px}.soPerson{gap:6px}.soPill,.soPlain{padding-inline:8px}.tabbar button{min-width:54px}}
+
+.soChatName{display:block;max-width:calc(100vw - 180px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.soTray{flex-wrap:wrap;row-gap:6px}
+.soTray small{width:100%;font-size:12px;color:var(--social-muted);line-height:1.5}
+
+.soShareConfirm p{font-size:15px;line-height:1.75;margin:10px 0 16px}
+.soShareConfirm h2{overflow-wrap:anywhere;font-size:23px}

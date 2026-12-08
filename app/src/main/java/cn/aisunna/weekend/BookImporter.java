@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** Imports only local text. The reading store contains indexed UTF-8 text, never WebView HTML. */
+/** Imports local books as indexed UTF-8 text with an optional JPEG cover. */
 public final class BookImporter {
     private static final int MB = 1024 * 1024;
     private static final int TXT_LIMIT = 16 * MB, EPUB_LIMIT = 48 * MB;
@@ -31,10 +31,23 @@ public final class BookImporter {
     private static final Pattern HEADING = Pattern.compile(
         "^.{0,6}第[〇零一二两三四五六七八九十百千万0-9０-９壹贰叁肆伍陆柒捌玖拾廿卅]+[章卷回节部篇](?:.{0,60})$|^(?:序章|楔子|尾声|后记|序言|前言|附录)(?:[：: \\t　].{0,50})?$|^chapter\\s+(?:[0-9]+|[ivxlcdm]+)\\b.{0,55}$",Pattern.CASE_INSENSITIVE);
     private static final Pattern XML_ENCODING = Pattern.compile("^\\s*<\\?xml[^?]*?encoding\\s*=\\s*['\"]([^'\"]+)['\"]",Pattern.CASE_INSENSITIVE);
+    public interface CoverEncoder {
+        /** Decode untrusted image bytes and write a bounded JPEG thumbnail, or throw IOException. */
+        void writeJpeg(byte[] image, boolean svg, File output) throws IOException;
+    }
+
+    private static final String COVER = "cover.jpg";
     private final File shelf, staging;
+    private final CoverEncoder coverEncoder;
     private String activeId;
+    private boolean erased;
 
     public BookImporter(File filesDir) {
+        this(filesDir, null);
+    }
+
+    public BookImporter(File filesDir, CoverEncoder coverEncoder) {
+        this.coverEncoder = coverEncoder;
         File library = new File(filesDir,"reader-v1");
         shelf = new File(library,"books");
         staging = new File(library,"pending");
@@ -42,6 +55,7 @@ public final class BookImporter {
 
     /** The caller owns the input stream. A second prepare replaces an uncommitted selection. */
     public synchronized JSONObject prepare(InputStream source, String filename) throws IOException {
+        if (erased) throw error("此账号的书库已移除。");
         String name = safeName(filename), ext = name.toLowerCase(Locale.ROOT);
         boolean txt = ext.endsWith(".txt");
         if (!txt && !ext.endsWith(".epub")) throw error("请选择 TXT 或 EPUB 图书。");
@@ -67,6 +81,16 @@ public final class BookImporter {
             String id = hex(digest.digest());
             File existing = new File(shelf,id);
             if (existing.isDirectory()) {
+                if (!txt && coverEncoder != null && !new File(existing, COVER).isFile()) {
+                    // Older imports retained only the chapter index. An exact source hash
+                    // lets the user add the artwork without touching text or reading positions.
+                    try (ZipFile zip = new ZipFile(incoming)) {
+                        Archive archive = new Archive(zip);
+                        saveCover(archive, readPackage(archive), existing);
+                    } catch (IOException ignored) { /* The existing book remains readable. */ }
+                }
+                File original = new File(existing,"original");
+                if (!original.isFile()) move(incoming,original);
                 activeId = id;
                 return metadata(existing, false);
             }
@@ -109,9 +133,55 @@ public final class BookImporter {
         File dest = new File(shelf,id);
         if (!dest.isDirectory()) {
             if (!id.equals(activeId)) throw error("请重新选择文件。");
-            move(new File(new File(staging,id),"index"), dest);
+            File pending = new File(staging,id), index = new File(pending,"index");
+            File source = new File(pending,"source"), original = new File(index,"original");
+            if (!original.isFile()) move(source,original);
+            try { move(index,dest); }
+            catch (IOException failure) { move(original,source); throw failure; }
         }
         discard(id);
+    }
+
+    /** Original bytes for new imports; older indexes can reconstruct a readable UTF-8 copy. */
+    synchronized File shareFile(String id, File fallback, JSONObject info) throws Exception {
+        validateId(id);
+        File dir = new File(shelf,id);
+        JSONObject meta = metadata(dir,false);
+        File original = new File(dir,"original");
+        boolean available = original.isFile();
+        String format = available ? meta.getString("kind").toLowerCase(Locale.ROOT) : "txt";
+        info.put("format",format).put("original", available ? "1" : "0")
+                .put("filename",available ? meta.getString("filename") : meta.getString("title") + ".txt")
+                .put("preview",meta.optString("preview"));
+        if (available) return original;
+        // The text index stores consecutive pages without separators; add missing chapter headings.
+        JSONArray chapters = meta.getJSONArray("chapters");
+        try (DataInputStream offsets = new DataInputStream(new BufferedInputStream(new FileInputStream(new File(dir,"offsets"))));
+             DataInputStream text = new DataInputStream(new BufferedInputStream(new FileInputStream(new File(dir,"text"))));
+             BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(fallback))) {
+            long at = offsets.readLong();
+            int chapter = 0;
+            for (int page = 0; page < meta.getInt("pageCount"); page++) {
+                long end = offsets.readLong(), length = end-at;
+                if (length < 0 || length > MAX_PAGE_CHARS*4+16) throw error("书页已损坏。");
+                byte[] bytes = new byte[(int)length];
+                text.readFully(bytes);
+                while (chapter < chapters.length() && chapters.getJSONObject(chapter).getInt("start") == page) {
+                    String title = chapters.getJSONObject(chapter++).getString("title");
+                    if (!new String(bytes, UTF8).startsWith(title)) out.write((title + "\n").getBytes(UTF8));
+                }
+                out.write(bytes); out.write('\n'); at=end;
+            }
+        }
+        return fallback;
+    }
+
+    /** The caller owns the stream. Pending covers are visible only for the current selection. */
+    public synchronized InputStream openCover(String id) throws IOException {
+        validateId(id);
+        File file = new File(new File(shelf, id), COVER);
+        if (!file.isFile() && id.equals(activeId)) file = new File(new File(new File(staging,id),"index"), COVER);
+        return file.isFile() ? new FileInputStream(file) : null;
     }
 
     public synchronized String readPage(String id, int page) throws IOException {
@@ -145,25 +215,33 @@ public final class BookImporter {
         if (dir.exists()) throw error("暂时无法移除本机图书。");
     }
 
+    synchronized void eraseAccount() throws IOException {
+        erased=true;
+        activeId=null;
+        File directory=shelf.getParentFile().getParentFile();
+        clear(directory);
+        if (directory.exists()) throw error("本机书库清理未完成。");
+    }
+
     private void cleanExpired() {
         File[] files = staging.listFiles();
         long cutoff = System.currentTimeMillis()-86400000L;
         if (files != null) for (File f : files) if (f.lastModified() < cutoff) clear(f);
     }
 
-    private static JSONObject build(File dir, File source, String id, String name, boolean txt, String encoding) throws IOException {
+    private JSONObject build(File dir, File source, String id, String name, boolean txt, String encoding) throws IOException {
         mkdir(dir);
         JSONObject meta = new JSONObject();
         try (Pages pages = new Pages(dir)) {
             meta.put("id",id).put("filename",name).put("title",name.substring(0,name.lastIndexOf('.')))
                 .put("author","佚名").put("kind",txt?"TXT":"EPUB").put("size",source.length());
             if (txt) parseTxt(source,encoding,meta,pages);
-            else parseEpub(source,meta,pages);
+            else parseEpub(source,meta,pages,dir);
             pages.finish();
             if (pages.count == 0) throw error("没有可阅读的文字内容。");
             meta.put("preview",pages.preview).put("pageCount",pages.count).put("chapters",pages.chapters)
                 .put("chapterCount",pages.chapters.length()).put("noChapters",pages.chapters.length()==0)
-                .put("canRecode",txt);
+                .put("canRecode",txt).put("hasCover",new File(dir,COVER).isFile());
             try (OutputStream os = new FileOutputStream(new File(dir,"metadata"))) {
                 os.write(meta.toString().getBytes(UTF8));
             }
@@ -174,6 +252,8 @@ public final class BookImporter {
     private static JSONObject metadata(File dir, boolean recode) throws IOException {
         try (InputStream is = new FileInputStream(new File(dir,"metadata"))) {
             JSONObject m = new JSONObject(new String(slurp(is,4*MB),UTF8));
+            m.put("hasCover",new File(dir,COVER).isFile());
+            m.put("hasOriginal",new File(dir,"original").isFile());
             m.put("canRecode",recode && "TXT".equals(m.optString("kind"))); return m;
         } catch (JSONException ex) { throw error("图书索引损坏。"); }
     }
@@ -325,7 +405,7 @@ public final class BookImporter {
         return null;
     }
 
-    private static void parseEpub(File source, JSONObject meta, Pages pages) throws IOException,JSONException {
+    private void parseEpub(File source, JSONObject meta, Pages pages, File dir) throws IOException,JSONException {
         try (ZipFile zip=new ZipFile(source)) {
             Archive archive=new Archive(zip);
             if (archive.entries.containsKey("META-INF/encryption.xml")) {
@@ -339,18 +419,8 @@ public final class BookImporter {
                     }
                 });
             }
-            final String[] root={null};
-            parseXml(archive.xml("META-INF/container.xml",MB),new Elements(){
-                @Override void start(String name,Attributes a) {
-                    if (name.equals("rootfile") && root[0]==null) {
-                        String path=attr(a,"full-path"); if (!path.isEmpty()) root[0]=path;
-                    }
-                }
-            });
-            if (root[0]==null) throw error("EPUB 缺少内容清单。");
-            String opf=resolve("",root[0]);
-            PackageDoc pkg=new PackageDoc();
-            parseXml(archive.xml(opf,MB),pkg);
+            PackageDoc pkg = readPackage(archive);
+            String opf = pkg.path;
             if (!pkg.title.isEmpty())meta.put("title",pkg.title);
             if (!pkg.author.isEmpty())meta.put("author",pkg.author);
             if (pkg.spine.isEmpty()) throw error("EPUB 没有可用的阅读顺序。");
@@ -362,12 +432,151 @@ public final class BookImporter {
                 if (!item.type.equals("application/xhtml+xml")&&!item.type.equals("text/html")&&!item.type.equals("application/xml"))continue;
                 String path=resolve(opf,item.path);
                 Body body=new Body(contents.getOrDefault(path, Collections.emptyMap()));
-                parseXml(archive.xml(path,XML_LIMIT),body);
+                try { parseXml(archive.xml(path,XML_LIMIT),body); }
+                catch (IOException ex) {
+                    if (isCoverPage(pkg, id, item)) continue;
+                    throw ex;
+                }
                 if (trimSpace(body.text.toString()).isEmpty()) continue;
                 number++;
                 body.writeChapters(pages, number);
             }
+            saveCover(archive, pkg, dir);
         } catch (java.util.zip.ZipException e) { throw new IOException("EPUB 压缩文件损坏或已加密。",e); }
+    }
+
+    private static PackageDoc readPackage(Archive archive) throws IOException {
+        final String[] root = {null};
+        parseXml(archive.xml("META-INF/container.xml",MB),new Elements(){
+            @Override void start(String name,Attributes a) {
+                if (name.equals("rootfile") && root[0]==null) {
+                    String path=attr(a,"full-path"); if (!path.isEmpty()) root[0]=path;
+                }
+            }
+        });
+        if (root[0]==null) throw error("EPUB 缺少内容清单。");
+        PackageDoc pkg = new PackageDoc(resolve("",root[0]));
+        parseXml(archive.xml(pkg.path,MB),pkg);
+        return pkg;
+    }
+
+    private static final Pattern COVER_NAME = Pattern.compile(
+        "(?i)(?:cover(?:[-_ ]?(?:image|page))?|front[-_ ]?cover|titlepage|封面)(?:\\.[^./]+)?");
+
+    private static boolean isCoverPage(PackageDoc pkg, String id, Item item) {
+        if (id.equals(pkg.coverId) || id.equals(pkg.legacyCoverId) || namedCover(id, item)) return true;
+        if (pkg.guideCover.isEmpty()) return false;
+        try { return resolve(pkg.path,pkg.guideCover).equals(resolve(pkg.path,item.path)); }
+        catch (IOException ex) { return false; }
+    }
+
+    private static boolean namedCover(String id, Item item) {
+        return COVER_NAME.matcher(id).matches() ||
+            COVER_NAME.matcher(item.path.substring(item.path.lastIndexOf('/') + 1)).matches();
+    }
+
+    private void saveCover(Archive archive, PackageDoc pkg, File dir) {
+        if (coverEncoder == null) return;
+        Item namedImage = null, namedPage = null;
+        for (Map.Entry<String, Item> entry : pkg.manifest.entrySet()) {
+            Item item = entry.getValue();
+            if (!namedCover(entry.getKey(), item)) continue;
+            if (item.type.startsWith("image/") && !item.type.equals("image/svg+xml")) {
+                if (namedImage == null) namedImage = item;
+            } else if (namedPage == null && (item.type.contains("xml") || item.type.equals("text/html"))) {
+                namedPage = item;
+            }
+        }
+        Item first = pkg.spine.isEmpty() ? null : pkg.manifest.get(pkg.spine.get(0));
+        Item[] candidates = {pkg.manifest.get(pkg.coverId), pkg.manifest.get(pkg.legacyCoverId),
+            new Item(pkg.guideCover, ""), namedImage, namedPage, first};
+        Set<String> tried = new HashSet<>();
+        for (int i = 0; i < candidates.length; i++) {
+            Item item = candidates[i];
+            if (item == null || item.path.isEmpty()) continue;
+            File temp = null;
+            try {
+                String path = resolve(pkg.path, item.path);
+                if (!tried.add(path)) continue;
+                CoverData image = coverBytes(archive, path, item.type, i == candidates.length - 1, 0);
+                if (image == null) continue;
+                temp = File.createTempFile("cover-", ".tmp", dir);
+                coverEncoder.writeJpeg(image.bytes, image.svg, temp);
+                if (temp.length() > 0) {
+                    move(temp, new File(dir, COVER));
+                    return;
+                }
+            } catch (IOException | IllegalArgumentException ignored) {
+                // A broken optional image must not prevent reading or replace an existing index.
+            } catch (OutOfMemoryError insufficientImageMemory) {
+                return; // Keep the text on memory-constrained devices.
+            } finally {
+                if (temp != null && temp.exists()) temp.delete();
+            }
+        }
+    }
+
+    private static final class CoverData {
+        final byte[] bytes;
+        final boolean svg;
+        CoverData(byte[] bytes, boolean svg) { this.bytes = bytes; this.svg = svg; }
+    }
+
+    private static CoverData coverBytes(Archive archive, String path, String type,
+                                     boolean requireImagePage, int depth) throws IOException {
+        String lower = path.toLowerCase(Locale.ROOT);
+        boolean wrapper = type.contains("xml") || type.equals("text/html") || lower.endsWith(".svg") ||
+            lower.endsWith(".html") || lower.endsWith(".xhtml") || lower.endsWith(".htm") || lower.endsWith(".xml");
+        if (!wrapper) return new CoverData(archive.bytes(path, 16 * MB), false);
+        if (depth >= 2) return null;
+        CoverPage page = new CoverPage();
+        // The optional, unlabelled first spine item is often an ordinary chapter.
+        // Only consider it when its body is a single illustration without prose.
+        byte[] bytes = archive.bytes(path, requireImagePage ? 256 * 1024 : 2 * MB);
+        String xml = Archive.decodeXml(bytes);
+        parseXml(xml, page);
+        if (page.rootSvg && page.images == 0) return new CoverData(StaticSvgCover.validate(xml), true);
+        if (page.href.isEmpty() || (requireImagePage && (page.images != 1 || page.prose))) return null;
+        if (page.href.startsWith("data:image/")) {
+            int comma = page.href.indexOf(',');
+            if (comma < 0 || comma > 48 || !page.href.substring(0, comma).endsWith(";base64")) return null;
+            try { return new CoverData(Base64.getMimeDecoder().decode(page.href.substring(comma+1)), false); }
+            catch (IllegalArgumentException e) { return null; }
+        }
+        return coverBytes(archive, resolve(path,page.href), "", false, depth+1);
+    }
+
+    /** Inspect wrapper markup as local XML. Only the chosen image bytes leave the archive. */
+    private static final class CoverPage extends Elements {
+        String href = "";
+        int images, bodyDepth, ignoredDepth;
+        boolean prose, rootSvg;
+        @Override void start(String tag, Attributes a) {
+            if (depth == 1) rootSvg = tag.equals("svg");
+            if (ignoredDepth > 0) return;
+            if (tag.equals("head") || tag.equals("script") || tag.equals("style")) { ignoredDepth = depth; return; }
+            if (tag.equals("body") || (depth == 1 && tag.equals("svg"))) bodyDepth = depth;
+            if (bodyDepth == 0) return;
+            String source;
+            if (tag.equals("img")) source = attr(a, "src");
+            else if (tag.equals("image")) {
+                source = attr(a,"href");
+                if (source.isEmpty()) source = a.getValue("http://www.w3.org/1999/xlink","href");
+            } else return;
+            if (source != null && !source.isEmpty()) {
+                if (++images == 1) href = source;
+            }
+        }
+        @Override public void characters(char[] chars, int start, int n) {
+            if (bodyDepth == 0 || ignoredDepth > 0 || prose) return;
+            for (int i = start; i < start + n; i++) {
+                if (!Character.isWhitespace(chars[i]) && !Character.isSpaceChar(chars[i])) { prose = true; break; }
+            }
+        }
+        @Override void end(String tag) {
+            if (depth == bodyDepth) bodyDepth = 0;
+            if (depth == ignoredDepth) ignoredDepth = 0;
+        }
     }
 
     private static final class Archive {
@@ -386,15 +595,25 @@ public final class BookImporter {
                 if(entries.put(z.getName(),z)!=null)throw error("EPUB 内部存在重名文件。");
             }
         }
-        String xml(String name,int limit)throws IOException {
+        byte[] bytes(String name, int limit) throws IOException {
             ZipEntry entry=entries.get(name);
             if(entry==null)throw error("EPUB 缺少必要文件。");
-            if(entry.getSize()>limit || consumed+entry.getSize()>48L*MB)throw error("EPUB 正文或目录超过导入上限。");
-            byte[] bytes;
-            try(InputStream in=zip.getInputStream(entry)){bytes=slurp(in,limit);}
+            if(entry.getSize()>limit)throw error("EPUB 文件超过读取上限。");
+            byte[] bytes = new byte[(int)entry.getSize()];
+            try (DataInputStream in = new DataInputStream(zip.getInputStream(entry))) {
+                in.readFully(bytes);
+                if (in.read() != -1) throw error("EPUB 文件长度有误。");
+            }
             java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(bytes);
-            if(bytes.length!=entry.getSize() || crc.getValue()!=entry.getCrc())throw error("EPUB 文件校验失败。");
+            if(crc.getValue()!=entry.getCrc())throw error("EPUB 文件校验失败。");
+            return bytes;
+        }
+        String xml(String name,int limit)throws IOException {
+            byte[] bytes = bytes(name,(int)Math.min(limit,48L*MB-consumed));
             consumed+=bytes.length;
+            return decodeXml(bytes);
+        }
+        static String decodeXml(byte[] bytes)throws IOException {
             String encoding=bomEncoding(bytes);
             int skip=encoding==null?0:encoding.equals("UTF-8")?3:2;
             if(encoding==null){
@@ -522,7 +741,7 @@ public final class BookImporter {
     private static boolean isEntityNameChar(char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
     }
-    private static void parseXml(String xml,Elements handler)throws IOException {
+    static String normalizedXml(String xml)throws IOException {
         // Strictly remove only a declaration without an internal subset. No DTD reaches any parser.
         int start=xml.indexOf("<!DOCTYPE");
         if(start>=0){
@@ -531,7 +750,11 @@ public final class BookImporter {
             xml=xml.substring(0,start)+xml.substring(end+1);
         }
         if(xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY"))throw error("EPUB 包含不支持的实体定义。");
-        xml = expandNamedReferences(xml);
+        return expandNamedReferences(xml);
+    }
+
+    static void parseXml(String xml, DefaultHandler handler)throws IOException {
+        xml = normalizedXml(xml);
         try {
             SAXParserFactory factory=SAXParserFactory.newInstance();factory.setNamespaceAware(true);factory.setValidating(false);
             factory.newSAXParser().parse(new InputSource(new StringReader(xml)),handler);
@@ -620,15 +843,21 @@ public final class BookImporter {
     }
 
     private static final class PackageDoc extends Elements {
-        final Map<String,Item> manifest=new HashMap<>();
+        final Map<String,Item> manifest=new LinkedHashMap<>();
+        final String path;
+        String coverId = "", legacyCoverId = "", guideCover = "";
+        PackageDoc(String path) { this.path = path; }
         final List<String> spine=new ArrayList<>();
-        int metadataDepth, manifestDepth, spineDepth, captureDepth;
+        int metadataDepth, manifestDepth, spineDepth, captureDepth, guideDepth;
         String title="",author="",field="";
         String navId="", ncxId="";
         final StringBuilder captured=new StringBuilder();
         @Override void start(String tag,Attributes a)throws SAXException{
             if(tag.equals("metadata"))metadataDepth=depth;
             if(tag.equals("manifest"))manifestDepth=depth;
+            if(tag.equals("guide"))guideDepth=depth;
+            if(guideDepth>0 && tag.equals("reference") && "cover".equalsIgnoreCase(attr(a,"type"))) guideCover=attr(a,"href");
+            if(metadataDepth>0 && tag.equals("meta") && "cover".equalsIgnoreCase(attr(a,"name"))) legacyCoverId=attr(a,"content");
             if(tag.equals("spine")){spineDepth=depth;ncxId=attr(a,"toc");}
             if(metadataDepth>0 && captureDepth==0 && ((tag.equals("title")&&title.isEmpty())||(tag.equals("creator")&&author.isEmpty()))){
                 captureDepth=depth;field=tag;captured.setLength(0);
@@ -637,7 +866,9 @@ public final class BookImporter {
                 if(manifest.size()>=MAX_ENTRIES)throw new SAXException("EPUB 清单超过上限。");
                 String id=attr(a,"id");
                 if(id.isEmpty()||manifest.put(id,new Item(attr(a,"href"),attr(a,"media-type")))!=null)throw new SAXException("EPUB 清单标识无效。");
-                if(Arrays.asList(attr(a,"properties").split("\\s+")).contains("nav"))navId=id;
+                List<String> properties = Arrays.asList(attr(a,"properties").split("\\s+"));
+                if(properties.contains("nav"))navId=id;
+                if(properties.contains("cover-image"))coverId=id;
             }
             if(spineDepth>0 && tag.equals("itemref")){
                 if(spine.size()>=MAX_CHAPTERS)throw new SAXException("EPUB 阅读顺序超过上限。");
@@ -649,6 +880,7 @@ public final class BookImporter {
             if(depth==captureDepth){if(field.equals("title"))title=shortText(captured.toString(),100);else author=shortText(captured.toString(),80);captureDepth=0;}
             if(depth==metadataDepth)metadataDepth=0;
             if(depth==manifestDepth)manifestDepth=0;
+            if(depth==guideDepth)guideDepth=0;
             if(depth==spineDepth)spineDepth=0;
         }
     }

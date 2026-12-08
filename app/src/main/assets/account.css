@@ -20,7 +20,7 @@
 .ac-fieldbox input,.ac-select,.ac-textarea{font:inherit;font-size:15px;color:#253e41;box-sizing:border-box}
 .ac-fieldbox input{height:46px;padding:0 13px;background:transparent;outline:0;border:0;min-width:0;flex:1;width:100%}
 .ac-fieldbox input::placeholder,.ac-textarea::placeholder{color:#7b8780;font-size:13px}
-.ac-reveal,.ac-forgot button,.ac-join button,.ac-signout{border:0;background:none;color:#365e62;cursor:pointer;font:inherit}
+.ac-reveal,.ac-forgot button,.ac-join button{border:0;background:none;color:#365e62;cursor:pointer;font:inherit}
 .ac-reveal{display:grid;place-items:center;height:44px;min-width:44px;padding:0}
 .ac-forgot{display:flex;justify-content:flex-end;margin:4px 0 13px}
 .ac-forgot button,.ac-join button{font-weight:600;font-size:13px;min-height:40px}
@@ -80,7 +80,6 @@
 .ac-services .ac-row{gap:12px;min-height:57px;border-color:var(--service-rule);font-size:.9375rem}
 .ac-services .ac-rowicon{width:32px;height:32px;flex:none;color:var(--ink);background:var(--soft);border-radius:10px}
 .ac-services .ac-row small{color:var(--muted)}
-.ac-me .ac-signout{min-height:48px;margin:12px 0 0;color:var(--muted)}
 .ac-me button:active{background-color:var(--soft)}
 .ac-me .ac-reader-card:active{background-color:#193c40}
 .ac-me button:focus-visible{outline:2px solid #92612c;outline-offset:2px}
@@ -101,7 +100,6 @@
 .ac-rowicon{display:grid;place-items:center;width:28px;color:#4f7475}
 .ac-row small{margin-left:auto;color:#6a7a74;font-size:12px}
 .ac-row>svg:last-child{color:#83908a}
-.ac-signout{display:flex;align-items:center;gap:10px;min-height:44px;color:#805438;margin:24px 0 3px;padding:0 3px;font-size:14px}
 .ac-detail{padding-top:20px}
 .ac-dl{margin:24px 0 0}
 .ac-dl>div{display:flex;align-items:center;justify-content:space-between;min-height:51px;border-bottom:1px solid #dce1d8;font-size:14px}
@@ -116,3 +114,7 @@
 .ac-select{min-height:48px}
 .ac-textarea{min-height:145px;resize:vertical;line-height:1.65}
 .ac-count{text-align:right;color:#6b7c74;font-size:12px;margin-top:6px}
+
+.ac-delete-ack{display:flex;align-items:center;gap:10px;min-height:48px;margin:12px 0;font-size:14px;line-height:1.6}
+.ac-delete-ack input{width:18px;height:18px;accent-color:#7a4036;flex:none}
+.ac-auth .ac-delete-submit{background:#854336;color:#fff}

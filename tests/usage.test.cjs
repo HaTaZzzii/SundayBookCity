@@ -90,18 +90,82 @@ test('reader and shelf count explicit actions and never send search, file or boo
   assert.doesNotMatch(JSON.stringify(d.queue()),/私人|秘密|笔名|token-/);
 });
 
-test('horizontal swipes advance one viewport and persist its offset without treating scroll, selection or pinch as a turn',() => {
+test('reselecting a legacy EPUB restores its private cover without replacing the book or its reading history', () => {
+  const d=device(), a=d.ctx, library='b'.repeat(64), id='a'.repeat(64);
+  d.Android.useLibrary=()=>library;
+  d.login('first');
+  const legacy={id, title:'河岸来信', kind:'EPUB', author:'佚名', chapters:[{title:'沿岸',start:0}], pageCount:4, added:31};
+  const s=a.rdState();
+  s.books.push(legacy);
+  s.positions[id]={page:2,offset:110};
+  s.marks[id]=[{page:1,offset:35}];
+  assert.equal(a.rdSave(),true);
+  function pick(book){a.rdStartImport();a.rdChooseFile();a.bookPicked(book);}
+  pick({...legacy,hasCover:true});
+  const saved=JSON.parse(d.records.get(a.rdKey()));
+  assert.deepEqual(saved.books,[{...legacy,hasCover:true}]);
+  assert.deepEqual(saved.positions[id],{page:2,offset:110});
+  assert.deepEqual(saved.marks[id],[{page:1,offset:35}]);
+  assert.ok(d.node('screen').innerHTML.includes('/book-covers/'+library+'/'+id+'.jpg'));
+
+  const next={...legacy,id:'c'.repeat(64),hasCover:true};
+  pick(next);
+  assert.ok(d.node('screen').innerHTML.includes('/book-covers/'+library+'/'+next.id+'.jpg'));
+  a.rdCommit();
+  const index=d.records.get(a.rdKey());
+  assert.equal(JSON.parse(index).books.find(b=>b.id===next.id).hasCover,true);
+  assert.doesNotMatch(index,/data:image|book-covers/);
+  d.login('second');
+  assert.equal(a.rdState().books.length,0);
+});
+
+test('reading taps toggle the tools without changing chapters or consuming a drag, long press or selection', () => {
+  const d=device(), a=d.ctx;
+  d.login('first');
+  a.rdOpen('sample-mountain');
+  const events={}, immersive=[];
+  let hidden, expanded, selected=false;
+  const frame={
+    classList:{toggle:(name,on)=>{if(name==='rdToolsHidden')hidden=on;},contains:()=>false},
+    querySelector:selector=>selector==='.rdToolsToggle'?{setAttribute:(name,value)=>{expanded=value;}}:null
+  };
+  const body={scrollTop:21,addEventListener:(name,cb)=>{events[name]=cb;},parentElement:{querySelector:()=>null}};
+  a.Android.setReadingImmersive=on=>immersive.push(on);
+  a.document.querySelector=selector=>selector==='.rdFocusReader'?frame:null;
+  a.getSelection=()=>({isCollapsed:!selected});
+  a.rdBindToolsTap(body);
+  a.rdSyncTools(frame);
+  const event={target:{closest:()=>null},button:0,isPrimary:true,pointerId:1,clientX:120,clientY:75,timeStamp:0,detail:1};
+  function finish(ms=70){events.pointerup({...event,timeStamp:ms});events.click(event);}
+  events.pointerdown(event);finish();
+  assert.equal(expanded,'true'); assert.equal(hidden,false);
+  events.pointerdown(event);finish();
+  assert.equal(hidden,true); assert.equal(body.scrollTop,21);
+  events.pointerdown(event);events.pointermove({...event,clientX:180});finish();
+  events.pointerdown(event);finish(700);
+  events.pointerdown(event);events.pointercancel();finish();
+  selected=true;events.pointerdown(event);selected=false;finish();
+  assert.deepEqual(immersive,[true,false,true]);
+  assert.equal(a.rdLocation(a.rdCurrentBook()).page,0);
+});
+
+test('reader preserves the source text and only supplies a missing title at chapter start', () => {
+  const {ctx:a}=device();
+  const section={start:4,title:'第一篇 你的财富蓝图'};
+  assert.equal(a.rdChapterHeading({},section,4,'第一篇\n你的财富蓝图\n正文'), '');
+  assert.equal(a.rdChapterHeading({},section,5,'接下来的文字'), '');
+  assert.equal(a.rdChapterHeading({noChapters:true},section,4,'正文'), '');
+  assert.equal(a.rdChapterHeading({},section,4,'正文'), '<h1>第一篇 你的财富蓝图</h1>');
+});
+
+test('horizontal swipes request one page turn while vertical drags, selection and pinch leave the page alone',() => {
   const d=device(), a=d.ctx;
   d.login('first');
   a.rdOpen('sample-mountain');
   const events={};
-  const body={
-    dataset:{book:'sample-mountain',page:'0'},clientWidth:360,clientHeight:500,scrollHeight:1160,scrollTop:0,
-    addEventListener(name,handler){events[name]=handler;},classList:{contains:()=>false},
-    querySelector:()=>null,closest:()=>null,parentElement:{querySelector:()=>null}
-  };
-  a.document.querySelector=()=>body;
-  a.matchMedia=()=>({matches:true});
+  const body={clientWidth:360,scrollTop:0,addEventListener(name,handler){events[name]=handler;}};
+  const turns=[];
+  a.rdTurn=direction=>turns.push(direction);
   let selected=false;
   a.getSelection=()=>({isCollapsed:!selected});
   a.rdBindSwipe(body);
@@ -114,15 +178,12 @@ test('horizontal swipes advance one viewport and persist its offset without trea
   start();events.touchstart({target,touches:[point(240,180),point(30,30)]});end(60,180);
   start();events.touchcancel();end(60,180);
   selected=true;start();end(60,180);selected=false;
+  assert.deepEqual(turns,[]);
+  start();end(60,184);start();end(340,180);
+  start();events.touchmove({touches:[point(237,220)]});end(60,240);
+  selected=true;start();end(60,184);selected=false;
+  assert.deepEqual(turns,[1,-1]);
   assert.equal(body.scrollTop,0);
-  start();end(60,184);
-  const position=()=>JSON.parse(d.records.get(a.rdKey())).positions['sample-mountain'];
-  assert.deepEqual(position(),{page:0,offset:468});
-  start();end(60,184);assert.deepEqual(position(),{page:0,offset:660});
-  start();end(340,180);assert.deepEqual(position(),{page:0,offset:468});
-  start();end(340,180);assert.deepEqual(position(),{page:0,offset:0});
-  start();end(340,180); // already at the beginning of the book
-  assert.equal(d.actions().filter(action=>action==='page_turn').length,4);
 });
 
 test('manuscript mutations count once on durable success, and an editor session counts only its first change',() => {

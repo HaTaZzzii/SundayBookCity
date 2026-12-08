@@ -1,0 +1,115 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {webcrypto}=require('node:crypto');
+const appScript=new vm.Script(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/social.js'),'utf8'));
+function chat(){
+  const nodes=new Map(), requests=[];
+  const ctx={crypto:webcrypto,document:{
+    hidden:false,addEventListener(){},querySelector:()=>null,getElementById(id){
+      if(!nodes.has(id)) nodes.set(id,{textContent:'',innerHTML:'',scrollTop:0,scrollHeight:350,clientHeight:350});
+      return nodes.get(id);
+    }
+  },addEventListener(){},clearTimeout(){},setTimeout(){},acSession:{id:'me'},acBase:'http://test.invalid',acSessionActive:()=>true,
+  pages:{},current:'friends',ic:()=>'',acEsc:text=>String(text??'').replaceAll('<','&lt;'),acApi:async(p,b)=>{requests.push({p,b});return {};},
+  go(page){ctx.current=page;ctx.soAfterRender(page);}};
+  ctx.window=ctx;vm.createContext(ctx);appScript.runInContext(ctx);
+  ctx.soOpen({id:'peer',name:'书友'});
+  return {ctx,requests,get:key=>vm.runInContext(key,ctx)};
+}
+const msg=(id,text='hello')=>({id,text,senderId:'peer',created:'2026-01-01T09:00:00Z',resource:null});
+test('retries a lost send response with the same id and keeps incoming messages between local posts',async()=>{
+  const {ctx,get}=chat();
+  const outbound=[], fetched=[];
+  ctx.acApi=async(p,b)=>{
+    if(p.endsWith('/read'))return {};
+    if(b){
+      outbound.push({...b});
+      if(outbound.length===1)throw Error('连接中断');
+      return {message:{...msg(17,b.text),senderId:'me'}};
+    }
+    fetched.push(p);
+    return {messages:fetched.length===1?[msg(13)]:[msg(15),msg(17)],hasMore:false};
+  };
+  await ctx.soMessages(get('soGeneration'));
+  ctx.soInput({value:'这是一条消息'});
+  await ctx.soSend();
+  assert.equal(ctx.soDraft().text,'这是一条消息');
+  await ctx.soSend();
+  assert.equal(outbound.length,2);assert.deepEqual(outbound[0],outbound[1]);assert.match(outbound[0].clientId,/^[\da-f-]{36}$/i);
+  assert.equal(ctx.soDraft().text,'');
+  await ctx.soMessages(get('soGeneration'));
+  assert.match(fetched[1],/after=13$/);
+  assert.deepEqual(Array.from(get('soFeed'),m=>m.id),[13,15,17]);
+});
+test('file selection only stages a message and never crosses to another account or conversation',async()=>{
+  const {ctx,get}=chat();
+  let resolve;const uploaded=new Promise(r=>{resolve=r;});
+  const pending=ctx.soAttach(()=>uploaded,false);
+  ctx.soSwitchUser();ctx.acSession={id:'other'};ctx.soOpen({id:'different',name:'朋友'});
+  resolve({id:'old',filename:'上一账号.txt'});await pending;
+  assert.equal(ctx.soDraft().file,null);
+  let sends=0;ctx.acApi=async()=>{sends++;return {};};
+  await ctx.soAttach(async()=>({id:'ready',filename:'新书.epub'}),false);
+  assert.equal(ctx.soDraft().file.id,'ready');assert.equal(sends,0);
+  ctx.soInput({value:'待发内容'});ctx.soOpen({id:'separate',name:'另一个好友'});
+  assert.equal(ctx.soDraft().file,null);assert.equal(ctx.soDraft().text,'');
+  ctx.soOpen({id:'different',name:'朋友'});
+  assert.equal(ctx.soDraft().file.id,'ready');assert.equal(ctx.soDraft().text,'待发内容');
+  ctx.soSwitchUser();assert.equal(get('soDrafts.size'),0);
+});
+test('a slower previous directory request cannot replace a resolved invitation',async()=>{
+  const {ctx,get}=chat();
+  let resolve;const oldResult=new Promise(r=>{resolve=r;});
+  const friend={id:'peer',name:'书友',unread:0};
+  ctx.current='friends';ctx.acApi=()=>oldResult;
+  const old=ctx.soLoadDirectory(get('soGeneration'));
+  ctx.acApi=async()=>({friends:[friend],incoming:[],outgoing:[]});await ctx.soLoadDirectory(get('soGeneration'));
+  resolve({friends:[],incoming:[{...friend,requestId:'earlier'}],outgoing:[]});await old;
+  assert.equal(get('soDirectory.friends.length'),1);assert.equal(get('soDirectory.incoming.length'),0);
+});
+test('choosing a book makes its archive disclosure visible before upload and does not send it',async()=>{
+  const {ctx}=chat(),book={kind:'work',key:'w1',title:'私密草稿',author:'作者'};
+  let uploads=0;
+  ctx.topbar=()=>'';
+  ctx.arShareChoices=()=>[book];
+  ctx.arShareBook=async(kind,key)=>{assert.equal(kind,'work');assert.equal(key,'w1');uploads++;return {id:'r1',title:book.title};};
+  const choice={dataset:{kind:'work',key:'w1'}};
+  ctx.soChoose(choice);
+  assert.equal(ctx.current,'friendShareConfirm');assert.equal(uploads,0);
+  assert.match(ctx.soShareConfirm(),/运营人员可查看和下载/);
+  ctx.go('friendShare');assert.equal(uploads,0);
+  ctx.soChoose(choice);await ctx.soConfirmBook({disabled:false});
+  assert.equal(uploads,1);assert.equal(ctx.current,'friendChat');assert.equal(ctx.soDraft().file.id,'r1');
+});
+test('a picker restored after recreation keeps the text and attaches only to the original recipient',()=>{
+  const {ctx}=chat();
+  ctx.soInput({value:'一起读这本'});
+  const record=ctx.soActiveConversation();
+  ctx.soSwitchUser();ctx.soRestoreConversation(record);
+  assert.equal(ctx.soDraft().text,'一起读这本');
+  ctx.soOpen({id:'other',name:'另一位读者'});ctx.soRecoveredFile({id:'restored'},record);
+  assert.equal(ctx.soActiveConversation().id,'other');assert.equal(ctx.soDraft().file,null);
+  assert.equal(ctx.soDraft(record.id).file.id,'restored');
+});
+test('an expired file can be replaced while a message 404 keeps the friend, session and text draft',async()=>{
+  const {ctx}=chat();
+  const stale={id:'expired',title:'旧版本'},refresh={id:'new',title:'新版本'};
+  ctx.soInput({value:'保留这段话'});
+  await ctx.soAttach(async()=>stale,false);
+  ctx.acApi=async()=>{throw Object.assign(Error('找不到文件。'),{status:404});};
+  await ctx.soSend();
+  assert.match(ctx.document.getElementById('so-notice').textContent,/移除附件.*重新选择/);
+  assert.equal(ctx.soDraft().file.id,'expired');
+  ctx.soClearFile();assert.equal(ctx.soDraft().text,'保留这段话');
+  await ctx.soSend();
+  assert.doesNotMatch(ctx.document.getElementById('so-notice').textContent,/移除附件/);
+  assert.equal(ctx.soActiveConversation().id,'peer');assert.equal(ctx.acSession.id,'me');
+  await ctx.soAttach(async()=>refresh,false);
+  let sent;
+  ctx.acApi=async(p,body)=>{sent={...body};return {message:msg(8,body.text)};};
+  await ctx.soSend();
+  assert.equal(sent.resourceId,'new');assert.equal(sent.text,'保留这段话');assert.equal(ctx.soDraft().file,null);
+});

@@ -1,0 +1,191 @@
+// The acknowledged server version lives in the same atomic device record as the editable chapter data.
+let drSession=null, drTimer=0, drDue=0, drRunning=null, drDelay=0, drError='', drLoaded=false, drDeferred=false;
+function drOnline(){return Boolean(acBase && acSessionActive() && acSession.id);}
+function drNetwork(){return navigator.onLine!==false || acBase.startsWith('http://127.0.0.1:');}
+function drSwitch(){
+  clearTimeout(drTimer);drTimer=0;drRunning=null;drDelay=0;drError='';drLoaded=false;drDeferred=false;
+  drSession=drOnline()?acSession:null;
+  if(drSession)drSchedule(0);
+}
+function drEntries(){
+  const list=new Map(wrState.books.map(book=>[book.id,{book,deleted:false}]));
+  for(const t of wrState.trash) if(t.kind==='book')list.set(t.item.id,{book:t.item,deleted:true});
+  return list;
+}
+function drDirty(entry){
+  const ack=wrState.cloud?.[entry.book.id];
+  return !ack || ack.edited!==entry.book.edited || ack.deleted!==entry.deleted;
+}
+function drMessage(book){
+  if(!drOnline())return '已保存在本机';
+  if(wrReadError || wrUnsaved)return '本机修改尚未保存';
+  const dirty=book?drDirty({book,deleted:false}):[...drEntries().values()].some(drDirty);
+  if(drError && (!book || dirty || !drLoaded))return drError;
+  if(dirty)return drRunning?'正在保存到云端':drNetwork()?'已存本机，等待云端保存':'已存本机，联网后保存到云端';
+  if(!drLoaded)return drNetwork()?'正在核对云端书稿':'离线中，稍后核对云端书稿';
+  if(drDeferred)return '有其他设备的更新，离开编辑后恢复';
+  return '已保存到云端';
+}
+function drPaint(){
+  if(!drOnline() || !wrState)return;
+  const status=document.getElementById('dr-status');
+  if(status) status.textContent=drMessage(null);
+  const saved=document.getElementById('wr-saved');
+  if(saved && current==='editor' && !wrUnsaved) saved.textContent=drMessage(wrBook());
+}
+function drSchedule(ms){
+  if(!drSession || !drNetwork() || drRunning || document.hidden)return;
+  const due=Date.now()+ms;
+  if(drTimer && drDue<=due)return;
+  clearTimeout(drTimer);drDue=due;
+  drTimer=setTimeout(()=>{drTimer=0;drFlush();},ms);
+}
+function drChanged(){
+  if(!drOnline())return;
+  if(drSession!==acSession)drSwitch();
+  // Throttle even continuous typing. Long drafts still get regular checkpoints.
+  drSchedule(drDelay||900);drPaint();
+}
+function drRender(id){
+  if(!drOnline())return;
+  if(drSession!==acSession)drSwitch();
+  if(['studio','chapters'].includes(id) || (drDeferred && id!=='editor' && id!=='editCover')){
+    if(drDeferred)drDeferred=false;
+    drSchedule(150);
+  }
+  drPaint();
+}
+function drRetry(){clearTimeout(drTimer);drTimer=0;drDelay=0;return drFlush();}
+function drCheck(session){if(acSession!==session || drSession!==session || !wrEnsureAccount())throw Error('书稿账号已切换。');}
+function drCommit(){
+  if(!wrPersist(false,false))throw Error('本机存储失败，等待重试。');
+}
+function drAck(book,deleted,version){
+  wrState.cloud||={};
+  wrState.cloud[book.id]={version,edited:book.edited,deleted};
+}
+function drInstall(remote){
+  const book=remote.book,id=book.id;
+  const index=wrState.books.findIndex(b=>b.id===id);
+  wrState.trash=wrState.trash.filter(t=>t.kind!=='book'||t.bookId!==id);
+  if(remote.deleted){
+    if(index>=0)wrState.books.splice(index,1);
+    wrState.trash.unshift({id:wrId(),kind:'book',bookId:id,bookTitle:book.title,pos:Math.max(0,index),item:book,at:Date.now()});
+  }else if(index>=0)wrState.books[index]=book;
+  else wrState.books.unshift(book);
+  drAck(book,remote.deleted,remote.version);
+}
+function drEqual(a,b){
+  return a.deleted===b.deleted && ['id','title','color','coverImage','author','edited'].every(k=>a.book[k]===b.book[k])
+    && a.book.chapters.length===b.book.chapters.length && a.book.chapters.every((c,i)=>{
+      const d=b.book.chapters[i];return c.id===d.id && c.title===d.title && c.body===d.body;
+    });
+}
+async function drPush(session,entry,base){
+  const book=JSON.parse(JSON.stringify(entry.book)), deleted=entry.deleted;
+  const result=await acApi('drafts/'+book.id,{base,book,deleted},session);
+  drCheck(session);
+  if(!Number.isSafeInteger(result.version) || result.version<1)throw Error('书稿版本无效。');
+  drAck(book,deleted,result.version);drCommit();
+}
+async function drSyncBook(session,id,header){
+  const entry=drEntries().get(id), ack=wrState.cloud?.[id];
+  const dirty=entry && drDirty(entry);
+  if(!header || (header.version===ack?.version && !header.legacy) ||
+      (header.legacy && entry && (!ack || dirty) && entry.book.edited>=header.revision)){
+    if(entry && (!header || dirty))await drPush(session,entry,header?.version||0);
+    return false;
+  }
+  if(header.version===ack?.version && !dirty)return false;
+  const remote=await acApi('drafts/'+id,undefined,session);
+  drCheck(session);
+  if(!wrValidBook(remote.book) || remote.book.id!==id || !Number.isSafeInteger(remote.version))throw Error('云端书稿无效。');
+  // Re-read the local object after the request, since the user may still be typing.
+  const local=drEntries().get(id);
+  if(local && drEqual(local,remote)){
+    drAck(local.book,local.deleted,remote.version);drCommit();return false;
+  }
+  if(local && drDirty(local) && local.deleted){
+    // A deliberate move to trash wins locally. Keep the newer remote text recoverable in trash.
+    const next=remote.book.edited>=local.book.edited?remote.book:local.book;
+    await drPush(session,{book:next,deleted:true},remote.version);
+    const now=drEntries().get(id);
+    if(now?.deleted && now.book.edited===local.book.edited){
+      const t=wrState.trash.find(t=>t.kind==='book' && t.bookId===id);
+      if(t)t.item=next;
+      drCommit();
+    }
+    return true;
+  }
+  const editing=['editor','editCover'].includes(current) && wrBookId===id;
+  if(local && editing && !drDirty(local)){drDeferred=true;return false;}
+  if(local && drDirty(local)){
+    // Both sides wrote after the same base. Keep the local text in a separately editable copy.
+    const fork={...local.book,id:wrId(),title:local.book.title+'（本机副本）',edited:Date.now()};
+    wrState.books.unshift(fork);
+    for(const t of wrState.trash){
+      if(t.kind==='chapter' && t.bookId===id){t.bookId=fork.id;t.bookTitle=fork.title;}
+    }
+    if(wrBookId===id)wrBookId=fork.id;
+    if(wrCoverDraft?.id===id)wrCoverDraft.id=fork.id;
+  }
+  drInstall(remote);drCommit();return true;
+}
+async function drCycle(session){
+  drCheck(session);
+  const list=await acApi('drafts',undefined,session);
+  drCheck(session);
+  if(!Array.isArray(list.items))throw Error('无法读取云端书目。');
+  const remote=new Map(list.items.map(r=>[r.id,r]));
+  const ids=new Set([...drEntries().keys(),...remote.keys()]);
+  let changed=false,errors=[];
+  for(const id of ids){
+    drCheck(session);
+    try {changed=await drSyncBook(session,id,remote.get(id))||changed;}
+    catch(error){
+      drCheck(session);errors.push(error);
+      if(!error.status || error.status===429 || error.status>=500)break;
+    }
+  }
+  drLoaded=true;
+  if(changed && ['studio','chapters','trash','home'].includes(current))go(current);
+  if(errors.length)throw errors[0];
+}
+function drFlush(){
+  if(drRunning)return drRunning;
+  if(!drOnline() || drSession!==acSession || !drNetwork() || !wrEnsureAccount())return Promise.resolve(false);
+  clearTimeout(drTimer);drTimer=0;
+  const session=drSession;
+  drRunning=Promise.resolve().then(()=>drCycle(session)).then(()=>{
+    if(session===drSession){drDelay=0;drError='';}
+    return true;
+  }).catch(error=>{
+    if(session===drSession){
+      drError=error.status===404?'后台尚未支持云书稿，作品已留在本机。':String(error.message||'云端保存失败，稍后重试。');
+      drDelay=Math.min(drDelay?drDelay*2:5000,120000);
+    }
+    return false;
+  }).finally(()=>{
+    if(session===drSession){
+      drRunning=null;drPaint();
+      if(drDelay)drSchedule(drDelay);
+      else if([...drEntries().values()].some(drDirty))drSchedule(900);
+      else if(['studio','chapters','editor'].includes(current))drSchedule(45000);
+    }
+  });
+  drPaint();return drRunning;
+}
+async function drBeforeLogout(){
+  if(!drOnline() || !wrEnsureAccount() || ![...drEntries().values()].some(drDirty))return true;
+  const session=acSession;
+  await drRetry();
+  if(session!==acSession)return false;
+  if([...drEntries().values()].some(drDirty) && drNetwork())await drRetry();
+  return session===acSession && (![...drEntries().values()].some(drDirty) ||
+    confirm('还有书稿只保存在这台设备。再次登录同一账号后会继续保存到云端。仍然退出吗？'));
+}
+window.addEventListener('online',()=>{if(drOnline())drRetry();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(drOnline() && wrEnsureAccount() && [...drEntries().values()].some(drDirty))drFlush();}
+  else if(drOnline())drRetry();
+});

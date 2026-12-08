@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -38,13 +39,16 @@ public final class MainActivity extends Activity {
     private static final Uri ASSET_ORIGIN = Uri.parse(BuildConfig.LOCAL_OPERATIONS ?
             BuildConfig.API_BASE : "https://appassets.androidplatform.net");
     private static final String START = ASSET_ORIGIN + "/assets/index.html";
-    private static final int BOOK = 11, BACKUP = 12, EXPORT = 13, COVER = 14;
+    private static final int BOOK = 11, BACKUP = 12, EXPORT = 13, COVER = 14, SHARED_PICK = 15, SHARED_SAVE = 16;
     private static final int BACKUP_LIMIT = 32 * 1024 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService transfers = Executors.newSingleThreadExecutor();
+    private ArchiveTransfer archive;
     private WebView web;
     private FrameLayout frame;
     private volatile BookImporter books;
-    private String libraryKey;
+    private String libraryKey, libraryTag;
+    private boolean readingImmersive;
     private String pickerContext;
     private boolean restorePicker;
     private LocalData records;
@@ -61,6 +65,7 @@ public final class MainActivity extends Activity {
         pickerContext = saved == null ? null : saved.getString("picker");
         restorePicker = pickerContext != null && activeRequest != 0;
         records = new LocalData(getFilesDir());
+        archive = new ArchiveTransfer(records,getCacheDir());
         frame = new FrameLayout(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(250,248,242));
@@ -98,6 +103,10 @@ public final class MainActivity extends Activity {
                     return response;
                 }
                 String url = request.getUrl().toString();
+                if (ASSET_ORIGIN.getScheme().equals(request.getUrl().getScheme()) &&
+                        ASSET_ORIGIN.getAuthority().equals(request.getUrl().getAuthority()) &&
+                        request.getUrl().getPath() != null && request.getUrl().getPath().startsWith("/book-covers/"))
+                    return bookCover(request.getUrl());
                 if (!request.isForMainFrame() && !BuildConfig.API_BASE.isEmpty() && url.startsWith(BuildConfig.API_BASE + "/api/")) return null;
                 return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",null,new ByteArrayInputStream(new byte[0]));
             }
@@ -129,9 +138,54 @@ public final class MainActivity extends Activity {
         frame.setBackgroundColor(color);
         getWindow().setStatusBarColor(color);
         getWindow().setNavigationBarColor(color);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : light, light);
+            return;
+        }
         View decor = getWindow().getDecorView();
         int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         decor.setSystemUiVisibility(dark ? decor.getSystemUiVisibility() & ~flags : decor.getSystemUiVisibility() | flags);
+    }
+
+    private void applyReadingBars() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) return;
+            if (readingImmersive) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            } else {
+                controller.show(WindowInsets.Type.systemBars());
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int current = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(readingImmersive ? current | flags : current & ~flags);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && readingImmersive) applyReadingBars();
+    }
+
+    private WebResourceResponse bookCover(Uri uri) {
+        java.util.List<String> parts = uri.getPathSegments();
+        if (parts.size() == 3 && parts.get(2).matches("[0-9a-f]{64}\\.jpg")) {
+            BookImporter library;
+            synchronized (this) { library = parts.get(1).equals(libraryTag) ? books : null; }
+            if (library != null) {
+                try {
+                    InputStream image = library.openCover(parts.get(2).substring(0,64));
+                    if (image != null) return new WebResourceResponse("image/jpeg", null, 200, "OK",
+                            java.util.Collections.singletonMap("Cache-Control", "no-store"), image);
+                } catch (IOException ignored) { /* The book may have been removed. */ }
+            }
+        }
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
     }
 
     // Android 13+ uses the platform dispatcher registered in onCreate.
@@ -149,6 +203,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         ready = false;
         io.shutdown();
+        transfers.shutdownNow();
         if (web != null) { frame.removeView(web); web.removeJavascriptInterface("Android"); web.destroy(); web = null; }
         super.onDestroy();
     }
@@ -175,6 +230,12 @@ public final class MainActivity extends Activity {
     }
     private String failureCall(int request, String message) {
         String quoted = JSONObject.quote(message == null ? "" : message);
+        if (request == SHARED_PICK || request == SHARED_SAVE) {
+            try {
+                String job = new JSONObject(pickerContext).getJSONObject("archive").getString("job");
+                return archiveResult(job,null,message);
+            } catch(Exception ignored){return "void 0";}
+        }
         if (request == COVER) return "coverPicked(''," + quoted + ")";
         String call = request == EXPORT ? "documentSaved(false," + quoted + ")" :
                 (request == BOOK ? "bookPickFailed(" : "backupPickFailed(") + quoted + ")";
@@ -194,10 +255,10 @@ public final class MainActivity extends Activity {
         if (reserve(request)) launchPicker(request,mime,title);
     }
     private void launchPicker(int request, String mime, String title) {
-        Intent intent = new Intent(request == EXPORT ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        Intent intent = new Intent(request == EXPORT || request == SHARED_SAVE ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(mime);
-        if (request == EXPORT) intent.putExtra(Intent.EXTRA_TITLE,title);
+        if (request == EXPORT || request == SHARED_SAVE) intent.putExtra(Intent.EXTRA_TITLE,title);
         web.evaluateJavascript("capturePicker()", context -> {
             pickerContext = context != null && context.startsWith("{") ? context : null;
             try { startActivityForResult(intent,request); }
@@ -229,6 +290,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==SHARED_PICK || request==SHARED_SAVE){
+            handleSharedResult(request,result,data);return;
+        }
         if (request != BOOK && request != BACKUP && request != EXPORT && request != COVER) return;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null) {
@@ -273,6 +337,50 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private static String archiveResult(String job,JSONObject value,String error) {
+        return "window.arResult?.("+JSONObject.quote(job)+","+(value==null?"null":value.toString())+","
+                +JSONObject.quote(error==null?"":error)+")";
+    }
+    private static String transferError(Exception failure){
+        if(failure instanceof java.net.SocketTimeoutException) return "文件传输超时，请重试。";
+        if(failure instanceof java.net.SocketException || failure instanceof java.net.UnknownHostException)
+            return "网络连接中断，请检查网络后重试。";
+        String message=failure.getMessage();
+        return failure instanceof IOException && message!=null && message.codePoints().anyMatch(c -> c >= 0x3400 && c <= 0x9fff)
+                ? message : "文件传输未完成，请检查网络和本机空间后重试。";
+    }
+    private void handleSharedResult(int request,int status,Intent data){
+        final String owner,job;
+        try {
+            JSONObject context=new JSONObject(pickerContext).getJSONObject("archive");
+            job=context.getString("job");owner=context.getString("owner");
+            archive.session(owner);
+        } catch(Exception expired){failed(request,"请重新登录原账号并选择文件。");return;}
+        final Uri uri=data==null?null:data.getData();
+        io.execute(()->{
+            File cache=null;boolean keep=false;
+            try{
+                cache=archive.buffer(owner,job);
+                if(status!=RESULT_OK || uri==null){result(archiveResult(job,null,""));return;}
+                if(!"content".equals(uri.getScheme())) throw new IOException("文件位置无效。");
+                if(request==SHARED_PICK){
+                    try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(cache)){
+                        ArchiveTransfer.copy(in,out,32*ArchiveTransfer.MIB);
+                    }
+                }else {
+                    try(InputStream in=new FileInputStream(cache);OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        ArchiveTransfer.copy(in,out,48*ArchiveTransfer.MIB);
+                    }
+                }
+                archive.session(owner);
+                JSONObject meta=new JSONObject().put("filename",ArchiveTransfer.filename(documentName(uri)));
+                keep=request==SHARED_PICK;
+                result(archiveResult(job,meta,""));
+            }catch(Exception e){result(archiveResult(job,null,transferError(e)));}
+            finally{if(!keep && cache!=null) cache.delete();}
+        });
+    }
+
     private static void copy(InputStream input,OutputStream output,long limit) throws IOException {
         byte[] bytes = new byte[32768]; long total = 0;
         for (int n; (n=input.read(bytes)) != -1;) {
@@ -287,14 +395,31 @@ public final class MainActivity extends Activity {
             throw new IllegalArgumentException("无效的书库");
         }
         if (!scope.equals(libraryKey)) {
-            File directory = new File(new File(getFilesDir(),"libraries"), LocalData.digest(scope));
-            books = new BookImporter(directory);
+            libraryTag = LocalData.digest(scope);
+            File directory = new File(new File(getFilesDir(),"libraries"), libraryTag);
+            books = new BookImporter(directory, CoverImage::writeEpubCover);
             libraryKey = scope;
         }
         return books;
     }
     private final class Bridge {
-        @JavascriptInterface public void useLibrary(String scope) { importerFor(scope); }
+        @JavascriptInterface public boolean eraseAccountData(String scope) {
+            if (scope==null || !scope.matches("(?:device\\.[a-z0-9_]{4,24}|remote\\.[a-f0-9-]{36})")) return false;
+            synchronized (MainActivity.this) {
+                try {
+                    String key="reader-library:"+scope;
+                    File dir=new File(new File(getFilesDir(),"libraries"),LocalData.digest(key));
+                    BookImporter target=key.equals(libraryKey)?books:new BookImporter(dir);
+                    if (target!=null) target.eraseAccount();
+                    records.eraseAccount(scope);
+                    if (scope.startsWith("remote.")) archive.eraseCache(scope.substring(7));
+                    return true;
+                } catch (IOException e) { return false; }
+            }
+        }
+        @JavascriptInterface public String useLibrary(String scope) {
+            synchronized (MainActivity.this) { importerFor(scope); return libraryTag; }
+        }
         @JavascriptInterface public String loadData(String key) { return records.load(key); }
         @JavascriptInterface public boolean saveData(String key,String value) { return records.save(key,value); }
         @JavascriptInterface public String apiBase() { return BuildConfig.API_BASE; }
@@ -302,6 +427,41 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {ready = true; if (deferredCallback != null) { deliver(deferredCallback); deferredCallback = null; }});
         }
         @JavascriptInterface public void setBarsDark(boolean dark) {runOnUiThread(() -> setBars(dark));}
+        @JavascriptInterface public void setReadingImmersive(boolean hide) {
+            runOnUiThread(() -> {
+                if (hide == readingImmersive || isDestroyed()) return;
+                readingImmersive = hide;
+                applyReadingBars();
+            });
+        }
+        @JavascriptInterface public void archiveChoose(String job,String owner,boolean save,String name){
+            runOnUiThread(()->{
+                try{
+                    archive.session(owner);archive.buffer(owner,job);
+                    if(activeRequest!=0) throw new IOException("请先完成当前文件操作。");
+                    startPicker(save?SHARED_SAVE:SHARED_PICK,"*/*",ArchiveTransfer.filename(name));
+                }catch(Exception e){deliver(archiveResult(job,null,transferError(e)));}
+            });
+        }
+        @JavascriptInterface public void archiveRun(String job,String owner,String action,String parameters){
+            final BookImporter library;
+            synchronized(MainActivity.this){
+                if(!("reader-library:remote."+owner).equals(libraryKey)){
+                    deliver(archiveResult(job,null,"书库账号已切换。"));return;
+                }
+                library=books;
+            }
+            transfers.execute(()->{
+                try{
+                    archive.session(owner);
+                    JSONObject info=new JSONObject(parameters),result;
+                    if(action.equals("upload")) result=archive.upload(owner,job,info,library);
+                    else if(action.equals("download")) result=archive.download(owner,job,info,library);
+                    else throw new IOException("未知的文件操作。");
+                    deliver(archiveResult(job,result,""));
+                }catch(Exception e){deliver(archiveResult(job,null,transferError(e)));}
+            });
+        }
         @JavascriptInterface public void pickBook() { runOnUiThread(() -> startPicker(BOOK,"*/*","")); }
         @JavascriptInterface public void pickBackup() { runOnUiThread(() -> startPicker(BACKUP,"*/*","")); }
         @JavascriptInterface public void pickCover() { runOnUiThread(() -> startPicker(COVER,"image/*","")); }

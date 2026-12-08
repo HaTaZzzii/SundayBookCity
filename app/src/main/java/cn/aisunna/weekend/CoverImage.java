@@ -6,16 +6,21 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.media.ExifInterface;
 import android.util.Base64;
+import com.caverock.androidsvg.SVG;
+import com.caverock.androidsvg.SVGParseException;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
-/** Creates a small, upright book cover without retaining the original photo or its metadata. */
+/** Creates bounded, upright raster covers for the local library. */
 final class CoverImage {
     private static final int WIDTH = 360, HEIGHT = 510;
     private static final int MAX_SOURCE = 16 * 1024 * 1024;
@@ -33,16 +38,52 @@ final class CoverImage {
                     out.write(buffer, 0, n);
                 }
             }
-            return thumbnail(photo.getPath());
+            byte[] jpeg = thumbnail(() -> new FileInputStream(photo), true);
+            return "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP);
         } finally {
             photo.delete();
         }
     }
 
-    private static String thumbnail(String path) throws IOException {
+    static void writeEpubCover(byte[] image, boolean svg, File output) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(output)) {
+            if (svg) renderVector(image, out);
+            else out.write(thumbnail(() -> new ByteArrayInputStream(image), false));
+        } catch (RuntimeException invalid) {
+            throw new IOException("封面图像无法解码。", invalid);
+        }
+    }
+
+    private static void renderVector(byte[] image, FileOutputStream out) throws IOException {
+        // The importer has already checked this standalone static drawing. No external resolver is registered.
+        SVG.setInternalEntitiesEnabled(false);
+        SVG drawing;
+        try { drawing = SVG.getFromInputStream(new ByteArrayInputStream(image)); }
+        catch (SVGParseException invalid) { throw new IOException("无法解析矢量封面。", invalid); }
+        RectF viewBox = drawing.getDocumentViewBox();
+        float ratio = drawing.getDocumentAspectRatio();
+        float w = drawing.getDocumentWidth(), h = drawing.getDocumentHeight();
+        if (!(w > 0)) w = h > 0 && ratio > 0 ? h * ratio : viewBox == null ? 300 : viewBox.width();
+        if (!(h > 0)) h = ratio > 0 ? w / ratio : viewBox == null ? 150 : viewBox.height();
+        if (!(w > 0 && h > 0 && w <= 100000 && h <= 100000)) throw new IOException("矢量封面尺寸无效。");
+        float scale = Math.min(480f / w, 680f / h);
+        Bitmap cover = Bitmap.createBitmap(Math.max(1, Math.round(scale*w)),
+                Math.max(1, Math.round(scale*h)), Bitmap.Config.ARGB_8888);
+        try {
+            Canvas canvas = new Canvas(cover);
+            canvas.drawColor(Color.WHITE);
+            canvas.scale(cover.getWidth() / w, cover.getHeight() / h);
+            drawing.renderToCanvas(canvas, new RectF(0, 0, w, h));
+            if (!cover.compress(Bitmap.CompressFormat.JPEG, 85, out)) throw new IOException("无法保存矢量封面。");
+        } finally { cover.recycle(); }
+    }
+
+    private interface ImageSource { InputStream open() throws IOException; }
+
+    private static byte[] thumbnail(ImageSource image, boolean manuscript) throws IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(path, options);
+        try (InputStream in = image.open()) { BitmapFactory.decodeStream(in, null, options); }
         if (options.outWidth <= 0 || options.outHeight <= 0)
             throw new IOException("图片无法读取，请选择 JPG、PNG 或 WebP 图片。");
         if (Math.max(options.outWidth, options.outHeight) > 32768)
@@ -51,16 +92,22 @@ final class CoverImage {
         while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1536)
             options.inSampleSize *= 2;
         options.inJustDecodeBounds = false;
-        Bitmap source = BitmapFactory.decodeFile(path, options);
+        Bitmap source;
+        try (InputStream in = image.open()) { source = BitmapFactory.decodeStream(in, null, options); }
         if (source == null) throw new IOException("无法读取图片内容。");
         try {
             int orientation = ExifInterface.ORIENTATION_NORMAL;
-            try {
-                orientation = new ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, orientation);
+            try (InputStream in = image.open()) {
+                orientation = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, orientation);
             } catch (IOException ignored) { /* Some decodable images have no EXIF metadata. */ }
             boolean swapped = orientation >= 5 && orientation <= 8;
-            float scale = Math.max(WIDTH / (float)(swapped ? source.getHeight() : source.getWidth()),
-                                   HEIGHT / (float)(swapped ? source.getWidth() : source.getHeight()));
+            int sourceWidth = swapped ? source.getHeight() : source.getWidth();
+            int sourceHeight = swapped ? source.getWidth() : source.getHeight();
+            // Manuscript photos fill a book jacket. Published covers retain their entire composition.
+            float scale = manuscript ? Math.max((float) WIDTH / sourceWidth, (float) HEIGHT / sourceHeight)
+                    : Math.min(1f, Math.min(480f / sourceWidth, 680f / sourceHeight));
+            int width = manuscript ? WIDTH : Math.max(1, Math.round(sourceWidth * scale));
+            int height = manuscript ? HEIGHT : Math.max(1, Math.round(sourceHeight * scale));
             Matrix matrix = new Matrix();
             matrix.setTranslate(-source.getWidth()/2f, -source.getHeight()/2f);
             switch (orientation) {
@@ -73,16 +120,16 @@ final class CoverImage {
                 case ExifInterface.ORIENTATION_ROTATE_270: matrix.postRotate(270); break;
             }
             matrix.postScale(scale, scale);
-            matrix.postTranslate(WIDTH/2f, HEIGHT/2f);
-            Bitmap cover = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+            matrix.postTranslate(width/2f, height/2f);
+            Bitmap cover = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             try {
                 Canvas canvas = new Canvas(cover);
                 canvas.drawColor(Color.WHITE);
                 canvas.drawBitmap(source, matrix, new Paint(Paint.FILTER_BITMAP_FLAG));
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                if (!cover.compress(Bitmap.CompressFormat.JPEG, 78, out) || out.size() > MAX_JPEG)
+                if (!cover.compress(Bitmap.CompressFormat.JPEG, manuscript ? 78 : 85, out) || (manuscript && out.size() > MAX_JPEG))
                     throw new IOException("封面处理失败，请尝试其他图片。");
-                return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                return out.toByteArray();
             } finally { cover.recycle(); }
         } finally { source.recycle(); }
     }

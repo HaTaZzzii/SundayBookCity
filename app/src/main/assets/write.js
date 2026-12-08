@@ -6,7 +6,7 @@ let wrState,
   wrOwnerKey = '',
   wrSnapshot = '',
   wrReadError = false;
-let wrPreviewBack = 'editor',
+let wrPreviewAnchor = 0, wrPreviewBack = 'editor',
   wrTrashBack = 'studio',
   wrManage = '',
   wrPreviewToc = false;
@@ -108,12 +108,13 @@ function wrEnsureAccount() {
   return !wrReadError;
 }
 
-function wrPersist(showFailure = true) {
+function wrPersist(showFailure = true, notify = true) {
   try {
     if (wrReadError || wrOwnerKey !== acLocalKey(wrStorageKey)) throw Error();
     const json = JSON.stringify(wrState);
     if (Android.saveData(wrOwnerKey, json) !== true) throw Error();
     wrSnapshot = json;
+    if(notify){window.arChanged?.();window.drChanged?.();}
     return true;
   } catch (e) {
     wrState = wrSnapshot ? JSON.parse(wrSnapshot) : wrEmptyState();
@@ -218,6 +219,14 @@ function wrPreview(from, button) {
   if (from === 'editor') wrRememberPreviewPlace(button);
   else wrEditorPlace = null;
   wrPreviewBack = from;
+  wrPreviewAnchor = 0;
+  if (from === 'home') {
+    rdToolsShown = false;
+    const position = rdState().positions['wr__'+wrBook().id];
+    if (wrBook().chapters.some(c=>c.id===position?.chapter)) {
+      wrChapterId=position.chapter;wrPreviewAnchor=position.anchor||0;
+    }
+  }
   wrPreviewToc = false;
   go('preview');
   window.acUsage?.(from === 'home' ? 'read_open' : 'work_preview');
@@ -238,10 +247,12 @@ function wrStudio() {
   const b = wrState.books.reduce((last, book) => (!last || book.edited > last.edited ? book : last), null),
     c = b?.chapters.find((c) => c.id === b.lastChapterId) || b?.chapters[0];
   return `<div class="wrBody wrStudio"><header class="wrStudioHead"><div><div class="wrImprint"><i></i>周末读书</div><h1>创作台</h1></div>${wrBtn('archive-restore', '回收站', "wrOpenTrash('studio')")}</header>
+  ${typeof drOnline==='function' && drOnline()?'<div class="wrTip"><div><b>账号云书稿</b><p>作品自动保存到运营后台，换设备登录此账号即可继续编辑。运营人员可查看、下载。</p><p id="dr-status" role="status"></p><button class="wrText" onclick="drRetry()">立即同步</button></div></div>':''}
   ${b ? `<section class="wrLead"><div class="wrLeadInfo"><div class="wrLeadLabel"><i></i>最近写作</div><h2>${wrEsc(b.title)}</h2><p>${c ? '第' + wrNum(b.chapters.indexOf(c) + 1) + '章 · ' + wrEsc(c.title) : '还没有章节'}</p><button onclick="wrContinue('${b.id}')">继续写作 ${ic('arrow-right', 15)}</button></div>${wrCover(b)}</section>` : ''}
   ${wrAction('新建作品', 'wrNew()', 'plus', 'secondary')}
   <div class="wrSection"><h2>我的作品 <small>${wrState.books.length}</small></h2><button class="wrText" onclick="wrManage=wrManage==='books'?'':'books';go('studio')">${wrManage === 'books' ? '完成' : '管理'}</button></div>
   ${wrState.books.map(wrEntry).join('') || '<p class="wrHint">你的第一本作品会出现在这里。</p>'}
+  <button class="wrUtility" onclick="go('wrBackup')">${ic('archive',17)} 作品备份 ${ic('chevron-right',15)}</button>
   <button class="wrUtility" onclick="wrOpenTrash('studio')">${ic('archive-restore', 17)} 回收站 <span>${wrState.trash.length}</span>${ic('chevron-right', 15)}</button></div>${tabs('studio')}`;
 }
 function wrCoverControls() {
@@ -319,7 +330,7 @@ function wrCreate(event) {
   if (wrCoverDraft?.id) {
     const book = wrState.books.find(b => b.id === wrCoverDraft.id);
     if (!book) return false;
-    Object.assign(book, {title, author, color, coverImage, edited: Date.now()});
+    Object.assign(book, {title, author, color, coverImage, edited: wrTouch(book)});
     if (wrPersist()) {
       wrCoverDraft = null;
       wrOpenBook(book.id);
@@ -344,12 +355,13 @@ function wrCreate(event) {
   return false;
 }
 
+function wrTouch(book){return Math.max(Date.now(),(book.edited||0)+1);}
 function wrAdd() {
   const b = wrBook();
   if (!b) return;
   const chapter = { id: wrId(), title: '新章节', body: '' };
   b.chapters.push(chapter);
-  b.edited = Date.now();
+  b.edited = wrTouch(b);
   b.lastChapterId = chapter.id;
   if (wrPersist()) {
     window.acUsage?.('chapter_add');
@@ -363,7 +375,7 @@ function wrReorder(id, delta) {
   const dest = i + delta;
   if (!delta || i < 0 || dest < 0 || dest >= b.chapters.length) return;
   b.chapters.splice(dest, 0, b.chapters.splice(i, 1)[0]);
-  b.edited = Date.now();
+  b.edited = wrTouch(b);
   if (wrPersist()) {
     window.acUsage?.('chapter_reorder');
     go('chapters');
@@ -376,6 +388,7 @@ function wrRemove(kind, id) {
   const pos = list.findIndex((x) => x.id === id);
   if (pos < 0) return;
   const item = list.splice(pos, 1)[0];
+  if(kind==='chapter') b.edited=wrTouch(b);
   wrState.trash.unshift({ id: wrId(), kind, pos, item, bookId: b.id, bookTitle: b.title, at: Date.now() });
   if (wrPersist()) {
     window.acUsage?.(kind === 'book' ? 'work_trash' : 'chapter_trash');
@@ -410,6 +423,7 @@ function wrRestore(id) {
       wrRestoreInto(wrState.books, removed);
     }
     wrRestoreInto(b.chapters, t);
+    b.edited=wrTouch(b);
   }
   if (wrPersist()) {
     window.acUsage?.(t.kind === 'book' ? 'work_restore' : 'chapter_restore');
@@ -454,7 +468,7 @@ function wrTyping() {
   const changed = c.title !== title || changedBody;
   c.title = title;
   if (changedBody) c.body = body;
-  b.edited = Date.now();
+  if(changed || b.lastChapterId!==c.id)b.edited = wrTouch(b);
   b.lastChapterId = c.id;
   const count = wrCount(c.body);
   wrUnsaved = !wrPersist(false);
@@ -468,7 +482,7 @@ function wrTyping() {
     status.saveFailed = wrUnsaved;
     status.innerHTML = wrUnsaved
       ? '<button class="wrSaveRetry" onclick="wrTyping()">未能保存 · 重试</button>'
-      : ic('check', 14) + '已自动保存';
+      : (window.drMessage?.(b) || '已自动保存');
   }
   return !wrUnsaved;
 }
@@ -505,34 +519,28 @@ function wrEditor() {
 function wrPreviewChapter(id) {
   wrChapterId = id;
   wrPreviewToc = false;
+  wrPreviewAnchor=0;
+  if(wrPreviewBack==='home'){
+    rdState().positions['wr__'+wrBook().id]={chapter:id,anchor:0};rdSave();
+  }
+  go('preview');
+}
+function wrTogglePreviewToc() {
+  wrPreviewToc = !wrPreviewToc;
   go('preview');
 }
 function wrPreviewPage() {
-  const b = wrBook(),
-    c = wrChapter(b);
-  if (!b) return wrEmptyBook();
-  const i = b.chapters.indexOf(c),
-    back = wrPreviewBack || 'editor';
-  return (
-    wrTopBack('读者预览', 'preview', wrBtn('list', '查看目录', "wrPreviewToc=!wrPreviewToc;go('preview')")) +
-    `<div class="rdPageStage"><div class="wrPreviewWrap">
-  ${wrPreviewToc ? `<div class="wrPreviewMenu"><b>章节目录</b>${b.chapters.map((entry, j) => `<button class="${entry === c ? 'on' : ''}" onclick="wrPreviewChapter('${entry.id}')">第${wrNum(j + 1)}章　${wrEsc(entry.title)}</button>`).join('')}</div>` : ''}
-  <div class="wrPreviewHead"><span>${wrEsc(b.title)}</span><small>${wrEsc(b.author)} 著</small></div>
-  ${
-    c
-      ? `<div class="wrPreviewLabel"><i></i>第${wrNum(i + 1)}章<i></i></div><h1>${wrEsc(c.title)}</h1>
-  <div class="wrProse">${
-    c.body
-      .split(/\n+/)
-      .filter((x) => x.trim())
-      .map((p) => '<p>' + wrEsc(p) + '</p>')
-      .join('') || '<p class="wrBlankText">这一章还没有正文。</p>'
-  }</div>
-  <div class="wrPreviewFoot"><button ${i === 0 ? 'disabled' : ''} onclick="${i > 0 ? `wrPreviewChapter('${b.chapters[i - 1].id}')` : ''}">${ic('chevron-left', 15)} 上一章</button><span>${i + 1} / ${b.chapters.length}</span><button ${i >= b.chapters.length - 1 ? 'disabled' : ''} onclick="${i < b.chapters.length - 1 ? `wrPreviewChapter('${b.chapters[i + 1].id}')` : ''}">下一章 ${ic('chevron-right', 15)}</button></div>`
-      : '<p class="wrHint">这本作品还没有章节。</p>'
-  }
-  ${back !== 'home' ? wrAction('导出 TXT', "wrOpenExport('preview')", 'file-output', 'secondary') : ''}</div></div>`
-  );
+  const b=wrBook(), c=wrChapter(b);
+  if(!b)return wrEmptyBook();
+  const reading=wrPreviewBack==='home', i=b.chapters.indexOf(c);
+  const menu=wrPreviewToc ? `<div class="wrPreviewMenu"><b>章节目录</b>${b.chapters.map((entry,j)=>`<button class="${entry===c?'on':''}" onclick="wrPreviewChapter('${entry.id}')">第${wrNum(j+1)}章　${wrEsc(entry.title)}</button>`).join('')}</div>` : '';
+  const footer=c?`<div class="wrPreviewFoot"><button data-previous onclick="rdTurn(-1)">${ic('chevron-left',15)} 上一页</button><span data-location></span><button data-next onclick="rdTurn(1)">下一页 ${ic('chevron-right',15)}</button></div>`:'';
+  const pages=c?`<h1>${wrEsc(c.title)}</h1><div class="wrProse">${c.body.split(/\n+/).filter(p=>p.trim()).map(p=>'<p>'+wrEsc(p)+'</p>').join('') || '<p class="wrBlankText">这一章还没有正文。</p>'}</div>`:'<p class="wrHint">这本作品还没有章节。</p>';
+  const header=reading?'':`<div class="wrPreviewHead"><span>${wrEsc(b.title)}</span><small>${wrEsc(b.author)} 著</small></div>${c?'<div class="wrPreviewLabel"><i></i>第'+wrNum(i+1)+'章<i></i></div>':''}`;
+  return `<div class="${reading?'rdFocusReader wrShelfReader':'wrDraftPreview'}">${reading?rdToolsButton():''}`+
+    wrTopBack(reading?wrEsc(b.title):'读者预览','preview',wrBtn('list','查看目录','wrTogglePreviewToc()'))+
+    `<div class="rdPageStage"><div class="wrPreviewWrap"><div class="rdPageWindow"><article class="rdColumns">${header}${pages}</article></div></div>${menu}</div>${footer}`+
+    (reading?'':wrAction('导出 TXT',"wrOpenExport('preview')",'file-output','secondary'))+'</div>';
 }
 function wrTrash() {
   return (
@@ -561,7 +569,7 @@ function wrExportPage() {
   return (
     topbar('导出作品', wrExportBack || 'chapters') +
     `<div class="wrBody wrExport"><h1>导出为 TXT</h1><p>按目录顺序，将书名、作者和章节正文存成一个文本文件。</p>${wrFileCard(b)}<div class="wrInfoRow"><b>文件格式</b><span>纯文本（.txt）</span></div><details class="wrExportChapters"><summary><b>导出章节</b><span>全部 ${b.chapters.length} 章 ${ic('chevron-down', 14)}</span></summary><ol>${b.chapters.map((c) => '<li>' + wrEsc(c.title) + '</li>').join('')}</ol></details>
-  <aside class="wrTip">${ic('info', 17)}<div><b>作品备份</b><p>TXT 方便阅读和分享。要恢复目录和封面，请在「我的 → 本机存储」使用作品备份。</p></div></aside><p role="status" class="wrHint">${wrEsc(wrExportNote)}</p>${wrAction('选择保存位置', 'wrWriteTxt()', 'folder-open')}</div>`
+  <aside class="wrTip">${ic('info', 17)}<div><b>作品备份</b><p>TXT 方便阅读和分享。联网账号可换设备恢复云书稿。需要离线备份时可将作品保存为 JSON。</p></div></aside><p role="status" class="wrHint">${wrEsc(wrExportNote)}</p>${wrAction('选择保存位置', 'wrWriteTxt()', 'folder-open')}</div>`
   );
 }
 
@@ -612,7 +620,7 @@ function wrExportDone() {
 
 function wrBackupPage() {
   return (
-    topbar('作品备份', 'storage') +
+    topbar('作品备份', 'studio') +
     `<div class="wrBody wrExport"><h1>作品备份</h1><p>备份当前账号创作台内的书名、作者、封面图片或配色、章节顺序和正文。</p>
     <div class="wrFileCard"><div class="wrTintIcon">${ic('archive', 25)}</div><div><b>我的作品集</b><small>${wrState.books.length} 本作品 · JSON 备份</small></div></div>
     <button type="button" class="primary wrAction" onclick="wrBackupWrite()" ${wrState.books.length ? '' : 'disabled'}>${ic('download', 17)} 保存备份</button>
@@ -724,8 +732,7 @@ function wrBack(page) {
     wrUnsaved = false;
   }
   if (page === 'preview' && wrPreviewToc) {
-    wrPreviewToc = false;
-    go('preview');
+    wrTogglePreviewToc();
     return true;
   }
   if (page === 'preview' && wrPreviewBack === 'editor') wrChapterId = wrEditingId;
@@ -738,7 +745,7 @@ function wrBack(page) {
     exportBook: wrExportBack,
     exportDone: 'studio',
     trash: wrTrashBack,
-    wrBackup: 'storage',
+    wrBackup: 'studio',
   };
   if (!back[page]) return false;
   go(back[page]);

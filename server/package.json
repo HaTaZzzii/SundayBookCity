@@ -1,6 +1,6 @@
 {
   "name": "weekend-reader-server",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,5 +12,8 @@
     "db:migrate": "node migrate-database.mjs",
     "test": "node --test *.test.mjs",
     "local": "node local-operations.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

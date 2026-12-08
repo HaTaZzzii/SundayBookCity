@@ -6,6 +6,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { checkedUsage, initializeOperations, reasons } from './operations.mjs';
 import { createAdminSessions, sameAdminOrigin } from './admin-sessions.mjs';
+import { createSocial } from './social.mjs';
+import { createDrafts } from './drafts.mjs';
+import { createResources } from './resources.mjs';
 import {
   assertReaderDatabase, checkLegacyDatabase, isMainModule,
   productionDatabasePath, publishDatabase, requireExistingDatabase
@@ -35,11 +38,11 @@ function send(res,status,body,headers = {}) {
   res.writeHead(status,{'Content-Type':html?'text/html; charset=utf-8':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',...headers});
   res.end(html || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
-async function json(req) {
+async function json(req, limit=8192) {
   expect(req.headers['content-type']?.split(';')[0] === 'application/json',415,'请使用 JSON。');
   const chunks = []; let size = 0;
   for await (const chunk of req) {
-    size += chunk.length; expect(size <= 8192,413,'请求内容过长。'); chunks.push(chunk);
+    size += chunk.length; expect(size <= limit,413,'请求内容过长。'); chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw issue(400,'JSON 格式无效。'); }
@@ -53,6 +56,7 @@ function initializeSchema(db) {
       enabled INTEGER NOT NULL DEFAULT 1, joined TEXT NOT NULL, active TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS session_user ON sessions(user_id);
+    CREATE TABLE IF NOT EXISTS erased_sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), event TEXT NOT NULL,
       category TEXT NOT NULL, content TEXT NOT NULL, created TEXT NOT NULL, state TEXT NOT NULL DEFAULT '待处理', note TEXT NOT NULL DEFAULT '',
       UNIQUE(user_id,event));
@@ -67,10 +71,13 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   if (existingDatabase) requireExistingDatabase(file);
   else if (file !== ':memory:') mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db = new DatabaseSync(file);
-  let operations;
+  let operations, resources, social, drafts;
   try {
     if (existingDatabase) assertReaderDatabase(db);
     operations = initializeSchema(db);
+    drafts = createDrafts(db);
+    resources = createResources(db,id=>social.isResourceReferenced(id));
+    social = createSocial(db,{shareableResource:resources.shareableResource});
   } catch (error) {
     db.close();
     throw error;
@@ -104,6 +111,8 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   function authenticated(req) {
     const token = (req.headers.authorization || '').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
     const row = token && get('SELECT u.id,u.name,u.enabled,s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',hash(token),Date.now());
+    if (!row && token && get('SELECT 1 FROM erased_sessions WHERE token=? AND expires>?', hash(token),Date.now()))
+      throw issue(410,'账号已注销。');
     expect(row,401,'登录已失效，请重新登录。'); expect(row.enabled,403,'账号已停用。');
     return {...row,token};
   }
@@ -130,11 +139,13 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   const sweep = setInterval(() => {
     adminSessions.prune(Date.now());
     for (const [key,w] of attempts) if (w.ends <= Date.now()) attempts.delete(key);
+    run('DELETE FROM erased_sessions WHERE expires<=?',Date.now());
     run('DELETE FROM metrics WHERE user_id IS NOT NULL AND created < ?',new Date(Date.now()-31*86400000).toISOString());
     run('DELETE FROM usage_events WHERE at < ?',new Date(Date.now()-31*86400000).toISOString());
     run('DELETE FROM sessions WHERE expires <= ?',Date.now());
+    resources.sweep();
   },60000).unref();
-  const server = http.createServer({requestTimeout:12000,headersTimeout:10000},async (req,res) => {
+  const server = http.createServer({requestTimeout:300000,headersTimeout:10000},async (req,res) => {
     try {
       const url = new URL(req.url,'http://localhost');
       const path = url.pathname, method = req.method, origin = req.headers.origin;
@@ -168,6 +179,10 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
           return send(res,200,{ok:true},{'Set-Cookie':adminSessions.end(req)});
         }
         expect(expiresAt,401,'请重新登录运营后台。');
+        if(method==='GET' && path==='/admin/books') return send(res,200,resources.list(url.searchParams,true));
+        const adminBook=path.match(/^\/admin\/books\/([a-f0-9-]{36})\/download$/);
+        if(method==='GET' && adminBook && drafts.download(res,adminBook[1])) return;
+        if(method==='GET' && adminBook) return await resources.download(res,adminBook[1],null,social.canDownload,true);
         if (method==='GET' && path==='/admin/session') return send(res,200,{ok:true,expiresAt,expiresInMs:Math.max(0,expiresAt-Date.now())});
         if (method==='GET' && path === '/admin/data') return send(res,200,dashboard());
         if (method==='GET' && path === '/admin/operations') return send(res,200,operations.overview(url.searchParams.get('days') ?? '7'));
@@ -196,7 +211,7 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
       }
       expect(path.startsWith('/api/'),404,'接口不存在。');
       if (method === 'OPTIONS') {
-        res.writeHead(204,{'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}); return res.end();
+        res.writeHead(204,{'Access-Control-Allow-Headers':'Content-Type, Authorization, X-Book-Metadata','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}); return res.end();
       }
       if (['/api/register','/api/login','/api/recover'].includes(path) && method==='POST') {
         rateLimit('accounts:'+req.socket.remoteAddress,45);
@@ -234,6 +249,75 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         return send(res,200,{ok:true});
       }
       const session = authenticated(req);
+      if(path==='/api/drafts' && method==='GET') return send(res,200,drafts.list(session.id));
+      const draft=path.match(/^\/api\/drafts\/(wr-[a-zA-Z0-9-]{1,120})$/);
+      if(draft && method==='GET') return send(res,200,drafts.load(session.id,draft[1]));
+      if(draft && method==='POST'){
+        rateLimit('drafts:'+session.id,180);
+        const body=await json(req,32*1024*1024);
+        authenticated(req);
+        return send(res,200,drafts.save(session.id,draft[1],body));
+      }
+
+      if (path==='/api/account/delete' && method==='POST') {
+        rateLimit('close-account:'+session.id,8);
+        const body=await json(req);
+        fields(body,['name','password']);
+        validateAccount(body);
+        expect(body.name===session.name,400,'账号名称与当前登录账号不一致。');
+        const row=get('SELECT salt,password FROM users WHERE id=?',session.id);
+        expect(row,401,'登录已失效，请重新登录。');
+        const secret=await proof(body.password,row.salt);
+        tx(()=>{
+          authenticated(req);
+          const latest=get('SELECT password FROM users WHERE id=?',session.id);
+          expect(latest && equal(secret,latest.password),403,'当前密码不正确。');
+          const id=session.id;
+          // Devices that miss the acknowledgement can still clear their own cached books.
+          run('INSERT INTO erased_sessions SELECT token,expires FROM sessions WHERE user_id=?',id);
+          run('DELETE FROM social_messages WHERE connection_id IN (SELECT id FROM social_connections WHERE low_user=? OR high_user=?)',id,id);
+          run('DELETE FROM social_connections WHERE low_user=? OR high_user=?',id,id);
+          resources.eraseOwner(id);
+          for (const table of ['sessions','feedback','metrics','usage_events'])
+            run('DELETE FROM '+table+' WHERE user_id=?',id);
+          run('DELETE FROM users WHERE id=?',id);
+        });
+        return send(res,200,{ok:true});
+      }
+      if(path==='/api/resources' && method==='POST') {
+        rateLimit('uploads:'+session.id,120);
+        let metadata=url.searchParams;
+        const envelope=req.headers['x-book-metadata'];
+        if (envelope !== undefined) {
+          expect(typeof envelope==='string' && envelope.length<=10000,400,'文件信息过长。');
+          try {
+            const value=JSON.parse(Buffer.from(envelope,'base64').toString('utf8'));
+            expect(value && value.constructor===Object &&
+              Object.values(value).every(v=>typeof v==='string'||typeof v==='number'),400,'文件信息无效。');
+            metadata=new URLSearchParams(value);
+          } catch { throw issue(400,'文件信息无效。'); }
+        }
+        const resource=await resources.upload(req,session.id,metadata,()=>authenticated(req));
+        return send(res,200,{resource});
+      }
+      const prepareShare=path.match(/^\/api\/resources\/([a-f0-9-]{36})\/prepare-share$/);
+      if(method==='POST' && prepareShare) {
+        rateLimit('prepare-share:'+session.id,120);
+        fields(await json(req),[]);
+        authenticated(req);
+        return send(res,200,{resource:resources.prepareShare(session.id,prepareShare[1])});
+      }
+      const download=path.match(/^\/api\/resources\/([a-f0-9-]{36})\/download$/);
+      if(method==='GET' && download) return await resources.download(res,download[1],session.id,social.canDownload);
+      if(path.startsWith('/api/social/')) {
+        const search=path==='/api/social/search', invite=path==='/api/social/requests' && method==='POST';
+        const posting=method==='POST' && path.endsWith('/messages');
+        const group=search?'search':invite?'invite':posting?'messages':'social';
+        rateLimit(group+':'+session.id,search?30:invite?12:posting?90:240);
+        const body=method==='POST'?await json(req,16384):undefined;
+        if(method==='POST') authenticated(req);
+        return send(res,200,social.handle(method,url,session.id,body));
+      }
       if (path==='/api/session' && method==='GET') {
         run('UPDATE users SET active=? WHERE id=?',iso(),session.id);
         return send(res,200,{id:session.id,name:session.name,expires:session.expires});

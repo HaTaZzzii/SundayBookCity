@@ -25,6 +25,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22'
+      - name: 安装发布打包工具
+        run: npm ci --prefix server --no-audit --no-fund
       - name: 上传已测试的版本并检查后台
         env:
           WEEKEND_DEPLOY_KEY: ${{ secrets.WEEKEND_DEPLOY_KEY }}

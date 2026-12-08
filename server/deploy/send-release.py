@@ -15,6 +15,30 @@ DEPLOY = Path(__file__).resolve().parent
 REPO = DEPLOY.parent.parent
 
 
+def bundle_server(sources):
+    """Build the server entry for the existing receiver using only the chosen commit's sources."""
+    with tempfile.TemporaryDirectory(prefix='weekend-bundle-') as work:
+        for name, content in sources.items():
+            (Path(work) / name).write_bytes(content)
+        return subprocess.check_output([
+            str(REPO / 'server/node_modules/.bin/esbuild'), 'server.mjs', '--bundle',
+            '--platform=node', '--target=node22', '--format=esm', '--charset=utf8',
+            '--external:./operations.mjs', '--external:./admin-sessions.mjs',
+            '--external:./database-path.mjs'
+        ], cwd=work)
+
+
+def check_packaged_service(files):
+    with tempfile.TemporaryDirectory(prefix='weekend-release-check-') as work:
+        for name, contents in files.items():
+            (Path(work) / name).write_bytes(base64.b64decode(contents, validate=True))
+        subprocess.run(['node', '--input-type=module', '-e',
+                        "import {createService} from './server.mjs';"
+                        "import {randomUUID} from 'node:crypto';"
+                        "createService({file:':memory:',adminPassword:randomUUID()}).close();"],
+                       cwd=work, check=True, timeout=15)
+
+
 def release_body(commit):
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('缺少有效的 GITHUB_SHA。')
@@ -24,15 +48,21 @@ def release_body(commit):
 
     # Use the same allowlist and size limit as the installed receiver.
     receiver = runpy.run_path(str(DEPLOY / 'publish-release.py'))
+    def source(name):
+        return subprocess.check_output(['git', 'cat-file', 'blob', f'{commit}:server/{name}'], cwd=REPO)
+
     files = {}
     for name in receiver['FILES']:
-        data = subprocess.check_output(['git', 'cat-file', 'blob', f'{commit}:server/{name}'], cwd=REPO)
+        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','social.mjs','resources.mjs',
+                                                            'drafts.mjs','legacy-manuscript.mjs')})
+                if name == 'server.mjs' else source(name))
         if not data:
             raise ValueError('发布文件为空：' + name)
         files[name] = base64.b64encode(data).decode('ascii')
     body = json.dumps(files, separators=(',', ':')).encode('ascii')
     if len(body) > receiver['MAX_BODY']:
         raise ValueError('发布包超过服务器大小限制。')
+    check_packaged_service(files)
     return body
 
 

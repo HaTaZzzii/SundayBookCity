@@ -21,19 +21,21 @@ const rdSampleBook = {
 };
 const rdStoreName='weekend.read.library.v2';
 let rdReadFault=false;
+let rdCoverLibrary='';
 let rdOwner='',rd=null,rdQuery='',rdSortOpen=false,rdNotice='',rdRemoveId='';
 let rdShelfSearchCounted=false;
 let rdPending=null,rdPicking=false,rdPickOwner='',rdIssue='',rdDuplicateId='',rdLastAdded='';
-let rdCurrentRoute='',rdScrollTask=null,rdSearchTurn=0,rdResults=[],rdSearchPage=0,rdNeedle='',rdSearchBook='';
+let rdCurrentRoute='',rdSearchTurn=0,rdResults=[],rdSearchPage=0,rdNeedle='',rdSearchBook='';
+let rdToolsShown=false;
 function rdEsc(text){return String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function rdKey(){return typeof acLocalKey==='function'?acLocalKey(rdStoreName):rdStoreName;}
 function rdFresh(){return {books:[],selected:rdSampleBook.id,positions:{},marks:{},size:19,theme:'paper',leading:1.9,filter:'全部',order:'recent'};}
 function rdState(){
   const key=rdKey();
   if(rd && rdOwner===key)return rd;
-  rdOwner=key;rd=rdFresh();rdReadFault=false;
+  rdOwner=key;rd=rdFresh();rdReadFault=false;rdCoverLibrary='';
   try{
-    Android.useLibrary(acLocalKey('reader-library'));
+    rdCoverLibrary=Android.useLibrary(acLocalKey('reader-library')) || '';
     const raw=Android.loadData(key);
     const data=JSON.parse(raw||'null');
     if(data && !Array.isArray(data.books))throw Error('无效的书库');
@@ -53,7 +55,6 @@ function rdReleasePending(){
   if(staged && typeof Android!=='undefined' && Android.discardBook){try{Android.discardBook(staged.id);}catch(e){}}
 }
 function rdSwitchUser(){
-  if(rdScrollTask){clearTimeout(rdScrollTask);rdScrollTask=null;}
   rdReleasePending();rdPicking=false;rdPickOwner='';rd=null;rdQuery='';rdSortOpen=false;rdNotice='';rdIssue='';rdDuplicateId='';rdLastAdded='';
   rdSearchBook='';rdResults=[];rdNeedle='';rdSearchTurn++;rdShelfSearchCounted=false;rdState();
 }
@@ -75,7 +76,7 @@ function rdBook(id=rdState().selected){return rdState().books.find(b=>b.id===id)
 function rdCurrentBook(){return rdBook()||rdSampleBook;}
 function rdLocation(b){
   const pos=rdState().positions[b.id]||{};
-  return {page:Math.max(0,Math.min(b.pageCount-1,Number(pos.page)||0)),offset:Math.max(0,Number(pos.offset)||0)};
+  return {page:Math.max(0,Math.min(b.pageCount-1,Number(pos.page)||0)),offset:Math.max(0,Number(pos.offset)||0),anchor:Math.max(0,Number(pos.anchor)||0)};
 }
 function rdSection(b,p){
   if(b.noChapters||!b.chapters.length)return {title:'全文',start:0,index:0};
@@ -90,7 +91,11 @@ function rdCover(b,cls=''){
   if(b.kind==='自制' && b.id.startsWith('wr__')) return `<div class="rdCover rdOwnCover ${cls}">${wrCover(b)}</div>`;
   const skin=b.skin||['river','rain','journal'][parseInt(b.id.slice(0,2),16)%3]||'river';
   const art=skin==='pine'&&typeof coverArt==='string'&&coverArt;
-  return `<div class="rdCover ${skin} ${cls} ${art?'rdIllustrated':''}" aria-hidden="true"><div class="rdPattern" ${art?'style="background-image:url('+rdEsc(coverArt)+')"':''}><i></i><i></i><i></i><b></b></div><span class="rdCoverTitle">${rdEsc(b.title)}</span><small>${rdEsc(b.author)}</small></div>`;
+  const imported = b.kind === 'EPUB' || b.kind === 'TXT';
+  const original = b.kind === 'EPUB' && b.hasCover === true &&
+    /^[0-9a-f]{64}$/.test(b.id) && /^[0-9a-f]{64}$/.test(rdCoverLibrary);
+  const image = original ? `<img class="rdOriginalCover" src="/book-covers/${rdCoverLibrary}/${b.id}.jpg" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : '';
+  return `<div class="rdCover ${skin} ${cls} ${art?'rdIllustrated':''} ${imported?'rdImported':''}" aria-hidden="true"><div class="rdPattern" ${art?'style="background-image:url('+rdEsc(coverArt)+')"':''}><i></i><i></i><i></i><b></b></div><span class="rdCoverTitle">${rdEsc(b.title)}</span><small>${rdEsc(b.author)}</small>${image}</div>`;
 }
 function rdChoice(name,title,sub,act,end='chevron-right'){
   return `<button class="rdChoice" onclick="${act}"><span class="rdChoiceIcon">${ic(name,21)}</span><span class="rdChoiceText"><b>${rdEsc(title)}</b><small>${rdEsc(sub)}</small></span>${ic(end,17)}</button>`;
@@ -102,6 +107,7 @@ function rdReaderId(){return rdState().theme==='dark'?'nightReader':'reader';}
 function rdOpen(id){
   if(id.startsWith('wr__')){wrOpenPreviewFromShelf(id.slice(4));return;}
   if(!rdBook(id))return;
+  rdToolsShown=false;
   rdNotice='';rdState().selected=id;rdSave();go(rdReaderId());acUsage('read_open');
 }
 function rdTiles(items,empty){
@@ -161,7 +167,8 @@ function rdErrorCode(message){
 }
 function rdStartImport(){rdReleasePending();rdIssue='';rdDuplicateId='';go('importBook');}
 function rdImportPage(){
-  return topbar('导入图书','home')+`<section class="rdPad rdImport"><div class="rdIntroArt">${ic('files',35)}</div><h1>把书放进书架</h1><p>选择本机的文字版 .epub（48 MB 以内）或 .txt（16 MB 以内），导入后即可离线阅读。</p><button class="primary rdWide" ${rdPicking?'disabled':''} onclick="rdChooseFile()">${ic('folder-open',18)}${rdPicking?'正在读取文件…':'选择文件'}</button></section>`;
+  const hasOldBooks=rdState().books.some(book=>book.kind==='EPUB' && book.hasCover===undefined);
+  return topbar('导入图书','home')+`<section class="rdPad rdImport"><div class="rdIntroArt">${ic('files',35)}</div><h1>把书放进书架</h1><p>选择本机的文字版 .epub（48 MB 以内）或 .txt（16 MB 以内），导入后即可离线阅读。</p><button class="primary rdWide" ${rdPicking?'disabled':''} onclick="rdChooseFile()">${ic('folder-open',18)}${rdPicking?'正在读取文件…':'选择文件'}</button>${hasOldBooks?'<p class="rdExplain">给旧书补封面时，重新选择原 EPUB 即可。原有进度和书签会保留。</p>':''}</section>`;
 }
 function rdChooseFile(){
   if(rdPicking)return;
@@ -186,7 +193,28 @@ window.bookPicked=function(value){
     const b=rdParseResult(value);
     if(!wanted)return;
     rdPending=b;rdDuplicateId='';
-    if(rdState().books.some(x=>x.id===b.id)){rdDuplicateId=b.id;rdReleasePending();rdIssue='书架已收录同一文件，继续阅读会回到上次的位置。';go('importProblem');return;}
+    const existing=rdState().books.find(x=>x.id===b.id);
+    if(existing){
+      rdDuplicateId=b.id;rdReleasePending();
+      if(b.hasOriginal && !existing.hasOriginal){
+        existing.hasOriginal=true;existing.archiveRevision=Date.now();
+        if(rdSave()) window.arChanged?.();
+        else {delete existing.hasOriginal;delete existing.archiveRevision;}
+      }
+      if(b.kind==='EPUB' && b.hasCover===true && !existing.hasCover){
+        const previous=existing.hasCover;
+        existing.hasCover=true;
+        if(rdSave()){
+          rdNotice='《'+existing.title+'》的原书封面已补上，阅读进度和书签已保留。';
+          go('home');return;
+        }
+        existing.hasCover=previous;
+        rdIssue='封面索引未能保存，请检查本机空间并重新选择原文件。';
+      }else rdIssue=b.kind==='EPUB' && !b.hasCover
+        ? '书架中已有这本书。此文件未找到可用的内嵌封面，继续阅读会回到上次的位置。'
+        : '书架已收录同一文件，继续阅读会回到上次的位置。';
+      go('importProblem');return;
+    }
     go('importReview');
   }catch(e){rdIssue=String(e.message||e);if(wanted){rdImportMetric(rdErrorCode(rdIssue));go('importProblem');}}
 };
@@ -224,8 +252,11 @@ function rdCommit(){
   if(fail){rdIssue=String(fail);rdImportMetric('storage');go('importProblem');return;}
   const old=JSON.stringify(s);
   const item={id:b.id,title:b.title||'未命名图书',author:b.author||'佚名',kind:b.kind,pageCount:b.pageCount,noChapters:b.noChapters,chapters:b.chapters,added:Date.now(),size:b.size};
+  if(b.kind==='EPUB')item.hasCover=b.hasCover===true;
+  item.hasOriginal=true;
   s.books.unshift(item);s.filter='全部';s.selected=item.id;
   if(!rdSave()){rd=JSON.parse(old);rdIssue='书架索引保存失败。请检查本机空间后重新导入。';rdReleasePending();rdFreeIfUnused(b.id);rdImportMetric('storage');go('importProblem');return;}
+  window.arChanged?.();
   rdLastAdded=item.id;rdImportMetric('ok');rdReleasePending();rdIssue='';rdNotice='';go('importDone');
 }
 function rdFreeIfUnused(id){
@@ -245,97 +276,191 @@ function rdImportProblem(){
 }
 function rdText(b,page){return b.id===rdSampleBook.id?rdSamplePages[page].join('\n'):String(Android.readPage(b.id,page)||'');}
 function rdSkin(theme){return theme==='dark'?'rdDark':theme==='mist'?'rdMist':'rdPaper';}
-function rdDoScrollSave(){
-  clearTimeout(rdScrollTask);rdScrollTask=null;
-  const el=document.querySelector('.rdReadBody[data-book]');
-  if(!el||!rd||rdOwner!==rdKey())return;
-  const pos=rd.positions[el.dataset.book];if(!pos||Number(el.dataset.page)!==pos.page||Math.abs(pos.offset-el.scrollTop)<2)return;
-  pos.offset=Math.round(el.scrollTop);rdSave();
+function rdLeave(id){go(id);}
+
+// The native index is a stable address into the book. CSS columns lay those
+// characters into screens without splitting lines, regardless of the font size.
+let rdLayout=null;
+function rdBlock(b,page){
+  const section=rdSection(b,page);
+  const first=section.start+Math.floor((page-section.start)/24)*24;
+  return {first,end:Math.min(first+24,b.chapters[section.index+1]?.start??b.pageCount),section};
 }
-function rdScroll(el){rdUpdatePager(el);clearTimeout(rdScrollTask);rdScrollTask=setTimeout(rdDoScrollSave,220);}
-function rdLeave(id){rdDoScrollSave();go(id);}
-// Imported pages are stable storage positions. A large font or a short screen can
-// spread one stored page over several viewports. Keep a line in view at each turn.
-function rdViewport(el){
-  const prose=el.querySelector('article,.wrProse');
-  const line=prose && parseFloat(getComputedStyle(prose).lineHeight);
-  const step=Math.max(1,el.clientHeight-Math.min(el.clientHeight/3,Math.ceil(line||32)));
-  return {step,max:Math.max(0,el.scrollHeight-el.clientHeight),offset:el.scrollTop};
-}
-function rdUpdatePager(el){
-  if(!el?.dataset.book)return;
-  const pager=el.closest('.rdReading')?.querySelector('.rdPager');
-  if(!pager)return;
-  const {max,offset,step}=rdViewport(el),page=Number(el.dataset.page),count=rdCurrentBook().pageCount;
-  const last=page===count-1 && offset>=max-1;
-  const previous=pager.querySelector('[data-previous]'),next=pager.querySelector('[data-next]');
-  previous.disabled=page===0 && offset<=1;
-  if(next.dataset.end!==String(last)){
-    next.dataset.end=String(last);
-    next.innerHTML=last?'回书架'+ic('library',16):'下一页'+ic('chevron-right',16);
+function rdStoredHtml(b,first,end,section){
+  const html=[],paragraph=[];
+  function flush(){if(paragraph.length){html.push('<p>'+paragraph.join('')+'</p>');paragraph.length=0;}}
+  for(let page=first;page<end;page++){
+    let text='';
+    try{text=rdText(b,page);}catch(_){}
+    const heading=rdChapterHeading(b,section,page,text);
+    if(heading){flush();html.push('<div data-part="'+page+'">'+heading+'</div>');}
+    if(b.id===rdSampleBook.id)flush();
+    const lines=(text||'此页无法读取。请重新导入原文件。').split('\n');
+    for(let i=0;i<lines.length;i++){
+      if(i)flush();
+      if(lines[i])paragraph.push('<span data-part="'+page+'">'+rdEsc(lines[i])+'</span>');
+    }
   }
-  const screens=max>1?1+Math.ceil((max-1)/step):1;
-  const screen=offset>=max-1?screens:Math.min(screens,1+Math.floor((offset+1)/step));
-  const label=(page+1)+' / '+count+' 页'+(screens>1?' · '+screen+' / '+screens+' 屏':'');
-  const counter=pager.querySelector('[data-location]');
-  if(counter.textContent!==label)counter.textContent=label;
+  flush();return html.join('');
+}
+function rdLowerBound(end,test){
+  let lo=0,hi=end;
+  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(test(mid))hi=mid;else lo=mid+1;}
+  return lo;
+}
+function rdIndexText(flow){
+  const runs=[],parts=new Map();
+  const walk=document.createTreeWalker(flow,NodeFilter.SHOW_TEXT);
+  let total=0,node;
+  while((node=walk.nextNode())){
+    if(!node.length)continue;
+    const page=Number(node.parentElement.closest('[data-part]')?.dataset.part||0);
+    if(!parts.has(page))parts.set(page,total);
+    runs.push({node,page,start:total,end:total+node.length});total+=node.length;
+  }
+  const range=document.createRange();
+  function runAt(i){return runs[rdLowerBound(runs.length,n=>runs[n].end>i)];}
+  function rect(i){
+    const run=runAt(i);
+    range.setStart(run.node,i-run.start);range.setEnd(run.node,i-run.start+1);
+    return range.getBoundingClientRect();
+  }
+  function address(i){
+    const page=runAt(i)?.page||0;
+    return {page,anchor:i-(parts.get(page)||0)};
+  }
+  return {total,parts,rect,address};
+}
+function rdLegacyAnchor(layout,pos){
+  // Older versions saved vertical pixels within an indexed segment. Measure
+  // that segment once at the current width to migrate it to a character anchor.
+  if(!pos.offset || !layout.index.parts.has(pos.page))return pos.anchor||0;
+  const block=layout.flow.cloneNode(false);
+  block.classList.add('rdLegacyMeasure');
+  block.innerHTML=rdStoredHtml(rdCurrentBook(),pos.page,pos.page+1,rdSection(rdCurrentBook(),pos.page));
+  layout.window.appendChild(block);
+  try{
+    const index=rdIndexText(block),top=block.getBoundingClientRect().top;
+    return Math.max(0,Math.min(index.total-1,rdLowerBound(index.total,i=>index.rect(i).bottom-top>pos.offset)));
+  }finally{block.remove();}
+}
+function rdColumnAt(layout,i){
+  const {flow,index,width}=layout;
+  if(!index.total)return 0;
+  const box=index.rect(Math.max(0,Math.min(index.total-1,i)));
+  return Math.max(0,Math.floor((box.left+box.width/2-flow.getBoundingClientRect().left)/width));
+}
+function rdPlace(layout,column){
+  layout.column=Math.max(0,Math.min(layout.count-1,column));
+  layout.flow.style.transform='translateX('+(-layout.width*layout.column)+'px)';
+}
+function rdFirstCharacter(layout){
+  return rdLowerBound(layout.index.total,i=>rdColumnAt(layout,i)>=layout.column);
+}
+function rdSaveScreen(layout){
+  const i=rdFirstCharacter(layout);
+  layout.focus=i;
+  if(layout.preview){
+    wrPreviewAnchor=i;
+    if(wrPreviewBack==='home'){
+      rdState().positions['wr__'+wrBook().id]={chapter:wrChapter()?.id,anchor:i};rdSave();
+    }
+  }else{
+    rdState().positions[layout.body.dataset.book]=layout.index.address(i);rdSave();
+  }
+}
+function rdReflow(layout=rdLayout){
+  if(!layout || layout!==rdLayout || !layout.body.isConnected)return;
+  layout.width=layout.window.getBoundingClientRect().width;
+  if(!layout.width||!layout.window.clientHeight)return;
+  layout.count=1+rdColumnAt(layout,layout.index.total-1);
+  rdPlace(layout,rdColumnAt(layout,layout.focus));
+  rdUpdatePager();
+}
+function rdMount(body,preview){
+  const flow=body.querySelector('.rdColumns');
+  const layout={body,flow,preview,window:flow.parentElement,index:rdIndexText(flow),column:0,count:1,focus:0};
+  rdLayout=layout;
+  if(preview){layout.focus=wrPreviewAnchor;}
+  else{
+    const book=rdCurrentBook(),pos=rdLocation(book);
+    layout.focus=(layout.index.parts.get(pos.page)||0)+rdLegacyAnchor(layout,pos);
+    const marks=rdState().marks[book.id]||[];
+    let changed=false;
+    for(const mark of [rdState().positions[book.id],...marks]){
+      if(!mark?.offset || !layout.index.parts.has(mark.page))continue;
+      mark.anchor=rdLegacyAnchor(layout,mark);delete mark.offset;changed=true;
+    }
+    if(changed)rdSave();
+  }
+  rdReflow(layout);
+  if(typeof ResizeObserver!=='undefined'){
+    layout.observer=new ResizeObserver(()=>rdReflow(layout));
+    layout.observer.observe(layout.window);
+  }
+  document.fonts?.ready.then(()=>rdReflow(layout));
+  rdBindSwipe(body);
+}
+function rdMarkOnScreen(mark){
+  const l=rdLayout;
+  if(!l || l.preview || !l.index.parts.has(mark.page))return false;
+  return rdColumnAt(l,l.index.parts.get(mark.page)+(mark.anchor||0))===l.column;
+}
+function rdUpdatePager(){
+  const l=rdLayout;if(!l)return;
+  const root=l.body.closest('.rdReading,.wrShelfReader,.wrDraftPreview');
+  const pager=root?.querySelector('.rdPager,.wrPreviewFoot');
+  if(!pager)return;
+  const first=l.preview?wrBook().chapters.indexOf(wrChapter()):Number(l.body.dataset.first);
+  const end=l.preview?first+1:Number(l.body.dataset.end);
+  const total=l.preview?wrBook().chapters.length:rdCurrentBook().pageCount;
+  pager.querySelector('[data-previous]').disabled=first<=0 && l.column===0;
+  const last=end>=total && l.column===l.count-1,next=pager.querySelector('[data-next]');
+  next.disabled=l.preview && last;
+  if(!l.preview){
+    const mark=root.querySelector('.rdReadHead button:last-child');
+    const marked=(rdState().marks[rdCurrentBook().id]||[]).some(rdMarkOnScreen);
+    mark.classList.toggle('rdMarked',marked);
+    mark.setAttribute('aria-label',marked?'移除本页书签':'添加本页书签');mark.title=mark.getAttribute('aria-label');
+    if(next.dataset.end!==String(last)){
+      next.dataset.end=String(last);
+      next.innerHTML=last?'回书架'+ic('library',16):'下一页'+ic('chevron-right',16);
+    }
+  }
+  const section=l.preview?'第'+(first+1)+'章':rdCurrentBook().noChapters?'全文':'第'+(rdSection(rdCurrentBook(),first).index+1)+'章';
+  let detail=(l.column+1)+' / '+l.count+' 屏';
+  if(!l.preview){
+    const {section:s}=rdBlock(rdCurrentBook(),first),chapterEnd=rdCurrentBook().chapters[s.index+1]?.start??total;
+    if(first!==s.start || end!==chapterEnd)detail='全书 '+rdPercent(rdCurrentBook())+'%';
+  }
+  pager.querySelector('[data-location]').textContent=section+' · '+detail;
 }
 function rdTurn(direction){
-  const body=document.querySelector('.rdPageStage > .rdReadBody,.rdPageStage > .wrPreviewWrap');
-  if(!body||!body.clientHeight||body.parentElement.querySelector('.rdLeaf'))return;
-  const preview=body.classList.contains('wrPreviewWrap');
-  if(preview && wrPreviewToc)return;
-  const {max,offset,step}=rdViewport(body);
-  let target=offset;
-  if(direction>0 && offset<max-1)target=Math.min(max,(Math.floor((offset+1)/step)+1)*step);
-  if(direction<0 && offset>1)target=Math.max(0,(Math.ceil((offset-1)/step)-1)*step);
-  const samePage=target!==offset;
-  let next;
-  if(!samePage){
-    if(preview){
-      const book=wrBook(),index=book.chapters.indexOf(wrChapter(book));
-      next=book.chapters[index+direction];
-    }else{
-      next=Number(body.dataset.page)+direction;
-      if(next<0||next>=rdCurrentBook().pageCount)return;
-    }
-    if(next==null)return;
-  }
-
+  const l=rdLayout;
+  if(!l || !l.width || l.body.parentElement.querySelector('.rdLeaf') || (l.preview && wrPreviewToc))return;
+  const column=l.column+direction,within=column>=0 && column<l.count;
+  const next=l.preview?wrBook().chapters[wrBook().chapters.indexOf(wrChapter())+direction]:
+    direction>0?Number(l.body.dataset.end):Number(l.body.dataset.first)-1;
+  if(!within && (l.preview?!next:next<0 || next>=rdCurrentBook().pageCount))return;
   const animate=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Reuse the old element on chapter changes. On a tall manuscript page, render
-  // only the turning sheet's reverse side rather than laying out the entire draft twice.
-  const face=animate && (!samePage || body.scrollHeight<12*body.clientHeight)
-    ? (samePage?body.cloneNode(true):body) : null;
-  let result=body;
-  if(samePage){
-    body.scrollTop=target;
-  }else{
-    if(preview)wrPreviewChapter(next.id);
-    else rdGoPage(next,'page_turn');
-    result=document.querySelector('.rdPageStage > .rdReadBody,.rdPageStage > .wrPreviewWrap');
-    if(!result)return;
-    if(direction<0)result.scrollTop=result.scrollHeight;
+  const face=animate && (!within || l.index.total<16000)?(within?l.body.cloneNode(true):l.body):null;
+  if(within)rdPlace(l,column);
+  else{
+    if(l.preview)wrPreviewChapter(next.id);
+    else rdGoPage(next);
+    if(!rdLayout)return;
+    rdPlace(rdLayout,direction<0?rdLayout.count-1:0);
   }
-  if(!preview){
-    rdDoScrollSave();
-    rdUpdatePager(result);
-    if(samePage)acUsage('page_turn');
-  }
+  rdSaveScreen(rdLayout);rdUpdatePager();
+  if(!l.preview)acUsage('page_turn');
   if(!animate)return;
   const leaf=document.createElement('div');
   leaf.className='rdLeaf '+(direction>0?'rdLeafForward':'rdLeafBack');
-  leaf.setAttribute('aria-hidden','true');
-  leaf.setAttribute('inert','');
-  if(face){
-    face.removeAttribute('data-book');face.removeAttribute('onscroll');
-    leaf.appendChild(face);
-  }
-  result.parentElement.appendChild(leaf);
-  if(face)face.scrollTop=offset;
-  const remove=()=>leaf.remove();
-  leaf.addEventListener('animationend',remove,{once:true});
-  setTimeout(remove,430);
+  leaf.setAttribute('aria-hidden','true');leaf.setAttribute('inert','');
+  if(face)leaf.appendChild(face);
+  rdLayout.body.parentElement.appendChild(leaf);
+  leaf.addEventListener('animationend',()=>leaf.remove(),{once:true});
+  setTimeout(()=>leaf.remove(),430);
 }
 function rdBindSwipe(body){
   let start=null;
@@ -364,11 +489,64 @@ function rdBindSwipe(body){
     }
   },options);
 }
+
+// A keyboard or accessibility service can reveal the same tools without tapping text.
+function rdToolsButton(){
+  return '<button type="button" class="rdToolsToggle" onclick="rdToggleTools()">阅读工具</button>';
+}
+function rdSyncTools(frame){
+  frame.classList.toggle('rdToolsHidden',!rdToolsShown);
+  frame.querySelector('.rdToolsToggle').setAttribute('aria-expanded',String(rdToolsShown));
+  Android.setReadingImmersive?.(!rdToolsShown);
+}
+function rdToggleTools(){
+  const frame=document.querySelector('.rdFocusReader');
+  if(!frame)return;
+  rdToolsShown=!rdToolsShown;
+  if(!rdToolsShown && frame.classList.contains('wrShelfReader') && wrPreviewToc){
+    wrTogglePreviewToc();
+    return;
+  }
+  rdSyncTools(frame);
+  rdReflow();
+}
+
+function rdBindToolsTap(body){
+  let down=null,allowClick=false;
+  body.addEventListener('pointerdown',event=>{
+    allowClick=false;
+    down=event.isPrimary && event.button===0 && !event.target.closest('button,a,input') &&
+      window.getSelection()?.isCollapsed!==false ? {id:event.pointerId,x:event.clientX,y:event.clientY,time:event.timeStamp,top:body.scrollTop}:null;
+  });
+  body.addEventListener('pointermove',event=>{
+    if(down && Math.hypot(event.clientX-down.x,event.clientY-down.y)>10)down=null;
+  });
+  body.addEventListener('pointercancel',()=>{down=null;allowClick=false;});
+  body.addEventListener('pointerup',event=>{
+    allowClick=down && down.id===event.pointerId && event.timeStamp-down.time<500 &&
+      Math.hypot(event.clientX-down.x,event.clientY-down.y)<=10 && Math.abs(body.scrollTop-down.top)<=2;
+    down=null;
+  });
+  body.addEventListener('click',event=>{
+    if((allowClick || event.detail===0) && !event.target.closest('button,a,input') &&
+       window.getSelection()?.isCollapsed!==false && !body.parentElement.querySelector('.rdLeaf'))rdToggleTools();
+    allowClick=false;
+  });
+}
+
+function rdChapterHeading(b,section,page,content){
+  if(b.noChapters || page!==section.start)return '';
+  // The EPUB's TOC may join several lines of title text that are already on the page.
+  const compact=value=>value.replace(/\s+/g,'');
+  const title=compact(section.title);
+  if(!title || compact(content).startsWith(title))return '';
+  return '<h1>'+rdEsc(section.title)+'</h1>';
+}
 function rdGoPage(page,action){
   const b=rdCurrentBook(),previous=rdLocation(b).page;
   if(!Number.isInteger(page)||page<0||page>=b.pageCount)return;
   rdState().positions[b.id]={page,offset:0};
-  rdNotice='';clearTimeout(rdScrollTask);rdSave();go(rdReaderId());
+  rdNotice='';rdSave();go(rdReaderId());
   if(action==='toc_jump' || (action==='page_turn' && previous!==page))acUsage(action);
 }
 function rdBack(id=rdCurrentRoute){
@@ -376,23 +554,26 @@ function rdBack(id=rdCurrentRoute){
   rdLeave('home');return true;
 }
 function rdToggleMark(){
-  rdDoScrollSave();
   const b=rdCurrentBook(),p=rdLocation(b),s=rdState(),marks=s.marks[b.id]||[];
-  const found=marks.some(m=>m.page===p.page);
-  s.marks[b.id]=found?marks.filter(m=>m.page!==p.page):[{page:p.page,offset:p.offset},...marks];
+  const match=m=>rdLayout?rdMarkOnScreen(m):m.page===p.page && (m.anchor||0)===p.anchor;
+  const found=marks.some(match);
+  const location=rdLayout?rdLayout.index.address(rdFirstCharacter(rdLayout)):p;
+  if(rdLayout && !found){
+    const at=rdFirstCharacter(rdLayout);
+    location.excerpt=Array.from(rdLayout.flow.textContent.slice(at,at+56)).slice(0,28).join('');
+  }
+  s.marks[b.id]=found?marks.filter(m=>!match(m)):[location,...marks];
   rdNotice=found?'已移除本页书签':'已添加本页书签';
   if(rdSave())acUsage(found?'bookmark_remove':'bookmark_add');
   else s.marks[b.id]=marks;
   go(rdReaderId());
 }
 function rdReader(){
-  const b=rdCurrentBook(),s=rdState(),p=rdLocation(b),sec=rdSection(b,p.page);
+  const b=rdCurrentBook(),s=rdState(),p=rdLocation(b),{first,end,section}=rdBlock(b,p.page);
   if(!s.positions[b.id]){s.positions[b.id]=p;rdSave();}
   const marked=(s.marks[b.id]||[]).some(m=>m.page===p.page);
-  let content='';try{content=rdText(b,p.page);}catch(e){}
-  const first=p.page===sec.start,heading=b.noChapters?b.title:sec.title;
-  return `<div class="rdReading ${rdSkin(s.theme)}"><div class="rdReadHead">${rdIco('arrow-left','回到书架','rdBack()')}<span>${rdEsc(b.title)}</span>${rdIco('bookmark',marked?'移除本页书签':'添加本页书签','rdToggleMark()',marked?'rdMarked':'')}</div>
-  <div class="rdPageStage"><div class="rdReadBody" data-book="${rdEsc(b.id)}" data-page="${p.page}" onscroll="rdScroll(this)"><div class="rdReadMeta"><span>${b.id===rdSampleBook.id?'示例试读 · ':''}${b.noChapters?'全文阅读':'第'+rdNumber(sec.index)+'章'}</span></div><h1 class="${first?'':'rdContinued'}">${rdEsc(heading)}</h1><div class="rdShortRule"></div><article class="rdTextBody" style="font-size:${s.size}px;line-height:${s.leading}">${content?content.split(/\n+/).filter(t=>t.trim()).map(t=>`<p>${rdEsc(t)}</p>`).join(''):'<p>此页无法读取。请重新导入原文件。</p>'}</article></div></div>
+  return `<div class="rdReading rdFocusReader ${rdSkin(s.theme)}">${rdToolsButton()}<div class="rdReadHead">${rdIco('arrow-left','回到书架','rdBack()')}<span>${rdEsc(b.title)}</span>${rdIco('bookmark',marked?'移除本页书签':'添加本页书签','rdToggleMark()',marked?'rdMarked':'')}</div>
+  <div class="rdPageStage"><div class="rdReadBody" data-book="${rdEsc(b.id)}" data-first="${first}" data-end="${end}"><div class="rdPageWindow"><article class="rdColumns rdTextBody" style="font-size:${s.size}px;line-height:${s.leading}">${rdStoredHtml(b,first,end,section)}</article></div></div></div>
   <div class="rdReadFoot">${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}<div class="rdPager"><button data-previous ${p.page===0?'disabled':''} onclick="rdTurn(-1)">${ic('chevron-left',16)}上一页</button><span data-location aria-live="polite">${p.page+1} / ${b.pageCount} 页</span><button data-next onclick="this.dataset.end==='true'?rdBack():rdTurn(1)">下一页${ic('chevron-right',16)}</button></div><div class="rdReadActions"><button onclick="rdLeave('toc')">${ic('list-tree',19)}目录</button><button onclick="rdLeave('bookmarks')">${ic('book-marked',19)}书签</button><button onclick="rdLeave('readSettings')">${ic('settings-2',19)}阅读设置</button></div></div></div>`;
 }
 function rdToc(){
@@ -402,11 +583,11 @@ function rdToc(){
 }
 function rdJumpMark(i){
   const b=rdCurrentBook(),mark=(rdState().marks[b.id]||[])[i];if(!mark)return;
-  rdState().positions[b.id]={page:mark.page,offset:mark.offset||0};rdNotice='';rdSave();go(rdReaderId());acUsage('bookmark_jump');
+  rdState().positions[b.id]={page:mark.page,anchor:mark.anchor||0,offset:mark.offset||0};rdNotice='';rdSave();go(rdReaderId());acUsage('bookmark_jump');
 }
 function rdBookmarks(){
   const b=rdCurrentBook(),marks=rdState().marks[b.id]||[];
-  return topbar('书签',rdReaderId())+`<div class="rdPad"><h2 class="rdH">《${rdEsc(b.title)}》的书签</h2>${marks.length?`<div class="rdList">${marks.map((m,i)=>rdChoice('bookmark',rdSection(b,m.page).title,'第 '+(m.page+1)+' 页','rdJumpMark('+i+')')).join('')}</div>`:`<div class="rdBlank">${ic('bookmark',32)}<h2>还没有书签</h2><p>点书页右上角的书签，标记想再读的位置。</p><button class="secondary rdWide" onclick="rdToggleMark()">标记当前页</button></div>`}</div>`;
+  return topbar('书签',rdReaderId())+`<div class="rdPad"><h2 class="rdH">《${rdEsc(b.title)}》的书签</h2>${marks.length?`<div class="rdList">${marks.map((m,i)=>rdChoice('bookmark',rdSection(b,m.page).title,m.excerpt||'第 '+(m.page+1)+' 页','rdJumpMark('+i+')')).join('')}</div>`:`<div class="rdBlank">${ic('bookmark',32)}<h2>还没有书签</h2><p>点书页右上角的书签，标记想再读的位置。</p><button class="secondary rdWide" onclick="rdToggleMark()">标记当前页</button></div>`}</div>`;
 }
 function rdSettings(){
   const s=rdState(),tones={paper:'纸白',mist:'薄雾',dark:'夜间'};
@@ -444,20 +625,24 @@ async function rdFind(value,more=false){
   if(rdSearchPage<b.pageCount)next.innerHTML='<button class="secondary rdWide" onclick="rdFind(rdNeedle,true)">继续查找</button>';
 }
 function rdAfterRender(id){
+  rdLayout?.observer?.disconnect();rdLayout=null;
   rdCurrentRoute=id;
   if(id!=='shelfSearch')rdShelfSearchCounted=false;
   if(rdPicking&&id!=='importBook')rdPickOwner=null;
   if(!['importReview','importEncoding','importProblem'].includes(id))rdReleasePending();
   if(id!=='bookSearch')rdSearchTurn++;
-  if(id==='reader'||id==='nightReader'){
-    const el=document.querySelector('.rdReadBody'),b=rdCurrentBook();
-    if(el){el.scrollTop=rdLocation(b).offset;rdUpdatePager(el);rdBindSwipe(el);}
+  const reading=id==='reader'||id==='nightReader'||(id==='preview' && wrPreviewBack==='home');
+  const frame=reading && document.querySelector('.rdFocusReader');
+  if(frame){
+    rdSyncTools(frame);
+    rdBindToolsTap(frame.querySelector('.rdPageStage > .rdReadBody,.rdPageStage > .wrPreviewWrap'));
+  }else Android.setReadingImmersive?.(false);
+  if(id==='reader'||id==='nightReader'||id==='preview'){
+    const body=document.querySelector('.rdPageStage > .rdReadBody,.rdPageStage > .wrPreviewWrap');
+    if(body)rdMount(body,id==='preview');
   }
-  if(id==='preview'){const el=document.querySelector('.rdPageStage > .wrPreviewWrap');if(el)rdBindSwipe(el);}
 }
-window.addEventListener('resize',()=>rdUpdatePager(document.querySelector('.rdPageStage > .rdReadBody')));
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')rdDoScrollSave();});
-window.addEventListener('pagehide',rdDoScrollSave);
+window.addEventListener('resize',()=>rdReflow());
 Object.assign(pages,{
   home:rdHome,shelfSearch:rdShelfSearch,shelfManage:rdManage,removeBook:rdRemovePage,
   importBook:rdImportPage,importReview:rdReview,importEncoding:rdEncodingPage,importDone:rdImportDone,importProblem:rdImportProblem,

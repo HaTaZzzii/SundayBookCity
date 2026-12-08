@@ -18,10 +18,10 @@ function topbar(title, back, right = '') {
 }
 
 function tabs(active) {
-    const items = [['home','library','书架'], ['studio','notebook-pen','写作'], ['me','user-round','我的']];
+    const items = [['home','library','书架'], ['studio','notebook-pen','写作'], ['friends','message-square','好友'], ['me','user-round','我的']];
     return '<nav class="tabbar" aria-label="底部导航">' + items.map(([id, icon, title]) =>
         '<button class="' + (id === active ? 'active' : '') + '" onclick="go(\'' + id +
-        '\')">' + ic(icon) + title + '</button>').join('') + '</nav>';
+        '\')">' + ic(icon) + title + (id==='friends' ? '<small class="soTabCount" hidden></small>' : '') + '</button>').join('') + '</nav>';
 }
 
 const publicPages = new Set(['splash','login','register','recover','recoveryCode']);
@@ -39,6 +39,8 @@ function go(id) {
         if (previous === 'preview') wrRestorePreviewPlace();
     }
     window.rdAfterRender?.(id);
+    window.arAfterRender?.(id);
+    window.soAfterRender?.(id);
     const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight'));
     Android.setBarsDark(dark);
     acVisit(id, previous);
@@ -49,13 +51,15 @@ function handleBack() {
     if (typeof rdBack === 'function' && rdBack(current)) return true;
     const back = document.querySelector('#screen .topbar .back, #screen .rdReadHead button:first-child');
     if (back) { back.click(); return true; }
-    if (current === 'me' || current === 'studio' || current === 'recoveryCode') {go('home'); return true;}
+    if (current === 'friends' || current === 'me' || current === 'studio' || current === 'recoveryCode') {go('home'); return true;}
     if (current === 'splash') {go(acSessionActive() ? 'home':'login'); return true;}
     return false;
 }
 
 // The OS can destroy this activity while its system document picker is visible.
 function capturePicker() {
+    const archive = window.arCapturePicker?.();
+    if (archive) return archive;
     return {
         owner: acLocalKey('saf-owner'),
         library: acLocalKey('reader-library'),
@@ -66,6 +70,7 @@ function capturePicker() {
 }
 
 function resumePicker(context) {
+    if (context?.archive) return window.arResumePicker?.(context) === true;
     if (!context || !acSessionActive() || context.owner !== acLocalKey('saf-owner')) return false;
     if (!context.write) return window.rdResumePicker?.(context.owner) !== false;
     if (context.write.owner !== acLocalKey(wrStorageKey)) return false;

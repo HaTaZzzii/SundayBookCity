@@ -28,6 +28,8 @@ function acLocalKey(key) {
 function acRefreshLibrary() {
   if (typeof rdSwitchUser === 'function') rdSwitchUser();
   if (typeof wrSwitchUser === 'function') wrSwitchUser();
+  window.soSwitchUser?.();
+  window.arSwitchUser?.();
 }
 function acSwitch(next) {
   acStore(acSessionKey, next);
@@ -57,18 +59,74 @@ function acGo(id) { acHint = ''; go(id); }
 function acOpenRecover(origin) { acRecoverBack = origin; acGo('recover'); }
 function acOpenLogout(origin) { acLogoutBack = origin; acGo('logout'); }
 
+const acErasureKey=acSessionKey+'.erasure';
+function acCompleteErasure(record) {
+  const {id,name,localSalt}=record;
+  const scope=acBase?'remote.'+id:'device.'+name;
+  const users=acBase?null:acRead(acUserKey,{});
+  if(users?.[name] && users[name].salt!==localSalt) throw Error('账号状态已改变，请重新登录。');
+  const currentOwner=acSession && (acBase ? acSession.id===id : acSession.name===name);
+  if(currentOwner){acStore(acSessionKey,null);acSession=null;}
+  try {
+    if(!Android.eraseAccountData(scope)) throw Error('本机资料尚未清理完成，请重新打开应用。');
+    if(users && Object.hasOwn(users,name)) {delete users[name];acStore(acUserKey,users);}
+  } finally {
+    if(currentOwner)acRefreshLibrary();
+  }
+  acPendingRecovery.delete(id);
+  acOpenedAccounts.delete(id);
+  acStore(acErasureKey,null);
+}
+function acResumeErasure(){
+  const saved=acRead(acErasureKey,null);
+  if(saved) acCompleteErasure(saved);
+}
+function acEraseSession(session,localSalt) {
+  const record={id:session.id,name:session.name,localSalt};
+  acStore(acErasureKey,record);
+  const wasCurrent=acSession===session;
+  try { acCompleteErasure(record); }
+  catch (error) {
+    if(wasCurrent && !acSession){acHint=error.message;go('login');}
+    throw error;
+  }
+  if(wasCurrent){acRecovery='';acLoginName='';acHint='账号已注销。';go('login');}
+}
+function acDeleteAccount(form) {
+  return acSubmit(form,async()=>{
+    const session=acSession, password=form.elements.password.value;
+    if(!session || !acSessionActive()) throw Error('请重新登录后注销账号。');
+    if(!form.elements.acknowledge.checked) throw Error('请先确认已了解注销后的影响。');
+    if(acBase) {
+      await acApi('account/delete',{name:session.name,password},session);
+      acEraseSession(session);
+    } else {
+      const row=acRead(acUserKey,{})[session.name];
+      const secret=row && await acProof(password,row.salt);
+      if(!form.isConnected || session!==acSession)return;
+      if(!row || secret!==acRead(acUserKey,{})[session.name]?.password) throw Error('当前密码不正确。');
+      acEraseSession(session,row.salt);
+    }
+  });
+}
+
 async function acApi(path, body, session = null) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (session) headers.Authorization = 'Bearer ' + session.token;
-  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), path.startsWith('drafts/') ? 120000 : 10000);
   try {
     const response = await fetch(acBase + '/api/' + path, {
       method:body === undefined ? 'GET':'POST', headers, body:JSON.stringify(body), signal:controller.signal, cache:'no-store', credentials:'omit', redirect:'error'
     });
     const result = await response.json();
     if (!response.ok) {
-      if (session && session === acSession && [401,403].includes(response.status)) {
+      if (session && response.status===410 && result.error==='账号已注销。') {
+        acEraseSession(session);
+        throw Object.assign(new Error(result.error),{status:410});
+      }
+      if (session && session === acSession && (response.status===401 || (response.status===403 && result.error==='账号已停用。'))) {
         acSwitch(null); acHint = result.error || '登录状态已失效。'; go('login');
       }
       throw Object.assign(new Error(result.error || '请求未完成。'), {status:response.status});
@@ -92,6 +150,7 @@ async function acSubmit(form, run) {
 }
 function acSignIn(form) {
   return acSubmit(form, async () => {
+    acResumeErasure();
     const name = form.elements.user.value.trim().toLowerCase(), password = form.elements.password.value;
     let next;
     if (acBase) {
@@ -113,6 +172,7 @@ function acSignIn(form) {
 }
 function acSignUp(form) {
   return acSubmit(form, async () => {
+    acResumeErasure();
     const name = form.elements.user.value.trim().toLowerCase(), password = form.elements.password.value;
     if (!/^[a-z0-9_]{4,24}$/.test(name) || ['constructor','prototype','__proto__'].includes(name)) throw new Error('请用 4–24 位字母、数字或下划线设置账号。');
     if (password.length < 8 || password.length > 96) throw new Error('请设置 8–96 位密码。');
@@ -141,6 +201,7 @@ function acSignUp(form) {
 }
 function acReset(form) {
   return acSubmit(form, async () => {
+    acResumeErasure();
     const name = form.elements.user.value.trim().toLowerCase(), recovery = form.elements.recovery.value.trim().toUpperCase();
     const password = form.elements.password.value;
     if (password.length < 8 || password.length > 96) throw new Error('请设置 8–96 位新密码。');
@@ -158,13 +219,18 @@ function acReset(form) {
     acLoginName = name; acSwitch(null); acHint = '密码已更新，请用新密码登录。'; go('login');
   });
 }
-function acLogout() {
-  const old = acSession;
+async function acLogout(button) {
+  if(button?.disabled)return;
+  const old = acSession, page=current;
+  if(button){button.disabled=true;button.textContent='正在核对…';}
   try {
+    if(window.drBeforeLogout && !(await drBeforeLogout()))return;
+    if(acSession!==old || current!==page)return;
     acLoginName = acCurrent(); acRecovery = ''; acSwitch(null);
     acHint = '已退出登录。'; go('login');
     if (acBase && old) acApi('logout',{},old).catch(() => {});
   } catch (e) { acHint = e.message; }
+  finally { if(button?.isConnected){button.disabled=false;button.textContent='确认退出';} }
 }
 const acUsageActions = new Set([
   'app_open','shelf_search','shelf_filter','shelf_sort','book_remove','import_start','encoding_change',
@@ -306,7 +372,10 @@ function acCheckSession() {
   acApi('session',undefined,acSession).catch(() => {});
   acScheduleFlush(0);
 }
-document.addEventListener('DOMContentLoaded', () => { acRefreshLibrary(); acCheckSession(); });
+document.addEventListener('DOMContentLoaded', () => {
+  try {acResumeErasure();} catch(e) {acHint=e.message;}
+  acRefreshLibrary(); acCheckSession();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) acCheckSession(); });
 window.addEventListener('online',acCheckSession);
 function acShelfCount() { return typeof rdEntries === 'function' ? rdEntries().length : 0; }
@@ -327,7 +396,8 @@ function acTrash(origin){
   if(typeof wrOpenTrash === 'function') wrOpenTrash(origin); else acGo('trash');
 }
 function acRow(icon,title,target,detail='',origin=''){
-  const action = target==='trash' ? "acTrash('"+(origin||'me')+"')" : "acGo('"+target+"')";
+  const action = target==='trash' ? "acTrash('"+(origin||'me')+"')" :
+    target==='logout' ? "acOpenLogout('"+(origin||'me')+"')" : "acGo('"+target+"')";
   return '<button class="ac-row" onclick="'+action+'"><span class="ac-rowicon">'+ic(icon,20)+'</span><span>'+title+'</span><small>'+acEsc(detail)+'</small>'+ic('chevron-right',16)+'</button>';
 }
 function acTitle(title,subtitle){return '<div class="ac-title"><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'</div>';}
@@ -350,22 +420,29 @@ function acMePage() {
     </div>
     <section class="ac-services">
       <h2>书房服务</h2>
-      ${acRow('hard-drive','本机存储','storage','书库与备份')}
-      ${acRow('trash-2','回收站','trash')}
+      ${acBase ? acRow('archive','书库同步','archiveSettings') : ''}
       ${acRow('message-square','意见反馈','feedback')}
+      ${acRow('log-out','退出登录','logout')}
+      ${acRow('user-round','注销账号','deleteAccount')}
     </section>
-    <button type="button" class="ac-signout" onclick="acOpenLogout('me')">${ic('log-out',17)}退出登录</button>
   </main>${tabs('me')}`;
 }
 Object.assign(pages,{
   splash:()=>'<button class="ac-splash" aria-label="进入周末读书" onclick="go(acSessionActive()?\'home\':\'login\')">'+acBrand('ac-splashmark')+'<span class="ac-splashfoot">轻点进入 '+ic('arrow-right',14)+'</span></button>',
   login:()=>'<main class="pagebody ac-auth ac-login">'+acBrand('ac-loginmark')+acTitle('登录周末读书',(acBase?'登录后，继续读书或写作。':'使用本机账号，继续读书或写作。'))+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
-  register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'注册后可在联网设备上验证账号。书稿保存在本机。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账号',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
+  register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'自创作品会自动保存到运营后台，换设备登录后可继续写作。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账号',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
   recoveryCode:()=>'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('key-round',26)+'</div>'+acTitle('保存你的恢复码','忘记密码时，用账号和这组恢复码重设密码。')+'<div class="ac-code">'+acEsc(acRecovery)+'</div><p class="ac-note">请抄下或截图保存，离开此页后将隐藏恢复码。</p><button class="primary ac-full ac-submit" onclick="acRecovery=\'\';acGo(\'home\')">已保存，进入书架</button></main>',
   recover:()=>topbar('找回密码',acRecoverBack)+'<main class="pagebody ac-auth">'+acTitle('重设密码','使用注册时保存的恢复码验证身份。')+'<form onsubmit="event.preventDefault();acReset(this)">'+acField('user','账号',{value:acLoginName,complete:'username',max:24})+acField('recovery','恢复码',{placeholder:'输入保存的四组字符',max:24})+acField('password','新密码',{placeholder:'设置至少 8 位新密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">重设密码</button></form></main>',
   me:acMePage,
-  account:()=>topbar('账号信息','me')+'<main class="pagebody ac-detail"><div class="ac-profile ac-noclick"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>当前登录账号</small></span></div><dl class="ac-dl"><div><dt>账号</dt><dd>'+acEsc(acCurrent())+'</dd></div><div><dt>登录方式</dt><dd>账号密码</dd></div></dl>'+(acBase?'<p class="ac-note">运营后台会记录此账号使用功能的时间、操作类别，以及导入或导出失败时的错误类型。书名、搜索词和正文保存在本机。</p>':'')+'<button class="ac-row ac-plainrow" onclick="acOpenRecover(\'account\')"><span>重设密码</span>'+ic('chevron-right',16)+'</button><button class="secondary ac-full ac-submit" onclick="acOpenLogout(\'account\')">退出登录</button></main>',
-  logout:()=>topbar('退出登录',acLogoutBack)+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('log-out',26)+'</div>'+acTitle('退出当前账号？','书架、阅读进度和草稿将保留在这台设备。再次登录 '+acEsc(acCurrent())+' 即可继续。')+'<button class="primary ac-full ac-submit" onclick="acLogout()">确认退出</button><button class="secondary ac-full ac-follow" onclick="acGo(acLogoutBack)">留在这里</button></main>',
+  deleteAccount:()=>topbar('注销账号','me')+'<main class="pagebody ac-auth">'+
+    acTitle('永久注销账号','将删除账号 <strong>'+acEsc(acCurrent())+'</strong> '+(acBase?
+      '的云端书稿、同步书库、好友关系和聊天记录，并清除本机账号资料。好友已经另存的文件和书籍副本仍由对方保管。':
+      '的登录资料、书架、阅读进度和创作草稿。已导出到手机的文件会保留。'))+
+    '<form onsubmit="event.preventDefault();acDeleteAccount(this)">'+acField('password','验证当前密码',{password:true,complete:'current-password'})+
+    '<label class="ac-delete-ack"><input type="checkbox" name="acknowledge" required>我了解注销后无法恢复账号和作品</label>'+acAlert()+
+    '<button type="submit" class="primary ac-full ac-delete-submit">确认永久注销</button><button type="button" class="secondary ac-full ac-follow" onclick="acGo(\'me\')">保留账号</button></form></main>',
+  account:()=>topbar('账号信息','me')+'<main class="pagebody ac-detail"><div class="ac-profile ac-noclick"><span class="ac-avatar">'+ic('user-round',26)+'</span><span><strong>'+acEsc(acLabel())+'</strong><small>当前登录账号</small></span></div><dl class="ac-dl"><div><dt>账号</dt><dd>'+acEsc(acCurrent())+'</dd></div><div><dt>登录方式</dt><dd>账号密码</dd></div></dl>'+(acBase?'<p class="ac-note">运营后台会记录此账号使用功能的时间、操作类别，以及导入或导出失败时的错误类型。好友聊天与发送的文件会保存在服务端。创作作品自动保存到运营后台，换设备后使用同一账号可取回并编辑。导入图书可在「我的 → 书库同步」设置归档。</p>':'')+'<button class="ac-row ac-plainrow" onclick="acOpenRecover(\'account\')"><span>重设密码</span>'+ic('chevron-right',16)+'</button>'+acRow('log-out','退出登录','logout','','account')+'</main>',
+  logout:()=>topbar('退出登录',acLogoutBack)+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('log-out',26)+'</div>'+acTitle('退出当前账号？',acBase?'已存云端的作品可以在其他设备登录 '+acEsc(acCurrent())+' 后继续编辑。退出前会尝试保存待同步的书稿。':'书架、阅读进度和草稿会保留在这台设备，再次登录同一账号即可继续。')+'<button class="primary ac-full ac-submit" onclick="acLogout(this)">确认退出</button><button class="secondary ac-full ac-follow" onclick="acGo(acLogoutBack)">留在这里</button></main>',
   storage:()=>topbar('本机存储','me')+'<main class="pagebody ac-detail"><div class="ac-storagehead"><span class="ac-storageico">'+ic('hard-drive',27)+'</span><div><h1>本机书库</h1><p>归属账号 '+acEsc(acCurrent())+'</p></div></div><div class="ac-group"><h2>资料管理</h2>'+acRow('book-open','书架藏书','home',acShelfCount()+' 本')+acRow('notebook-pen','我的草稿','studio')+acRow('archive','作品备份','wrBackup')+acRow('trash-2','回收站','trash','','storage')+'</div><p class="ac-note">书和草稿保存在当前设备。换账号会打开各自的书库，清除应用数据会移除本机资料。</p></main>',
   feedback:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth">'+acTitle('写下你的反馈','遇到问题时，请说明你刚才在哪一页、做了什么操作。')+'<form onsubmit="event.preventDefault();acSendFeedback(this)"><label class="ac-field" for="ac-category">反馈类型</label><select class="ac-select" name="category" id="ac-category"><option>使用问题</option><option>功能建议</option><option>其他</option></select><label class="ac-field" for="ac-feedback">反馈内容</label><textarea class="ac-textarea" name="feedback" id="ac-feedback" placeholder="请输入反馈内容" maxlength="500" required oninput="acNode(\'count\').textContent=this.value.length+\' / 500\'"></textarea><div class="ac-count" id="ac-count">0 / 500</div>'+acAlert()+'<button class="primary ac-full ac-submit" type="submit">提交反馈</button></form></main>',
   feedbackDone:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('check',26)+'</div>'+acTitle('已记录反馈',acFeedbackStatus)+'<button class="primary ac-full ac-submit" onclick="acGo(\'me\')">返回我的</button></main>'

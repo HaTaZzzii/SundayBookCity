@@ -13,5 +13,6 @@ fi
 classes=$(mktemp -d)
 trap 'rm -rf "$classes"' EXIT
 "${JAVA_HOME:+$JAVA_HOME/bin/}javac" -encoding UTF-8 -cp "$JSON_JAR" -d "$classes" \
-  "$root/app/src/main/java/cn/aisunna/weekend/BookImporter.java" "$root/tests/BookImportCompatibility.java"
-"${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$classes:$JSON_JAR" BookImportCompatibility
+  "$root/app/src/main/java/cn/aisunna/weekend/StaticSvgCover.java" "$root/app/src/main/java/cn/aisunna/weekend/BookImporter.java" \
+  "$root/app/src/main/java/cn/aisunna/weekend/ManuscriptEpub.java" "$root/tests/BookImportCompatibility.java"
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" -Dtest.assets="$root/app/src/main/assets" -cp "$classes:$JSON_JAR" BookImportCompatibility
