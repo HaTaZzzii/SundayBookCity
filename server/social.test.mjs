@@ -134,3 +134,30 @@ test('file grants follow a single friendship generation and a resource snapshot 
   assert.equal(social.canDownload(b,id),false);
   assert.throws(()=>api(a,messages(b),payload),err=>err.status===409);
 });
+
+test('申请满七天失效，双方均可重发，旧请求不能同意新申请',t=>{
+  const {a,b,db,api,request}=setup(t);
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-01T10:00:00Z')});
+  const first=request(a,b);
+  t.mock.timers.tick(7*86400000-1);
+  assert.equal(api(b,'friends').incoming[0].requestId,first);
+  t.mock.timers.tick(1);
+  for(const user of [a,b]){
+    const rows=api(user,'friends');
+    assert.equal(rows.incoming.length+rows.outgoing.length,0);
+    assert.equal(rows.expired[0].id,user===a?b:a);
+  }
+  assert.equal(api(b,'search?account=alice').user.relation,'none');
+  for(const action of ['accept','decline'])
+    assert.throws(()=>api(b,'requests/'+first+'/'+action,{}),/已过期/);
+  const next=request(a,b);
+  assert.notEqual(first,next);
+  assert.throws(()=>api(b,'requests/'+first+'/accept',{}),{status:409});
+  assert.equal(api(b,'friends').expired.length,0);
+  t.mock.timers.tick(7*86400000);
+  const reverse=request(b,a);
+  api(a,'requests/'+reverse+'/accept',{});
+  t.mock.timers.tick(8*86400000);
+  assert.equal(api(a,'friends').friends.length,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM social_connections WHERE status='pending'").get().n,0);
+});

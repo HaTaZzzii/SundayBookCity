@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const prefix = '/api/social/';
 const pageSize = 50;
+const requestLifetime = 7 * 24 * 60 * 60 * 1000;
+function expiredRequest(row,now=Date.now()) {
+  return row?.status==='pending' && Date.parse(row.created)+requestLifetime<=now;
+}
 
 function requireValue(condition, status, message) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -87,12 +91,13 @@ export function createSocial(db, {shareableResource}) {
     const link = connection(me,user.id);
     let relation = 'none';
     if (user.id === me) relation = 'self';
+    else if (expiredRequest(link)) return {user:{...user,relation:'none',expired:true,requestId:null}};
     else if (link?.status === 'friend') relation = 'friend';
     else if (link) relation = link.requester === me ? 'outgoing' : 'incoming';
     return {user:{...user,relation,requestId:link?.status === 'pending' ? link.id : null}};
   }
   function listFriends(me) {
-    const rows = query(`SELECT c.id AS request_id,c.status,c.requester,u.id,u.name,u.displayName,u.avatarVersion,m.*,
+    const rows = query(`SELECT c.id AS request_id,c.created,c.status,c.requester,u.id,u.name,u.displayName,u.avatarVersion,m.*,
         (SELECT COUNT(*) FROM social_messages unread
          WHERE unread.connection_id=c.id AND unread.message_id > CASE WHEN c.low_user=? THEN c.low_read ELSE c.high_read END
            AND unread.sender_id != ?) AS unread
@@ -100,17 +105,19 @@ export function createSocial(db, {shareableResource}) {
       LEFT JOIN social_messages m ON m.message_id=(SELECT MAX(message_id) FROM social_messages WHERE connection_id=c.id)
       WHERE (c.low_user=? OR c.high_user=?) AND c.status IN ('pending','friend') AND u.enabled=1
       ORDER BY m.message_id DESC,c.created DESC,u.name`).all(me,me,me,me,me);
-    const friends=[], incoming=[], outgoing=[];
+    const friends=[], incoming=[], outgoing=[], expired=[], now=Date.now();
     for (const row of rows) {
       const reader = {id:row.id,name:row.name,displayName:row.displayName,avatarVersion:row.avatarVersion};
       if (row.status === 'friend') {
         friends.push({...reader,lastMessage:row.message_id ? message(row) : null,unread:row.unread});
+      } else if (expiredRequest(row,now)) {
+        expired.push(reader);
       } else {
         const list = row.requester === me ? outgoing : incoming;
         list.push({...reader,requestId:row.request_id});
       }
     }
-    return {friends,incoming,outgoing};
+    return {friends,incoming,outgoing,expired};
   }
   function requestFriend(me, body) {
     checkBody(body,['userId']);
@@ -119,10 +126,12 @@ export function createSocial(db, {shareableResource}) {
     return transaction(() => {
       requireValue(enabled(peer),404,'未找到此账号。');
       // Opposing requests leave the first invitation pending for explicit acceptance.
-      if (!connection(me,peer)) {
-        query(`INSERT INTO social_connections(id,low_user,high_user,requester,status,created)
+      // Retire an expired invitation atomically. A stale approval cannot accept its replacement.
+      const link=connection(me,peer);
+      if (expiredRequest(link)) query("UPDATE social_connections SET status='removed' WHERE id=?").run(link.id);
+      else if (link) return {ok:true};
+      query(`INSERT INTO social_connections(id,low_user,high_user,requester,status,created)
           VALUES(?,?,?,?,'pending',?)`).run(randomUUID(), ...[me,peer].sort(), me, new Date().toISOString());
-      }
       return {ok:true};
     });
   }
@@ -130,6 +139,7 @@ export function createSocial(db, {shareableResource}) {
     return transaction(() => {
       const row=query('SELECT * FROM social_connections WHERE id=? AND (low_user=? OR high_user=?) AND requester != ?').get(id,me,me,me);
       requireValue(row && enabled(row.requester),404,'好友申请不存在。');
+      requireValue(!expiredRequest(row),409,'好友申请已过期，请重新申请。');
       const next = action === 'accept' ? 'friend' : 'declined';
       requireValue(row.status === 'pending' || row.status === next,409,'这条好友申请已处理。');
       if (row.status === 'pending') query('UPDATE social_connections SET status=? WHERE id=?').run(next,id);

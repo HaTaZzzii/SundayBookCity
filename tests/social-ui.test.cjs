@@ -15,6 +15,7 @@ function chat(){
   },addEventListener(){},clearTimeout(){},setTimeout(){},acSession:{id:'me'},acBase:'http://test.invalid',acSessionActive:()=>true,
   pages:{},current:'friends',ic:()=>'',acEsc:text=>String(text??'').replaceAll('<','&lt;'),acApi:async(p,b)=>{requests.push({p,b});return {};},
   go(page){ctx.current=page;ctx.soAfterRender(page);}};
+  ctx.pfSelf=()=>({...ctx.acSession,name:'我',avatarVersion:'self'});
   ctx.pfDisplayName=user=>user.displayName||user.name;
   ctx.pfAvatar=(user,cls)=>'<span class="'+cls+'" data-version="'+(user.avatarVersion||'')+'"></span>';
   ctx.pfHydrate=()=>{};
@@ -208,4 +209,63 @@ test('own manuscript messages allow file saving while only the recipient can add
   await ctx.soReceive({dataset:{message:'5'}},'save');
   await ctx.soReceive({dataset:{message:'6'}},'shelf');
   assert.deepEqual(calls,[['save',undefined],['shelf',6]]);
+});
+
+test('expired invitations do not count as unread and can be renewed only for a listed peer',async()=>{
+  const {ctx,get}=chat();
+  const user={name:'reader',id:'expired-peer'};
+  const badge={setAttribute(){}};
+  ctx.document.querySelector=()=>badge;
+  ctx.current='friends';
+  let sent;
+  ctx.acApi=async(path,body)=>{
+    if(path==='social/requests'){sent=body.userId;return {};}
+    return {incoming:[],outgoing:sent?[user]:[],expired:sent?[]:[user],friends:[]};
+  };
+  await ctx.soLoadDirectory(get('soGeneration'));
+  assert.equal(badge.hidden,true);
+  assert.match(ctx.soRows(),/已过期.*重新申请/);
+  assert.doesNotMatch(ctx.soRows(),/soDecide/);
+  await ctx.soReapply({dataset:{id:'other'}});assert.equal(sent,undefined);
+  await ctx.soReapply({dataset:{id:user.id}});assert.equal(sent,user.id);
+  assert.match(ctx.soRows(),/等待对方同意/);assert.doesNotMatch(ctx.soRows(),/已过期/);
+});
+
+test('chat uses avatars, gaps between adjacent messages and recomputes separators after loading history',()=>{
+  const {ctx}=chat();
+  const at=(id,seconds,senderId='peer')=>({...msg(id),senderId,created:new Date(1767200000000+seconds*1000).toISOString()});
+  const stamps=()=>ctx.soStream().match(/class="soStamp"/g)?.length;
+  ctx.soMerge([at(2,50),at(3,949,'me'),at(4,1849)],'initial');
+  assert.equal(stamps(),2);
+  ctx.soMerge([at(1,0)],'older');assert.equal(stamps(),2);
+  ctx.soMerge([at(5,2750)],'new');assert.equal(stamps(),3);
+  assert.equal(ctx.soStream().match(/class="soAvatar"/g).length,5);
+  assert.match(ctx.soStream(),/soMine[^]*data-version="self"/);
+  assert.doesNotMatch(ctx.soStream(),/我 · |书友 · /);
+  const book=ctx.soMessage({...msg(7,'附言'),resource:{format:'epub',id:'r',filename:'溪边.EPUB',size:1024,author:'小林'}});
+  assert.match(book,/soBookCard[^]*附言[^]*data-cover="r"[^]*溪边[^]*小林[^]*EPUB · 1 KB/);
+  assert.doesNotMatch(book,/溪边.EPUB/);
+  assert.doesNotMatch(ctx.soMessage({...msg(8),resource:{format:'file',filename:'笔记.pdf',size:12}}),/soJacket|加入书架/);
+});
+
+test('book previews share a request, ignore detached messages and never reuse a previous account’s cover',async()=>{
+  const {ctx}=chat();
+  const jacket=()=>({dataset:{cover:'resource'},isConnected:true,style:{}});
+  let finish,calls=0;
+  ctx.acApi=path=>{
+    assert.equal(path,'resources/resource/cover');
+    calls++;
+    return new Promise(resolve=>{finish=resolve;});
+  };
+  const first=jacket(),second=jacket();
+  const pending=Promise.all([ctx.soShowCover(first),ctx.soShowCover(second)]);
+  first.isConnected=false;finish({color:'#ba9c65'});await pending;
+  assert.equal(calls,1);assert.equal(first.style.backgroundColor,undefined);
+  assert.equal(second.style.backgroundColor,'#ba9c65');
+  ctx.soSwitchUser();ctx.acSession={id:'other'};
+  const third=jacket(),again=ctx.soShowCover(third);
+  assert.equal(calls,2);
+  ctx.soSwitchUser();ctx.acSession={id:'another'};
+  finish({color:'#ba9c65'});await again;
+  assert.equal(third.style.backgroundColor,undefined);
 });

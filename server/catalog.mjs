@@ -36,6 +36,41 @@ function attribute(tag,name) {
     return {'&amp;':'&','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>'}[s];
   });
 }
+// Use only entries inside the EPUB. Never serve arbitrary SVG, markup or external links.
+export function epubCover(bytes) {
+  const files=epubFiles(bytes,{maxBytes:48*MiB,maxExpanded:128*MiB,allowComment:true});
+  const xml=xmlText(files.read('META-INF/container.xml',MiB));
+  const root=xml.match(/<(?:[\w.-]+:)?rootfile\s[^>]*>/i);
+  const path=attribute(root?.[0]||'','full-path');
+  if(!path)return {};
+  const opf=xmlText(files.read(path,MiB));
+  let coverId;
+  for(const [tag] of opf.matchAll(/<(?:[\w.-]+:)?meta\s[^>]*>/gi)) {
+    if(attribute(tag,'name')?.toLowerCase()==='cover')coverId=attribute(tag,'content');
+  }
+  let best=0,entry='';
+  for(const [tag] of opf.matchAll(/<(?:[\w.-]+:)?item\s[^>]*>/gi)) {
+    const id=attribute(tag,'id'),href=attribute(tag,'href')?.split('#')[0];
+    if(!href || !id || !attribute(tag,'media-type')?.startsWith('image/'))continue;
+    const priority=attribute(tag,'properties')?.split(/\s+/).includes('cover-image')?3:
+      id===coverId?2:/^cover(?:-?image)?$/i.test(id) || /(?:^|\/)cover\.[^/]+$/i.test(href)?1:0;
+    if(priority<=best)continue;
+    let decoded=href;
+    try{decoded=decodeURIComponent(href);}catch{}
+    const name=[decoded,href].map(value=>posix.join(posix.dirname(path),value)).find(files.has);
+    if(name){entry=name;best=priority;}
+  }
+  if(!entry)return {};
+  const image=files.read(entry,2*MiB);
+  const type=image.subarray(0,3).toString('hex')==='ffd8ff'?'jpeg':
+    image.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'png':
+    image.toString('latin1',0,4)==='RIFF' && image.toString('latin1',8,12)==='WEBP'?'webp':'';
+  if(type)return {image:'data:image/'+type+';base64,'+image.toString('base64')};
+  // Recreate the app's built-in vector jacket with its original paper color.
+  const color=/<rect width="360" height="510" fill="(#[a-f0-9]{6})"/i.exec(image.toString('utf8',0,1024))?.[1];
+  return color?{color}:{};
+}
+
 function inspect(fd,size,format) {
   const bytes=Buffer.allocUnsafe(size);
   for(let off=0;off<size;) {

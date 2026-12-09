@@ -98,8 +98,11 @@ function pfRefresh(){
   const session=acSession,revision=pfRevision;
   const request=acApi('profile',undefined,session).then(data=>{
     if(session!==acSession || revision!==pfRevision)return;
+    const previousAvatar=pfSelf().avatarVersion;
     pfAccept(data);
-    if(current==='editProfile' && pfDraft){
+    if(current==='friendChat' && previousAvatar!==pfRecord.avatarVersion){
+      soMerge([],'profile');
+    }else if(current==='editProfile' && pfDraft){
       if(!pfDraft.typed){
         pfDraft.name=pfRecord.displayName;
         const field=document.getElementById('pf-name');if(field)field.value=pfDraft.name;
@@ -198,7 +201,7 @@ async function pfSave(form){
 }
 function pfAfterRender(id,previous){
   if(previous==='editProfile' && id!==previous)pfDraft=null;
-  if(['me','account','editProfile'].includes(id) && previous!==id)pfRefresh();
+  if(['me','account','editProfile','friendChat'].includes(id) && previous!==id)pfRefresh();
   pfHydrate();
 }
 window.addEventListener('online',()=>{

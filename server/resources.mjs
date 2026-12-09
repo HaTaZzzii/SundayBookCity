@@ -4,7 +4,7 @@ import { mkdtemp, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
-import { createCatalog } from './catalog.mjs';
+import { createCatalog, epubCover } from './catalog.mjs';
 
 const MiB = 1024 * 1024;
 const chunkSize = 256 * 1024;
@@ -231,6 +231,22 @@ export function createResources(db, isShared) {
     const items=db.prepare('SELECT * FROM ('+source+') ORDER BY pushedAt DESC,id DESC LIMIT ? OFFSET ?').all(...args,pageSize,(actual-1)*pageSize);
     return {items,total,page:actual,pageSize};
   }
+  const covers=new Map();
+  function cover(id,userId,canDownload) {
+    const row=get("SELECT owner,digest,size FROM archive_resources WHERE id=? AND format='epub'",id);
+    check(row && (row.owner===userId || canDownload(userId,id)),404,'文件不存在或无权访问。');
+    if(covers.has(row.digest))return covers.get(row.digest);
+    const bytes=Buffer.alloc(row.size);
+    let offset=0;
+    for(const part of db.prepare('SELECT bytes FROM archive_chunks WHERE digest=? ORDER BY seq').iterate(row.digest)){
+      bytes.set(part.bytes,offset);offset+=part.bytes.length;
+    }
+    let result={};
+    try{result=epubCover(bytes);}catch{/* A missing or corrupt jacket should not prevent sharing. */}
+    if(covers.size>=12)covers.delete(covers.keys().next().value);
+    covers.set(row.digest,result);
+    return result;
+  }
   async function download(res,id,userId,canDownload,admin=false,systemBook=false) {
     let row;
     if(systemBook) row=catalog.download(null,id);
@@ -267,5 +283,5 @@ export function createResources(db, isShared) {
       else { reading.delete(digest); pruneBlob(digest); }
     }
   }
-  return {catalog,upload,shareableResource,prepareShare,list,personalShelf,download,sweep,eraseOwner};
+  return {catalog,upload,shareableResource,prepareShare,list,personalShelf,cover,download,sweep,eraseOwner};
 }

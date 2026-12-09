@@ -383,6 +383,11 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         authenticated(req);
         return send(res,200,{resource:resources.prepareShare(session.id,prepareShare[1])});
       }
+      const cover=path.match(/^\/api\/resources\/([a-f0-9-]{36})\/cover$/);
+      if(method==='GET' && cover) {
+        rateLimit('book-cover:'+session.id,120);
+        return send(res,200,resources.cover(cover[1],session.id,social.canDownload));
+      }
       const download=path.match(/^\/api\/resources\/([a-f0-9-]{36})\/download$/);
       if(method==='GET' && download) return await resources.download(res,download[1],session.id,social.canDownload);
       if(path.startsWith('/api/social/')) {
