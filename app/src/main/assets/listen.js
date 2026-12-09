@@ -82,12 +82,11 @@ function wkListenOpen(continueVoice='') {
     <input type="range" aria-label="朗读位置" min="0" max="${Math.max(0,items.length-1)}" value="${index}"
       onchange="wkListenSeek(Number(this.value))">
     <div class="wkListenControls">
-      <label class="wkListenSelect"><select aria-label="朗读音色" onchange="wkListenChoose(this.value)"></select>${ic('chevron-down',13)}</label>
+      <button type="button" class="wkListenSelect" data-wk-voice aria-haspopup="dialog" onclick="wkListenPickVoice()"><span></span>${ic('chevron-down',14)}</button>
       <button data-wk-prev aria-label="上一句" onclick="wkListenSeek(wkListen.index-1)">${ic('listenPrev',19)}</button>
       <button data-wk-main onclick="wkListenToggle()"></button>
       <button data-wk-next aria-label="下一句" onclick="wkListenNext()">${ic('listenNext',19)}</button>
-      <label class="wkListenSelect"><select aria-label="朗读速度" onchange="wkListenRate(Number(this.value))">
-      ${wkListenRates.map(r=>'<option value="'+r+'" '+(s.rate===r?'selected':'')+'>'+r+'×</option>').join('')}</select>${ic('chevron-down',13)}</label>
+      <button type="button" class="wkListenSelect" data-wk-rate aria-haspopup="dialog" onclick="wkListenPickRate()"><span></span>${ic('chevron-down',14)}</button>
     </div>
     ${layout.draft ? `<button type="button" data-wk-edit hidden onclick="wkListenEditSentence()">${ic('notebook-pen',16)}修改此句</button>` : ''}
     <p data-wk-help></p>`;
@@ -96,7 +95,8 @@ function wkListenOpen(continueVoice='') {
   s.main = panel.querySelector('[data-wk-main]');
   s.edit = panel.querySelector('[data-wk-edit]');
   s.range = panel.querySelector('input');
-  s.select = panel.querySelector('select');
+  s.voiceButton = panel.querySelector('[data-wk-voice]');
+  s.rateButton = panel.querySelector('[data-wk-rate]');
   s.range.oninput = ()=>s.range.style.setProperty('--progress',100 * s.range.value / Math.max(1,s.range.max)+'%');
   const first = Number(layout.body.dataset.first);
   const section = layout.preview ? wrChapter() : rdSection(rdCurrentBook(),first);
@@ -129,6 +129,37 @@ function wkListenOpen(continueVoice='') {
   wkListenOptions(s);
 }
 
+function wkVoiceChoices(s) {
+  return s.voices.map(v=>({value:v.id,label:v.name}));
+}
+
+function wkListenPickVoice() {
+  const s = wkListen;
+  if (!s || !wkListenCurrent(s)) return;
+  wkOpenPicker(s.voiceButton,'选择播讲人',wkVoiceChoices(s),s.voice,id=>{
+    if (wkListenCurrent(s)) wkListenChoose(id);
+  });
+}
+
+function wkListenPickRate() {
+  const s = wkListen;
+  if (!s || !wkListenCurrent(s)) return;
+  const choices = wkListenRates.map(rate=>({value:rate,label:rate+'×'}));
+  wkOpenPicker(s.rateButton,'播放倍速',choices,s.rate,rate=>{
+    if (wkListenCurrent(s)) wkListenRate(rate);
+  });
+}
+
+function wkListenLabels(s) {
+  const name = s.voices.find(v=>v.id===s.voice)?.name ||
+    (s.voices.length && s.mustChoose ? '选音色' : s.local===null || s.cloud===null ? '检测中' : '无音色');
+  s.voiceButton.querySelector('span').textContent = name;
+  s.voiceButton.setAttribute('aria-label','播讲人，'+name);
+  s.voiceButton.disabled = !s.voices.length;
+  s.rateButton.querySelector('span').textContent = s.rate+'×';
+  s.rateButton.setAttribute('aria-label','播放倍速，'+s.rate+'倍');
+}
+
 function wkListenOptions(s) {
   const preferred = rdState().listening?.voice;
   s.voices = [...(s.cloud || [])];
@@ -141,10 +172,8 @@ function wkListenOptions(s) {
       s.voice = (saved || s.voices[0]).id;
     }
   }
-  s.select.replaceChildren(...s.voices.map(v=>new Option(v.name,v.id)));
-  if (!s.voice) s.select.add(new Option(s.voices.length && s.mustChoose ? '选音色' : s.local===null || s.cloud===null ? '检测中' : '无音色',''));
-  s.select.value = s.voice;
-  s.select.disabled = !s.voices.length;
+  wkListenLabels(s);
+  if (wkPicker?.trigger===s.voiceButton) wkPicker.update(wkVoiceChoices(s),s.voice);
   if (s.continueVoice && s.voice && s.items.length && !document.hidden) {
     const resume = s.voice===s.continueVoice;
     s.continueVoice = '';
@@ -233,13 +262,15 @@ function wkListenChoose(id) {
   // Changing to cloud must always require a separate, explicit tap on play.
   wkListenStop(s);
   s.continueVoice = ''; s.mustChoose = false; s.voice = id; s.message = '';
+  wkListenLabels(s);
   wkListenPrefs(s); wkListenRender(s);
 }
 
 function wkListenRate(rate) {
   const s = wkListen;
-  if (!s || !wkListenRates.includes(rate)) return;
+  if (!s || s.rate===rate || !wkListenRates.includes(rate)) return;
   s.rate = rate;
+  wkListenLabels(s);
   wkListenPrefs(s);
   if (s.audio) s.audio.playbackRate = rate;
   if (s.active && s.voice===wkLocalVoice) {
@@ -312,6 +343,7 @@ function wkListenPause() {
 function wkListenClose() {
   const s = wkListen;
   if (!s) return false;
+  wkClosePicker(s.panel,false);
   wkListen = null;
   clearTimeout(s.initTimer);
   s.discovery.abort();

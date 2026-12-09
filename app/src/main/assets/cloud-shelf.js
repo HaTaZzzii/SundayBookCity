@@ -5,7 +5,8 @@ window.arResetShelf=function(){
   clearTimeout(arPushTimer);arPushTimer=0;arPushRun=null;arPushNext=0;
   arShelfPage=1;arShelfSequence++;arShelfItems=[];arRestoring='';
 };
-pages.cloudShelf=()=>topbar('云端藏书','home')+
+pages.cloudShelf=()=>topbar('云端藏书','home',
+  `<button type="button" class="rdCloudSettings" onclick="go('archiveSettings')">同步设置</button>`)+
   '<main class="rdPad rdCloudShelf"><p id="cloud-status" class="rdCloudStatus" role="status">正在读取藏书…</p>'+
   '<div id="cloud-list" class="rdCloudList"></div><div class="rdCloudPages" id="cloud-pages"></div></main>';
 
@@ -76,11 +77,13 @@ async function arFetchEdition(resource){
   }
   arRestoring=resource.id;
   const status=document.getElementById('cloud-status');
+  const originNode=status || document.getElementById('rd-shelf-notice');
+  const stillHere=()=>current===origin && (!originNode || originNode.isConnected);
   const list=document.getElementById('cloud-list');
   if(list)list.innerHTML=arShelfItems.map(arShelfRow).join('');
   const loading='正在取回《'+resource.title+'》…';
   if(status)status.textContent=loading;
-  else rdPushNotice(loading);
+  rdPushNotice(loading);
   try{
     const info=rdParseResult(await arNative('download',{id:resource.id,mode:'cloud',size:resource.size,
       filename:resource.filename,format:resource.format,digest:resource.digest,encoding:resource.encoding||''}));
@@ -96,12 +99,17 @@ async function arFetchEdition(resource){
     item.archiveRevision=resource.revision;item.cloudArchive=resource;
     if(resource.source==='push')item.source='push';
     const existing=arLocalCopy(resource);
-    if(existing){if(current===origin)rdOpen(existing.id);return;}
+    if(existing){if(stillHere())rdOpen(existing.id);return;}
     if(!rdInstallEdition(item,false))throw Error('本机书架保存失败，请检查剩余空间后重试。');
+    // The file is already readable. Don't wait for the separate progress request.
+    if(rdNotice===loading)rdPushNotice('');
+    if(current==='home')rdUpdateHome();
     await window.rsRestore?.(item);
-    if(session===acSession && current===origin && (!status || status.isConnected))rdOpen(item.id);
+    if(session!==acSession || !arOnline())return;
+    if(stillHere())rdOpen(item.id);
+    else if(current==='home')rdUpdateHome(true);
   }catch(error){
-    if(session===acSession && current===origin){
+    if(session===acSession && (current===origin || current==='home')){
       if(status?.isConnected)status.textContent=error.message;
       else rdPushNotice(error.message);
     }
@@ -110,7 +118,7 @@ async function arFetchEdition(resource){
       arRestoring='';
       const list=current==='cloudShelf' && document.getElementById('cloud-list');
       if(list)list.innerHTML=arShelfItems.map(arShelfRow).join('');
-      if(!status && rdNotice===loading)rdPushNotice('');
+      if(rdNotice===loading)rdPushNotice('');
     }
   }
 }
@@ -135,11 +143,18 @@ function arPushSoon(){
   clearTimeout(arPushTimer);arPushTimer=0;arPushNext=0;
   arPushOnPage();
 }
-async function arSyncPushes(){
-  if(!arPushAllowed() || arPushRun)return;
-  const run={},session=acSession;
+function arSyncPushes(){
+  if(!arPushAllowed())return;
+  if(arPushRun)return arPushRun.done;
+  clearTimeout(arPushTimer);arPushTimer=0;
+  const run=arPushRun={};
+  run.done=arPullPushes(run);
+  return run.done;
+}
+async function arPullPushes(run){
+  const session=acSession;
   const active=()=>run===arPushRun && session===acSession && arOnline();
-  arPushRun=run;arPushNext=Date.now()+30000;
+  arPushNext=Date.now()+30000;
   try{
     const pending=[...(rdState().dismissPushes||[])];
     for(const id of pending){
@@ -174,7 +189,7 @@ async function arSyncPushes(){
     const changed=JSON.stringify(previous)!==JSON.stringify(pushes)||books.length!==state.books.length;
     const remaining=removed.filter(id=>!pending.includes(id) || ids.has(id));
     const acknowledged=remaining.length!==removed.length;
-    if(!changed && !acknowledged)return;
+    if(!changed && !acknowledged)return true;
     const oldBooks=state.books;
     state.books=books;state.pushes=pushes;state.dismissPushes=remaining;
     if(!rdSave()){
@@ -184,15 +199,12 @@ async function arSyncPushes(){
       if(book.source==='push' && !ids.has(book.cloudArchive?.id))rdFreeIfUnused(book.id);
     }
     if(changed){
-      if(['home','me','shelfManage'].includes(current)){
-        const top=document.querySelector('.rdHome')?.scrollTop;
-        go(current);
-        const shelf=document.querySelector('.rdHome');
-        if(shelf && top)shelf.scrollTop=top;
-      }
+      if(current==='home')rdUpdateHome();
+      else if(['me','shelfManage'].includes(current))go(current);
       else if(current==='shelfSearch')document.getElementById('rdHits').innerHTML=rdShelfHits();
     }
     if(current==='cloudShelf')arLoadShelf();
+    return true;
   }catch(error){
     // Older installations may not have the catalog route yet; the local
     // shelf and imports stay usable, and offline dismissals remain queued.

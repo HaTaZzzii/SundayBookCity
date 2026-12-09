@@ -73,7 +73,7 @@ async function verify() {
   description.value = '雨夜书店';description.dispatchEvent(new Event('input'));
   const openKind = () => {
     document.getElementById('wk-kind').click();
-    return wkText.dialog.querySelector('[role="listbox"]');
+    return document.querySelector('dialog.wkPicker[open] [role="listbox"]');
   };
   let wheel = openKind();
   const choices = wheel.querySelectorAll('[role="option"]');
@@ -85,10 +85,10 @@ async function verify() {
   check(wkText.kind==='场景描写' && document.activeElement.id==='wk-kind','back did not discard provisional choice');
   wheel=openKind();
   wheel.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
-  wkText.dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+  wheel.closest('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));
   check(wkText.kind==='场景描写' && wkText.dialog.open,'Escape closed assistant');
   wheel=openKind();wheel.scrollTop=2*row;
-  wkText.dialog.querySelector('.wkKindConfirm').click();
+  wheel.closest('dialog').querySelector('[data-picker-confirm]').click();
   check(wkText.kind==='人物对话' && document.getElementById('wk-description').value==='雨夜书店' &&
     wkText.start===1 && wkText.end===3 && text()===corrected,'confirm lost description, original selection or draft');
   let rejectOldText;

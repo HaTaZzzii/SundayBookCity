@@ -13,11 +13,11 @@
 .rdMist .wkListener{--lp:#264e45;--lp-key:#e5eee7}
 .rdColumns::highlight(wk-speaking){background-color:#f1dca6;color:#273d36}
 .rdDark .rdColumns::highlight(wk-speaking){background-color:#605639;color:#fff3cb}
-.wkListener button,.wkListenSelect select{
+.wkListener button{
   color:inherit;background:transparent;border:none;min-height:44px;min-width:0;
   padding:0;display:grid;place-items:center;outline-offset:-2px;cursor:pointer
 }
-.wkListener button:disabled,.wkListener select:disabled{opacity:.42}
+.wkListener button:disabled{opacity:.42}
 .wkListener [data-wk-edit][hidden]{display:none}
 .wkListener [data-wk-edit]:not([hidden]){
   display:flex;align-items:center;justify-content:center;gap:7px;
@@ -42,16 +42,16 @@
 .wkListener input::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:var(--lp);margin-top:-5px;box-shadow:0 0 0 3px var(--page-face,#faf8f2)}
 .wkListenControls{display:grid;grid-template-columns:1fr 44px 56px 44px 1fr;align-items:center;gap:clamp(0px,1.2vw,10px);max-width:550px;margin:auto}
 .wkListener [data-wk-main]{position:relative;height:50px;width:50px;justify-self:center;border-radius:50%;background:var(--lp);color:var(--lp-key)}
-.wkListenSelect{display:flex;position:relative;min-width:0;font-weight:600;font-size:13px}
-.wkListenSelect:last-child{justify-self:end}
-.wkListenSelect select{appearance:none;text-overflow:ellipsis;padding-right:15px;max-width:100%;font:inherit}
-.wkListenSelect svg{position:absolute;right:0;top:50%;transform:translateY(-50%);pointer-events:none}
-.wkListenSelect:first-child select{width:100%}
+.wkListener .wkListenSelect{display:flex;align-items:center;gap:5px;font-weight:600;font-size:13px}
+.wkListenSelect:last-child{justify-content:flex-end}
+.wkListenSelect span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wkListenSelect svg{flex:none}
+.wkListener .wkListenSelect:focus-visible{border-radius:8px;outline-offset:0}
 .wkListener p{color:var(--lp-sub);font-size:12px;line-height:1.55;margin:9px 0 0;text-align:center;overflow-wrap:anywhere}
 .wkListener .wkSpeechError{color:#984622}.rdDark .wkListener .wkSpeechError{color:#ffbd93}
 @media(max-width:350px){
   .wkListenControls{gap:0;grid-template-columns:1fr 42px 50px 42px 1fr}
-  .wkListenSelect{font-size:12px}.wkListener{padding-inline:12px}
+  .wkListener .wkListenSelect{font-size:12px;gap:3px}.wkListener{padding-inline:12px}
   .rdReadFoot .rdReadActions button{gap:4px;padding-inline:0}
 }
 @media(max-height:480px){

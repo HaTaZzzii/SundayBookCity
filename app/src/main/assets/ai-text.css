@@ -32,29 +32,6 @@
 .wkAiSheet .wkPromptBox textarea:focus-visible{outline:none}
 .wkPromptBox textarea::placeholder{color:#67776f}
 .wkTextContent .wkPromptPrivacy{margin:8px 2px 10px}
-.wkKindSheet header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--desk-rule)}
-.wkKindSheet h2{font:600 1.03rem/1.4 var(--sans)}
-.wkKindSheet header button{justify-self:start;padding-inline:8px}
-.wkKindSheet header .wkKindConfirm{justify-self:end;font-weight:700}
-.wkWheelFrame{
-  --wheel-row:max(48px,2.8rem);
-  position:relative;isolation:isolate;margin:12px 0 4px;
-}
-.wkWheelFrame::before{
-  content:"";position:absolute;inset:var(--wheel-row) 0;
-  border:1px solid #cfddd0;border-radius:10px;background:#e7efe6;z-index:-1;
-}
-.wkKindWheel{
-  height:calc(3 * var(--wheel-row));overflow-y:auto;overflow-x:hidden;
-  scroll-snap-type:y mandatory;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;
-}
-.wkKindWheel::-webkit-scrollbar{display:none}
-.wkKindWheel::before,.wkKindWheel::after{content:"";display:block;height:var(--wheel-row)}
-.wkKindWheel [role=option]{
-  height:var(--wheel-row);display:grid;place-items:center;
-  font-size:1rem;color:var(--desk-muted);cursor:pointer;scroll-snap-align:center;
-}
-.wkKindWheel [aria-selected=true]{font-weight:650;color:var(--desk-ink)}
 .wkTextContent .wkSub,.wkIssues p{color:var(--desk-muted);font-size:.8125rem}
 .wkTextContent .wkTextNotice{color:#833e26}
 .wkPart{border-bottom:1px solid var(--desk-rule)}

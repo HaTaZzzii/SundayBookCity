@@ -122,17 +122,22 @@ function rsSwitch(){
   rsOwner=rsOnline()?acSession.id:'';
   if(rsOwner && !rdReadFault){rsSeed();rsSchedule(0);}
 }
-async function rsFlush(){
+function rsFlush(){
   if(!rsOnline() || document.hidden || rdReadFault)return;
-  if(rsOwner!==acSession.id){rsSwitch();return;}
-  if(rsRunning)return;
+  if(rsOwner!==acSession.id)rsSwitch();
+  if(rsRunning)return rsRunning.done;
+  clearTimeout(rsTimer);rsTimer=0;
+  const run=rsRunning={};
+  run.done=rsPullChanges(run);
+  return run.done;
+}
+async function rsPullChanges(run){
   const session=acSession,data=rsData(),slots=Object.keys(data.dirty).slice(0,60);
   const changes=slots.map(key=>data.rows[key]);
-  rsRunning=session;
   let delay=60000;
   try{
     const result=await acApi('reading-state',{cursor:data.cursor,changes},session);
-    if(session!==acSession || rsRunning!==session || !rsOnline())return;
+    if(session!==acSession || rsRunning!==run || !rsOnline())return;
     let updated=false,readerMoved=false;
     for(const row of [...result.items,...result.ack]){
       const changed=rsReceive(row);
@@ -147,17 +152,19 @@ async function rsFlush(){
     data.cursor=result.cursor;
     data.initialPull=!result.more;
     if(!rdSave())throw Error('本机阅读记录保存失败。');
-    if(updated && (['home','bookmarks','workBookmarks'].includes(rdCurrentRoute)))go(rdCurrentRoute);
+    if(updated && rdCurrentRoute==='home')rdUpdateHome(true);
+    else if(updated && ['bookmarks','workBookmarks'].includes(rdCurrentRoute))go(rdCurrentRoute);
     else if(readerMoved && rdLayout && !rdLayout.interacted){
       if(rdLayout.preview)wrOpenPreviewFromShelf(wrBook().id);
       else rdOpen(rdLayout.body.dataset.book,false);
     }
     rsDelay=0;
     if(result.more || Object.keys(data.dirty).length)delay=0;
+    return true;
   }catch(_){
     rsDelay=Math.min(120000,rsDelay?rsDelay*2:3000);delay=rsDelay;
   }finally{
-    if(rsRunning===session){rsRunning=null;rsSchedule(delay);}
+    if(rsRunning===run){rsRunning=null;rsSchedule(delay);}
   }
 }
 window.addEventListener('online',()=>rsSchedule(0));

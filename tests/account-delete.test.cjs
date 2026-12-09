@@ -56,3 +56,25 @@ test('注销确认丢失后凭过期删除会话通知清理对应账号，保�
   assert.equal(records.has('archives-v1:remote.'+s.id),false);
   assert.equal(records.get('archives-v1:remote.other'),'other');
 });
+
+test('账号信息仅保留资料、登录信息和重设密码，退出登录仍在我的书房',()=>{
+  for(const online of [false,true]) {
+    const {a,run}=device(new Map(),online);
+    Object.assign(a,{
+      topbar:(title,back)=>'<header data-back="'+back+'">'+title+'</header>',
+      pfSelf:()=>({displayName:'林间'}),pfAvatar:()=>'',ic:name=>'<svg data-icon="'+name+'"></svg>',
+      wrEnsureAccount:()=>true,wrState:{books:[]},rdReadFault:false,tabs:()=>''
+    });
+    const account=a.pages.account();
+    assert.match(account,/编辑读者资料/);
+    assert.match(account,/账户名[\s\S]*登录方式[\s\S]*账号密码/);
+    assert.doesNotMatch(account,/书库同步|退出登录|运营后台|archiveSettings/);
+    assert.match(account,/ac-rowicon.*key-round.*重设密码.*chevron-right/);
+    const reset=account.match(/<button class="ac-row" onclick="([^"]+)"/);
+    assert.ok(reset);run(reset[1]);
+    assert.equal(a.screen,'recover');
+    assert.match(a.pages.recover(),/data-back="account"/);
+    assert.match(a.pages.me(),/退出登录/);
+    if (online) assert.match(a.pages.register(),/云端藏书.*同步设置/);
+  }
+});

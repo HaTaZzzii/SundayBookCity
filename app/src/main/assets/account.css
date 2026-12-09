@@ -16,7 +16,7 @@
 .ac-login .ac-title p{margin-bottom:0}
 .ac-field{display:block;margin:18px 0 8px;font-size:13px;font-weight:600;line-height:1.45;color:#344d4e}
 .ac-fieldbox{display:flex;align-items:center;border:1px solid #cbd6d0;border-radius:9px;min-height:48px;background:#fffdf8}
-.ac-fieldbox:focus-within,.ac-select:focus,.ac-textarea:focus{outline:2px solid #91a9a5;outline-offset:1px}
+.ac-fieldbox:focus-within,.ac-select:focus-visible,.ac-textarea:focus{outline:2px solid #91a9a5;outline-offset:1px}
 .ac-fieldbox input,.ac-select,.ac-textarea{font:inherit;font-size:15px;color:#253e41;box-sizing:border-box}
 .ac-fieldbox input{height:46px;padding:0 13px;background:transparent;outline:0;border:0;min-width:0;flex:1;width:100%}
 .ac-fieldbox input::placeholder,.ac-textarea::placeholder{color:#7b8780;font-size:13px}
@@ -33,11 +33,11 @@
 .ac-successicon,.ac-storageico{display:grid;place-items:center;width:54px;height:54px;background:#e2ede8;border-radius:16px;color:#345e62}
 .ac-successicon{margin:32px 0 23px}
 .ac-code{font:600 clamp(15px,5.4vw,24px)/1.4 ui-monospace,monospace;letter-spacing:.035em;overflow-wrap:anywhere;padding:22px 16px;text-align:center;background:#e7f0ed;border-radius:10px}
+.ac-me,.ac-detail{--service-rule:#dbded3}
 .ac-me{
   --bookcloth:#23464a;
   --card-text:#fffbef;
   --card-detail:#dfd5ab;
-  --service-rule:#dbded3;
   flex:1 0 auto;
   width:100%;
   padding:clamp(20px,4.6vw,32px) clamp(20px,5.8vw,40px) 16px;
@@ -105,13 +105,13 @@
 .ac-dl>div{display:flex;align-items:center;justify-content:space-between;min-height:51px;border-bottom:1px solid #dce1d8;font-size:14px}
 .ac-dl dt{color:#5e706b}
 .ac-dl dd{margin:0;color:#304f50}
-.ac-plainrow{justify-content:space-between;font-size:14px}
 .ac-storagehead{display:flex;align-items:center;gap:15px;padding:10px 0 14px}
 .ac-storagehead h1{font-size:27px}
 .ac-storagehead p{margin-bottom:0}
 .ac-note{margin:19px 0 0}
 .ac-select,.ac-textarea{display:block;width:100%;background:#fffdf8;border:1px solid #cbd6d0;border-radius:9px;padding:12px}
-.ac-select{min-height:48px}
+.ac-select{display:flex;align-items:center;justify-content:space-between;min-height:48px}
+.ac-select svg{color:var(--muted)}
 .ac-textarea{min-height:145px;resize:vertical;line-height:1.65}
 .ac-count{text-align:right;color:#6b7c74;font-size:12px;margin-top:6px}
 

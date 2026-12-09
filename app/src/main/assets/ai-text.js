@@ -114,6 +114,7 @@ function wkAiTextLeave() {
   const s = wkText;
   wkText = null;
   if (!s) return;
+  wkClosePicker(s.dialog,false);
   s.request?.abort();
   s.dialog.remove();
 }
@@ -134,65 +135,20 @@ function wkTextClose() {
 }
 function wkTextBack() {
   if (!wkText) return false;
-  if (wkText.picking) wkTextReturnToForm();
-  else wkTextClose();
+  if (!wkClosePicker(wkText.dialog)) wkTextClose();
   return true;
-}
-
-function wkTextReturnToForm() {
-  const s = wkText;
-  s.picking = false;
-  wkTextRender(s);
-  s.dialog.querySelector('#wk-kind').focus({preventScroll:true});
 }
 
 function wkTextChooseKind() {
   const s = wkText;
-  if (!s || s.picking || !wkTextCurrent(s) || s.tab !== 'generate' || s.request) return;
-  s.picking = true;
-  s.dialog.innerHTML = `<section class="wkKindSheet"><header>
-    <button type="button" onclick="wkTextBack()">取消</button>
-    <h2 id="wk-text-title">内容类型</h2>
-    <button type="button" class="wkKindConfirm">确定</button></header>
-    <div class="wkWheelFrame"><div class="wkKindWheel" role="listbox" aria-labelledby="wk-text-title" tabindex="0">
-      ${wkTextKinds.map((kind,index)=>`<div role="option" id="wk-kind-${index}">${kind}</div>`).join('')}
-    </div></div></section>`;
-  const wheel = s.dialog.querySelector('[role="listbox"]');
-  const options = Array.from(wheel.children);
-  const rowHeight = () => options[0].getBoundingClientRect().height;
-  const centered = () => Math.max(0,Math.min(options.length-1,Math.round(wheel.scrollTop / rowHeight())));
-  function highlight(index) {
-    wheel.setAttribute('aria-activedescendant',options[index].id);
-    options.forEach((item,i)=>item.setAttribute('aria-selected',String(i === index)));
-  }
-  function move(index) {
-    wheel.scrollTop = index * rowHeight();
-    highlight(centered());
-  }
-  function confirmKind() {
-    s.kind = wkTextKinds[centered()];
-    wkTextReturnToForm();
-  }
-  wheel.onscroll = () => { if (wheel.isConnected) highlight(centered()); };
-  wheel.onclick = event => {
-    const index = options.indexOf(event.target);
-    if (index >= 0) move(index);
-  };
-  wheel.onkeydown = event => {
-    const index = centered();
-    switch (event.key) {
-      case 'ArrowDown': move(Math.min(index+1, options.length-1)); break;
-      case 'ArrowUp': move(Math.max(index-1,0)); break;
-      case 'Home': move(0); break;
-      case 'End': move(options.length-1); break;
-      case 'Enter': case ' ': confirmKind(); break;
-      default: return;
-    }
-    event.preventDefault();
-  };
-  s.dialog.querySelector('.wkKindConfirm').onclick = confirmKind;
-  move(wkTextKinds.indexOf(s.kind));
-  wheel.focus({preventScroll:true});
+  if (!s || !wkTextCurrent(s) || s.tab !== 'generate' || s.request) return;
+  const trigger = s.dialog.querySelector('#wk-kind');
+  const choices = wkTextKinds.map(label=>({label,value:label}));
+  wkOpenPicker(trigger,'内容类型',choices,s.kind,kind=>{
+    if (!wkTextCurrent(s)) return;
+    s.kind = kind;
+    trigger.querySelector('strong').textContent = kind;
+  });
 }
 
 function wkTextChange(tab, part = wkText.part) {
@@ -298,7 +254,7 @@ function wkCheckLocate(index) {
 
 function wkTextPrompt(s) {
   if (s.tab === 'selfcheck') return wkCheckPrompt(s);
-  if (s.tab === 'generate') return `<button type="button" id="wk-kind" class="wkKindTrigger" aria-haspopup="listbox" onclick="wkTextChooseKind()">
+  if (s.tab === 'generate') return `<button type="button" id="wk-kind" class="wkKindTrigger" aria-haspopup="dialog" onclick="wkTextChooseKind()">
     <span>内容类型</span><strong>${wrEsc(s.kind)}</strong>${ic('chevron-down',16)}</button>
     <div class="wkPromptBox"><label for="wk-description">创作描述</label>
     <textarea id="wk-description" maxlength="2000" rows="3" placeholder="写下人物、情境或希望的篇幅…" oninput="wkText.description=this.value">${wrEsc(s.description)}</textarea></div>

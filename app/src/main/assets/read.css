@@ -1,13 +1,21 @@
 .rdHome,.rdPad,.rdReading{--rd-ink:#243e40;--rd-sea:#284e55;--rd-muted:#647572;--rd-edge:#dfdfd4;--rd-paper:#faf8f2;--rd-serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;color:var(--rd-ink)}
 .rdHome button,.rdPad button,.rdReading button{cursor:pointer;font-family:inherit}
 .rdHome button:focus-visible,.rdPad button:focus-visible,.rdReading button:focus-visible{outline:2px solid #5b8f86;outline-offset:2px}
-.rdHome{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;padding:0 22px 20px;background:var(--rd-paper)}
+.rdHome{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;padding:0 22px 20px;background:var(--rd-paper)}
+.rdPull{height:0;overflow:hidden;display:grid;align-content:end;color:var(--rd-muted);font:13px var(--sans);transition:height .18s ease-out}
+.rdPull span{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px}
+.rdPull svg{color:var(--rd-sea);transition:transform .16s}
+.rdPull[data-state="pull"],.rdPull[data-state="ready"]{transition:none}
+.rdPull[data-state="ready"] svg{transform:rotate(180deg)}
+.rdPull[data-state="loading"] svg{animation:rdRefreshing .9s linear infinite}
+@keyframes rdRefreshing{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.rdPull,.rdPull svg{transition:none}.rdPull[data-state="loading"] svg{animation:none}}
 .rdShelfHead{display:flex;align-items:center;justify-content:space-between;padding:18px 0 17px}
 .rdShelfHead h1,.rdFeature h2,.rdLibrary h2,.rdFirstBook h2,.rdReadBody h1,.rdTocBook h2,.rdCentered,.rdImport h1,.rdBlank h2{font-family:var(--rd-serif);font-weight:650;letter-spacing:.025em}
 .rdShelfHead h1{font-size:32px;line-height:1.23;margin:6px 0 0}
 .rdKicker{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.12em;color:#687a75}.rdKicker span{width:16px;height:2px;background:#ad8654}
 .rdTools,.rdShelfActions,.rdReadActions,.rdPager,.rdLibraryHead,.rdFeatureFoot,.rdSort,.rdBadge,.rdContinue,.rdNote,.rdFileName,.rdReadHead,.rdSearch,.rdSwatches{display:flex;align-items:center}
-.rdTools{gap:7px}.rdIco,.rdSort,.rdTile,.rdOrder button,.rdChips button,.rdChoice,.rdPager button,.rdReadActions button,.rdTocList button,.rdSeg button,.rdSwatches button{border:0;background:none;color:inherit}
+.rdTools{gap:7px}.rdIco,.rdSort,.rdTile,.rdChips button,.rdChoice,.rdPager button,.rdReadActions button,.rdTocList button,.rdSeg button,.rdSwatches button{border:0;background:none;color:inherit}
 .rdIco{height:38px;width:38px;display:grid;place-items:center;border-radius:50%;padding:0}.rdTools .rdIco{border:1px solid #d8ded5;background:#fffdf8}.rdTools .rdTint{color:#fafaf5;background:#294e54;border-color:#294e54}
 .rdFeature,.rdFirstBook{position:relative;border:1px solid #c9d9d1;background:#e5eee8;border-radius:15px;overflow:hidden}
 .rdFeature{min-height:188px;display:grid;grid-template-columns:minmax(0,1fr) 106px;align-items:center;gap:0 9px;padding:17px 23px 12px}
@@ -20,7 +28,7 @@
 .rdFeatureFoot{gap:8px;margin-top:9px;grid-column:1/-1;font-size:10px;color:#4e675f;font-variant-numeric:tabular-nums}
 .rdFeatureFoot>i{display:block;width:70px;height:3px;background:#becfc4;border-radius:4px;overflow:hidden}.rdFeatureFoot b{height:3px;display:block;background:#6f8e77}
 .rdLibrary{margin-top:23px}.rdLibraryHead{justify-content:space-between;position:relative}.rdLibraryHead h2{font-size:23px;margin:0;line-height:1.25}.rdLibraryHead h2 small{font:500 12px -apple-system,sans-serif;color:#78867e;vertical-align:middle;margin-left:3px}
-.rdSort{gap:5px;font-size:11px;color:#626e67;padding:7px 0 7px 7px}.rdSortWrap{position:relative}.rdOrder{position:absolute;z-index:2;right:0;top:30px;background:#fffdf7;border:1px solid var(--rd-edge);border-radius:9px;box-shadow:0 8px 19px #163c3221;padding:4px;min-width:110px}.rdOrder button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px;font-size:12px}
+.rdSort{gap:5px;font-size:11px;color:#626e67;padding:7px 0 7px 7px}
 .rdChips{display:flex;gap:6px;margin:12px 0 14px}.rdChips button{font-size:11px;border-radius:16px;padding:4px 12px;background:#efeee7;color:#69736a}.rdChips button.on{background:#dce9e2;color:#27524b;font-weight:650}
 .rdGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 11px}.rdTile{padding:0;display:flex;align-items:stretch;flex-direction:column;text-align:left;min-width:0}.rdTile strong{font-size:14px;line-height:1.35;margin:7px 0 2px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rdTile>span{font-size:11px;color:var(--rd-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rdCover{width:100%;aspect-ratio:.74;position:relative;isolation:isolate;overflow:hidden;border-radius:2px 4px 4px 2px;box-shadow:1px 3px 5px #35453b25;text-align:left;color:#fbf4df}
@@ -67,7 +75,7 @@
 .rdTocBook{display:flex;gap:16px;align-items:center;padding:16px 0 22px}.rdTocBook .rdCover{width:60px;flex:none}.rdTocBook .rdCoverTitle{font-size:13px}.rdTocBook .rdCover small{font-size:6px}.rdTocBook h2{font-size:22px;margin:0}.rdTocBook p{font-size:12px;margin:7px 0;color:var(--rd-muted)}.rdTocList{border-top:1px solid var(--rd-edge)}.rdTocList button{display:flex;width:100%;align-items:center;gap:12px;padding:16px 6px;text-align:left;border-bottom:1px solid var(--rd-edge)}.rdTocList strong{flex:1;font-size:14px;font-weight:550}.rdTocList small{font-size:12px;color:var(--rd-muted)}.rdTocList .on{background:#e9efe8}.rdTocList em{font-size:11px;color:#46695f;font-style:normal}.rdBlank{text-align:center;padding:45px 10px}.rdBlank h2{font-size:22px}
 .rdSettingSample{border-radius:10px;border:1px solid #93a19444;padding:16px 18px;margin:14px 0 17px}.rdSettingSample>span{font-size:11px;opacity:.7}.rdSettingSample p{font-family:var(--rd-serif);margin:7px 0 2px}.rdSetting{margin:0 0 17px}.rdSetting h2{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin:0 0 9px}.rdSetting h2 small{font:11px -apple-system,sans-serif;color:var(--rd-muted)}.rdSwatches{gap:10px}.rdSwatches button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--rd-edge);border-radius:7px;padding:7px 0;font-size:12px}.rdSwatches button.on{border-color:#819d8b}.rdSwatches i{border-radius:50%;width:22px;height:22px;border:1px solid #82988655;display:grid;place-items:center}.rdSeg{display:flex;background:#eeeee6;border:1px solid #e0e2d8;border-radius:9px;padding:3px}.rdSeg button{flex:1;border-radius:6px;font-size:13px;padding:6px}.rdSeg .on{background:#fafaf6;box-shadow:0 1px 3px #263b3424;color:#345d50;font-weight:600}
 .journal .rdCoverTitle{width:3.3em;max-width:76%;box-sizing:border-box;padding:.38em .52em;line-height:1.35}
-.rdIco,.rdContinue,.rdSort,.rdOrder button,.rdShelfActions button,.rdPager button,.rdReadActions button,.rdSeg button,.rdSwatches button,.rdChoice,.rdWide{min-height:44px}
+.rdIco,.rdContinue,.rdSort,.rdShelfActions button,.rdPager button,.rdReadActions button,.rdSeg button,.rdSwatches button,.rdChoice,.rdWide{min-height:44px}
 .rdIco{min-width:44px}.rdReadActions button{justify-content:center;flex:1}.rdPager button{min-width:68px;justify-content:center}
 .rdChips{margin:6px 0 9px;gap:4px}.rdChips button{position:relative;isolation:isolate;min-width:48px;min-height:44px;background:transparent!important}.rdChips button:before{content:"";position:absolute;inset:9px 0;border-radius:14px;background:#efeee7;z-index:-1}.rdChips button.on:before{background:#dce9e2}
 .rdFeature.rdTrial{min-height:157px}.rdExplain{font-size:14px;line-height:1.7;color:var(--rd-muted);margin:0 0 18px}.rdTextPreview{border:1px solid var(--rd-edge);border-radius:10px;background:#efefe7;padding:16px;margin:18px 0}.rdTextPreview small{font-size:11px;color:var(--rd-muted)}.rdTextPreview p{font-family:var(--rd-serif);font-size:17px;line-height:1.8;overflow-wrap:anywhere;margin:9px 0 0}.rdPad .rdWide:disabled{opacity:.45;cursor:default}
@@ -130,6 +138,7 @@
 .rdSortWrap {display:flex;align-items:center;gap:6px}
 .rdShelfManage {min-width:44px;min-height:44px;background:transparent;color:var(--rd-sea);border:0;font:600 13px var(--sans)}
 .rdCloudShelf {padding-block:12px 24px}
+.rdCloudSettings {min-height:44px;padding:0 6px;border:0;background:none;color:var(--ink);font:500 13px var(--sans)}
 .rdCloudStatus {font-size:13px;line-height:1.5;color:var(--rd-muted);margin:3px 0 8px}
 .rdCloudRow {display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;
   min-height:82px;padding:12px 0;text-align:left;border:0;border-bottom:1px solid var(--rd-edge);background:none;color:var(--rd-ink)}

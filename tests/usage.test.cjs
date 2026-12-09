@@ -465,6 +465,8 @@ test('selecting the original file replaces a restored text fallback and preserve
 function shelfDevice(records) {
   const d=device(records),a=d.ctx;
   a.setTimeout=()=>1;a.clearTimeout=()=>{};
+  // Background refresh now updates individual regions without navigating home.
+  a.document.querySelector=selector=>selector==='.rdHome'?{querySelector:d.node}:null;
   for(const name of ['archive','cloud-shelf']){
     new vm.Script(fs.readFileSync(path.join(__dirname,'../app/src/main/assets',name+'.js'),'utf8')).runInContext(a);
   }
@@ -482,7 +484,7 @@ test('assigned files appear once automatically, cache on first open, and offline
   a.acApi=async()=>replies([resource]);
   await a.arSyncPushes();
   assert.equal(a.rdEntries().length,1);assert.equal(a.acShelfCount(),1);
-  assert.match(d.node('screen').innerHTML,/由运营分发/);assert.equal(a.rdState().books.length,0);
+  assert.match(d.node('.rdGrid').innerHTML,/由运营分发/);assert.equal(a.rdState().books.length,0);
   let downloads=0;
   a.arNative=async(action,params)=>{
     assert.equal(action,'download');assert.equal(params.id,'delivery');downloads++;
