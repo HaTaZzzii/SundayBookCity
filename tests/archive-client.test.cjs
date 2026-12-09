@@ -95,3 +95,9 @@ test('a cloud text fallback retains its original library key, resumes before ope
   await c.arShelfSelect(0);assert.equal(calls.length,1);
   assert.equal(c.arLocalCopy({...resource,original:1}),undefined);
 });
+test('phone file size rejection stops before upload and exposes a readable error',async()=>{
+  const {c,calls}=app();
+  c.Android.archiveChoose=job=>c.arResult(job,null,'SHARED_FILE_TOO_LARGE');
+  await assert.rejects(c.arPickFile(),e=>e.code==='SHARED_FILE_TOO_LARGE' && /32 MB/.test(e.message));
+  assert.equal(calls.length,0);
+});

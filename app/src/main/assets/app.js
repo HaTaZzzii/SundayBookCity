@@ -53,6 +53,7 @@ function go(id) {
 
 function handleBack() {
     if (window.wkClosePicker?.()) return true;
+    if (window.soBack?.()) return true;
     if (window.wkListenClose?.()) return true;
     if (typeof wrBack === 'function' && wrBack(current)) return true;
     if (typeof rdBack === 'function' && rdBack(current)) return true;

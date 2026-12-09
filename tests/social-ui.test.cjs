@@ -154,11 +154,15 @@ test('friends with identical display names retain distinct account names, avatar
   await ctx.soLoadDirectory(get('soGeneration'));
   const directory=ctx.document.getElementById('so-directory');
   assert.match(directory.innerHTML,escName);assert.doesNotMatch(directory.innerHTML,/江<月/);
+  assert.match(directory.innerHTML,/账户名 · birch/);
+  assert.match(directory.innerHTML,/还没有聊天/);
+  assert.doesNotMatch(directory.innerHTML,/soFriend/);
+  ctx.soOpenContacts();ctx.soPaintDirectory();
+  assert.equal(ctx.current,'friendList');
   for(const peer of [alba,birch]){
     assert.match(directory.innerHTML,new RegExp('@'+peer.name));
     assert.match(directory.innerHTML,new RegExp('data-version="'+peer.avatarVersion+'"'));
   }
-  assert.match(directory.innerHTML,/账户名 · birch/);
   assert.ok(hydrated.includes(directory));
   ctx.soStartSearch();
   const input=ctx.document.getElementById('so-query');
@@ -268,4 +272,37 @@ test('book previews share a request, ignore detached messages and never reuse a 
   ctx.soSwitchUser();ctx.acSession={id:'another'};
   finish({color:'#ba9c65'});await again;
   assert.equal(third.style.backgroundColor,undefined);
+});
+test('chat list excludes silent friends while contacts remain searchable across refresh',async()=>{
+  const {ctx,get}=chat();
+  ctx.current='friends';
+  ctx.acApi=async()=>({incoming:[],outgoing:[],friends:[
+    {id:'a',name:'alice',displayName:'小雨',lastMessage:null},
+    {id:'b',name:'bob',displayName:'明月',lastMessage:msg(1,'早上好'),unread:2}
+  ]});
+  await ctx.soLoadDirectory(get('soGeneration'));
+  const box=ctx.document.getElementById('so-directory');
+  assert.match(box.innerHTML,/早上好/);assert.match(box.innerHTML,/2 条未读/);
+  assert.doesNotMatch(box.innerHTML,/小雨/);
+  ctx.soOpenContacts();
+  get("soFilter='@ALi'");
+  await ctx.soLoadDirectory(get('soGeneration'));
+  assert.match(box.innerHTML,/小雨/);assert.doesNotMatch(box.innerHTML,/明月/);
+  get("soFilter='月'");ctx.soPaintDirectory();
+  assert.match(box.innerHTML,/明月/);assert.doesNotMatch(box.innerHTML,/早上好|小雨/);
+  ctx.soOpenRow({dataset:{peer:'b'}});
+  assert.equal(get('soChatBack'),'friendList');
+  assert.equal(get('soPeer.id'),'b');
+});
+test('oversize phone files show a dialog without replacing the draft or alerting another chat',async()=>{
+  const {ctx}=chat();
+  const draft=ctx.soDraft(),dialog=ctx.document.getElementById('so-limit');
+  draft.text='读一读';draft.file={id:'book'};
+  dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
+  const tooLarge=Object.assign(Error('文件过大'),{code:'SHARED_FILE_TOO_LARGE'});
+  await ctx.soAttach(async()=>{throw tooLarge;},false);
+  assert.equal(dialog.open,true);assert.equal(ctx.soBack(),true);assert.equal(dialog.open,false);
+  assert.equal(draft.text,'读一读');assert.equal(draft.file.id,'book');assert.equal(draft.busy,false);
+  await ctx.soAttach(async()=>{ctx.soOpen({id:'next',name:'另一位'});throw tooLarge;},false);
+  assert.equal(dialog.open,false);
 });

@@ -475,7 +475,11 @@ public final class MainActivity extends Activity {
                 JSONObject meta=new JSONObject().put("filename",ArchiveTransfer.filename(documentName(uri)));
                 keep=request==SHARED_PICK;
                 result(archiveResult(job,meta,""));
-            }catch(Exception e){result(archiveResult(job,null,transferError(e)));}
+            }catch(Exception e){
+                String error=request==SHARED_PICK && e instanceof ArchiveTransfer.SizeLimitException
+                        ? "SHARED_FILE_TOO_LARGE" : transferError(e);
+                result(archiveResult(job,null,error));
+            }
             finally{if(!keep && cache!=null) cache.delete();}
         });
     }

@@ -40,12 +40,15 @@ final class ArchiveTransfer {
         if (buffers==null) throw new IOException("无法访问传输缓存。");
         for (File file:buffers) java.nio.file.Files.deleteIfExists(file.toPath());
     }
+    static final class SizeLimitException extends IOException {
+        SizeLimitException(long max){super("文件超过 "+(max/MIB)+" MiB 上限。");}
+    }
     static void copy(InputStream in, OutputStream out, long max) throws IOException {
         if(in==null || out==null) throw new IOException("文件无法打开。");
         byte[] block=new byte[32768];long total=0;
         for(int n;(n=in.read(block))!=-1;) {
             total+=n;
-            if(total>max) throw new IOException("文件超过 "+(max/MIB)+" MiB 上限。");
+            if(total>max) throw new SizeLimitException(max);
             out.write(block,0,n);
         }
     }

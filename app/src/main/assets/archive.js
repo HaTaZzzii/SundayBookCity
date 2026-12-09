@@ -34,6 +34,7 @@ window.arResult=function(job,value,error){
   if(!request)return;
   arJobs.delete(job);
   if(!arOnline() || request.owner!==acSession.id)request.reject(Error('账号已切换。'));
+  else if(error==='SHARED_FILE_TOO_LARGE')request.reject(Object.assign(Error('文件过大，请选择不超过 32 MB 的文件。'),{code:error}));
   else if(error) request.reject(Error(error));
   else request.resolve(value);
 };

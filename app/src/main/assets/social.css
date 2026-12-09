@@ -5,8 +5,21 @@
 .soPage{flex:1;min-height:0;overflow:auto;padding:20px 22px 30px}
 .soPage h1{font:600 32px/1.3 var(--serif);margin:0}
 .soMainHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}
-.soAdd,.soPill,.soPlain,.soIcon,.soEarlier{border:0;font:600 14px var(--sans);color:var(--social-green)}
-.soAdd,.soPill{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:#e2ece5;border-radius:20px;padding:8px 14px;min-height:40px;white-space:nowrap}
+.soContacts,.soAdd,.soPill,.soPlain,.soIcon,.soEarlier{border:0;font:600 14px var(--sans);color:var(--social-green)}
+.soPill{display:inline-flex;align-items:center;justify-content:center;gap:4px;background:#e2ece5;border-radius:20px;padding:8px 14px;min-height:40px;white-space:nowrap}
+.soHeadActions{display:flex;gap:10px}
+.soHeadActions button{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}
+.soAdd{background:#e2ece5}
+.soContacts{background:transparent;border:1px solid #bdcdc3}
+.soContactPage .soField{min-height:46px;margin-bottom:18px}
+.soContactCount{color:var(--social-muted);font-size:13px;margin-bottom:4px}
+.soContact>svg{color:#65847b;margin-right:6px}
+.soContact:active,.soHeadActions button:active{background:#dbe7de}
+.soEmpty h3+button{margin-top:16px}
+@media(max-width:360px){
+  .soMainHead{gap:6px}
+  .soMainHead h1{font-size:28px}
+}
 .soPill:disabled{opacity:.52}
 .soPlain,.soIcon,.soEarlier{background:transparent;min-height:44px}
 .soPage section{margin-bottom:25px}
@@ -74,9 +87,19 @@
 .soComposeRow textarea{flex:1;min-width:0;resize:none;height:43px;color:#263d3a;padding:10px 9px;border:1px solid #becbc2;border-radius:8px;background:#fffef9;line-height:20px;font-size:16px}
 .soComposeRow .soPill{min-height:42px}
 .soIcon{display:grid;place-content:center;border:1px solid #b7c8be;border-radius:50%;min-width:42px}
-.soTray{display:flex;gap:14px;padding:9px 0 0}
+.soIcon[aria-expanded="true"]{background:#e4ede6;border-color:transparent}
+.soIcon[aria-expanded="true"] svg{transform:rotate(45deg)}
+.soTray{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;padding:12px 0 4px;border-top:1px solid var(--social-line)}
 .soTray[hidden]{display:none}
-.soTray button{border:0;background:#e9eee6;color:var(--social-green);border-radius:7px;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;min-height:44px}
+.soTray button{display:flex;align-items:center;justify-content:center;gap:10px;min-height:66px;padding:8px 4px;border-radius:14px;background:#fffef9;border:1px solid #e4e5db;color:var(--social-green);font:600 14px var(--sans)}
+.soTray button span{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#e1ede5}
+.soTray button+button span{color:#916332;background:#f6ebd9}
+.soTray button:active{background:#edf2eb}
+.soLimit{width:min(300px,86vw);border:0;border-radius:20px;padding:24px;background:var(--paper);color:inherit;text-align:center}
+.soLimit::backdrop{background:rgba(25,40,36,.4)}
+.soLimit h2{font:600 21px/1.4 var(--serif);margin:0}
+.soLimit p{font:14px/1.6 var(--sans);color:var(--social-muted);margin:9px 0 20px}
+.soLimit button{width:100%;min-height:44px}
 .soChat .soNotice{margin:4px 10px;border-radius:5px}
 .soDraftFile{font-size:13px;padding:1px 0 5px}
 .soDraftFile span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
@@ -88,8 +111,6 @@
 .soChatIdentity{display:flex;align-items:center;gap:8px;max-width:calc(100vw - 180px)}
 .soChatIdentity .soAvatar{width:30px;height:30px;font-size:15px}
 .soChatName{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.soTray{flex-wrap:wrap;row-gap:6px}
-.soTray small{width:100%;font-size:12px;color:var(--social-muted);line-height:1.5}
 
 .soShareConfirm p{font-size:15px;line-height:1.75;margin:10px 0 16px}
 .soShareConfirm h2{overflow-wrap:anywhere;font-size:23px}
