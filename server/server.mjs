@@ -9,6 +9,7 @@ import { createAdminSessions, sameAdminOrigin } from './admin-sessions.mjs';
 import { createSocial } from './social.mjs';
 import { createProfiles, profileBodyLimit } from './profiles.mjs';
 import { createAi } from './ai.mjs';
+import { createVoice } from './voice.mjs';
 import { createDrafts } from './drafts.mjs';
 import { createReadingState } from './reading-state.mjs';
 import { createResources } from './resources.mjs';
@@ -69,17 +70,18 @@ function initializeSchema(db) {
   return initializeOperations(db);
 }
 
-export function createService({file,adminPassword,allowLocalAndroid=false,existingDatabase=false,ark}) {
+export function createService({file,adminPassword,allowLocalAndroid=false,existingDatabase=false,ark,voice}) {
   expect(typeof adminPassword === 'string' && adminPassword.length >= 12,400,'管理密码至少需要 12 位。');
   if (existingDatabase) requireExistingDatabase(file);
   else if (file !== ':memory:') mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db = new DatabaseSync(file);
-  let operations, resources, social, drafts, reading, profiles, ai;
+  let operations, resources, social, drafts, reading, profiles, ai, speech;
   try {
     if (existingDatabase) assertReaderDatabase(db);
     operations = initializeSchema(db);
     profiles = createProfiles(db);
     ai = createAi(db,ark);
+    speech = createVoice(db,voice);
     drafts = createDrafts(db);
     reading = createReadingState(db);
     resources = createResources(db,id=>social.isResourceReferenced(id));
@@ -271,16 +273,19 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         return send(res,200,{ok:true});
       }
       const session = authenticated(req);
-      if (path==='/api/ai/text' || path==='/api/ai/image') {
+      if (path==='/api/ai/voices' && method==='GET') return send(res,200,{voices:speech.voices});
+      if (path==='/api/ai/text' || path==='/api/ai/image' || path==='/api/ai/speech') {
         expect(method==='POST',405,'请使用 POST 提交 AI 请求。');
-        const body=await json(req,path==='/api/ai/image'?8192:200*1024);
+        const body=await json(req,path==='/api/ai/text'?200*1024:8192);
         authenticated(req);
         if (res.destroyed) return;
         const disconnect=new AbortController();
         const abort=()=>disconnect.abort();
         res.once('close',abort);
         try {
-          const output=await ai.generate(session.id,path.endsWith('image')?'image':'text',body,disconnect.signal);
+          const output=path==='/api/ai/speech'
+            ? await speech.speak(session.id,body,disconnect.signal)
+            : await ai.generate(session.id,path.endsWith('image')?'image':'text',body,disconnect.signal);
           if (res.destroyed) return;
           authenticated(req);
           return send(res,200,output);
@@ -348,6 +353,7 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
           run('DELETE FROM social_connections WHERE low_user=? OR high_user=?',id,id);
           resources.eraseOwner(id);
           ai.eraseOwner(id);
+          speech.eraseOwner(id);
           for (const table of ['sessions','feedback','metrics','usage_events'])
             run('DELETE FROM '+table+' WHERE user_id=?',id);
           run('DELETE FROM users WHERE id=?',id);

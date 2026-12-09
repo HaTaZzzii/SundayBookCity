@@ -129,3 +129,42 @@ test('incomplete and unsupported proofreading responses cannot be mistaken for a
   reply=response('{"issues":[]}');
   assert.deepEqual(await ai.generate('a','text',proofread,signal),{issues:[]});
 });
+
+test('chapter self-check uses the existing text model, limits context and verifies all quoted evidence',async t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  const calls=[];
+  let result;
+  const ai=createAi(db,{env:{ARK_API_KEY:'fake-key'},fetchImpl:async(url,options)=>{
+    calls.push(JSON.parse(options.body));return response(JSON.stringify(result));
+  }});
+  const chapter='甲。\n'.repeat(5000)+'未等日出，店主已开了门。';
+  const check={task:'selfcheck',text:chapter};
+  const run=body=>ai.generate('a','text',body,signal);
+  for (const bad of [{text:'\n'},{text:'山'.repeat(32001)},{previous:'书'.repeat(1501)},
+      {previous:['前文']},{notes:'字'.repeat(2001)},{notes:42}]) {
+    await assert.rejects(run({...check,...bad}),{status:400});
+  }
+  assert.equal(calls.length,0);
+  result={findings:[]};
+  assert.deepEqual(await run(check),result);
+  assert.equal(calls[0].model,'doubao-seed-2-1-lite-260915');
+  assert.equal(calls[0].store,false);
+  assert.deepEqual(calls[0].text.format,{type:'json_object'});
+  assert.deepEqual(calls[0].thinking,{type:'enabled'});
+  assert.equal(calls[0].reasoning.effort,'low');
+  assert.deepEqual(JSON.parse(calls[0].input[1].content),{chapter});
+  const previous='店主昨日已远行。',notes='天亮才开门。';
+  const finding={category:'逻辑与时间线',original:'未等日出，店主已开了门。',reason:'店主已经折返了吗？',suggestion:'可交代店主回来的时间。',reference:previous};
+  const second={...finding,category:'人物与视角',reference:notes};
+  const repeated={...finding,category:'重复与节奏',original:'甲。',reference:null};
+  result={findings:[{...finding,source:'本章',replacement:'无权改文'},finding,second,repeated,
+    {...finding,original:previous},{...finding,category:'其他'}]};
+  const report=await run({...check,previous,notes});
+  assert.deepEqual(JSON.parse(calls.at(-1).input[1].content),{chapter,previous,notes});
+  assert.deepEqual(report,{findings:[{...finding,source:'上章片段'},{...second,source:'设定或大纲'},
+    {category:repeated.category,original:repeated.original,reason:repeated.reason,suggestion:repeated.suggestion}]});
+  for (result of [{issues:[]},{findings:[finding]},{findings:[{...finding,reference:null,original:'并不存在'}]},
+      {findings:[{...finding,reference:null,suggestion:''}]}]) {
+    await assert.rejects(run(check),{status:502});
+  }
+});

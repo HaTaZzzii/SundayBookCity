@@ -102,6 +102,57 @@ async function verify() {
   check(calls.at(-1).text===long.slice(parts[1].start,parts[1].end) && wkText.issues.length===0,'next segment did not retry correctly');
   wkTextClose();
 
+  // Self-check sends the complete current chapter (including punctuation and
+  // line breaks), irrespective of the current selection or proofreading part.
+  open(0);wkTextChange('selfcheck');
+  const blocked=calls.length;
+  await wkTextRun();
+  check(calls.length===blocked && wkText.dialog.querySelector('.wkTextPrimary').disabled,'selfcheck silently truncated a long chapter');
+  wkTextClose();
+  const prelude='初稿未公开的前文。'+'前'.repeat(1600)+'昨天他已离城。';
+  field().textContent=prelude;wrSurfaceInput(field());
+  wrEdit('wr-other');
+  const chapter='雨。\n'.repeat(5000)+'天还未亮，他已经回来。';
+  field().textContent=chapter;wrSurfaceInput(field());
+  open(1,2);wkTextChange('selfcheck');
+  check(wkText.dialog.scrollWidth<=wkText.dialog.clientWidth+1,'self-check sheet overflow');
+  check(!document.getElementById('wk-check-previous').checked,'previous chapter was not opt-in');
+  answer={findings:[]};await wkTextRun();
+  check(calls.at(-1).task==='selfcheck' && calls.at(-1).text===chapter && !('notes' in calls.at(-1)) &&
+    !('previous' in calls.at(-1)) && wkText.dialog.textContent.includes('未发现明显问题'),'self-check sent surplus context or omitted text');
+  wkCheckReset();
+  document.getElementById('wk-check-previous').click();
+  const notes=document.getElementById('wk-check-notes');
+  notes.value='归途至少三天。';notes.dispatchEvent(new Event('input'));
+  const original='天还未亮，他已经回来。';
+  answer={findings:[{category:'逻辑与时间线',original,reason:'时间不够。',reference:'昨天他已离城。',source:'上章片段',suggestion:'<img src="fake">'},
+    {category:'重复与节奏',original:'雨。',reason:'重复',suggestion:'请核实'}]};
+  await wkTextRun();
+  check(calls.at(-1).previous===prelude.slice(-1500) && calls.at(-1).notes===notes.value,'incorrect optional context');
+  check(!wkText.dialog.querySelector('img') && !wkText.dialog.querySelector('.wkTextPrimary') &&
+    wkText.dialog.querySelectorAll('.wkCheckList button')[1].disabled,'check report exposes unsafe markup or actions');
+  wkTextApply(0);wkCheckLocate(1);check(wkText && text()===chapter,'selfcheck changed the text or jumped to a nonunique passage');
+  wkCheckLocate(0);
+  check(!wkText && text()===chapter && window.getSelection().toString()===original,'selfcheck failed to locate the passage');
+  open();wkTextChange('selfcheck');
+  check(wkText.report?.length===2,'lost report on returning from location');
+  wkCheckReset();
+  let finishReview;
+  answer=new Promise(r=>finishReview=r);
+  const pendingReview=wkTextRun();
+  wkTextChange('polish');finishReview({findings:[]});await pendingReview;
+  check(!wkText.report && calls.at(-1).signal.aborted,'late response after switching tabs');
+  wkTextChange('selfcheck');
+  answer=new Promise(r=>finishReview=r);
+  const changedReview=wkTextRun();
+  field().textContent='次章原稿';wrSurfaceInput(field());
+  finishReview({findings:[]});await changedReview;
+  check(!wkText.report && wkText.notice.includes('原文已变动'),'stale review shown after text changed');
+  wkTextClose();
+  wrEdit('wr-first');
+  open(0);wkTextChange('selfcheck');check(!document.getElementById('wk-check-previous'),'first chapter leaked future text');
+  wkTextClose();
+
   let finish;open(1,2);answer=new Promise(r=>finish=r);
   const running=wkTextRun();
   wrEdit('wr-other');
@@ -126,5 +177,5 @@ try {
     '--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=5000','--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
   if(result.error)throw result.error;
   assert.equal(result.status,0,result.stderr);assert.equal(result.stdout.match(/<title>(.*?)<\/title>/)?.[1],'PASS');
-  console.log('AI editor verified: selection, partial proofread, insertion, save, undo, cancellation and isolation.');
+  console.log('AI editor verified: selection, partial proofread, chapter self-check, insertion, save, undo, cancellation and isolation.');
 } finally {rmSync(dir,{recursive:true,force:true});}

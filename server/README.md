@@ -62,9 +62,28 @@
 
 使用自定义推理接入点时，可在同一文件设置 `ARK_TEXT_MODEL` 和 `ARK_IMAGE_MODEL`，分别填入已授权的 Lite 和 Flash 接入点 ID。使用上述默认公共模型时可省略这两项。
 
-两个接口均需有效读者会话。文字接口 `POST /api/ai/text` 支持选段润色、章节校对和按描述生成。图片接口 `POST /api/ai/image` 生成封面或人物图，每次返回一张 JPEG。服务将作者提交的文本发送至方舟北京地域，文字调用关闭 Responses 上下文存储。用量表只记录请求数。
+两个接口均需有效读者会话。文字接口 `POST /api/ai/text` 支持选段润色、章节校对、章节自检和按描述生成。图片接口 `POST /api/ai/image` 生成封面或人物图，每次返回一张 JPEG。服务将作者提交的文本发送至方舟北京地域，文字调用关闭 Responses 上下文存储。用量表只记录请求数。
 
 默认以北京时间零点划分每日限额。每账号文字 50 次、图片 5 次，全站文字 1000 次、图片 100 次。需要调整时，可分别设置 `ARK_USER_DAILY_TEXT`、`ARK_USER_DAILY_IMAGES`、`ARK_SITE_DAILY_TEXT`、`ARK_SITE_DAILY_IMAGES`；填非负整数，0 表示关闭对应额度。服务把已向方舟发出的请求计入当日限额，包括中途取消或超时的请求，方舟账单按实际计费规则结算。同一账号同时只能发起一项生成，全站同时最多四项，失败后由作者决定是否重试。
+
+### 章节自检与听书
+
+章节自检复用现有 `ARK_API_KEY`、`ARK_TEXT_MODEL` 和文字日额度，默认使用 Seed 2.1 Lite。请求使用 `POST /api/ai/text`，指定 `task=selfcheck`。约 5,000 字的章节一次检查全文，正文上限沿用 32,000 个 UTF-16 单元。可选的 `previous` 为上章最后 1,500 个字符以内的文本，`notes` 为 2,000 字符以内的作者设定。仅自检启用低强度思考。服务校验原文和对照引文，返回最多 10 条建议，不保存报告，不回写书稿。
+
+云端听书使用[豆包语音合成 3.0 单向流式接口](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-http-streaming?lang=zh)。发布新版服务后，在[豆包语音控制台](https://console.volcengine.com/speech/new/setting/activate?projectName=default)切换到开通语音合成 3.0 的项目，从 API 管理获取该项目的密钥。在服务器执行 `sudoedit /etc/weekend-reader/service.env`，单独添加下列变量。保留原有文字和图片配置。不要将真实密钥提交到 Git、写入 APK 或发送到聊天。
+
+```dotenv
+DOUBAO_VOICE_API_KEY=替换为豆包语音项目密钥
+VOICE_USER_DAILY_CHARS=20000
+VOICE_SITE_DAILY_CHARS=100000
+```
+
+保存后执行 `sudo systemctl restart weekend-reader.service`，再用 `systemctl is-active weekend-reader.service` 确认运行状态。USB 联调版可在本地终端设置同名环境变量后运行 `node local-operations.mjs`。本地和线上环境需要分别配置。未提供语音密钥时，云端音色列表为空，不影响本机朗读、文字自检或其他阅读功能。
+
+- 默认音色为擎苍、团子、深夜播客、悬疑解说、儿童绘本。可用 `DOUBAO_VOICES` 覆盖，值为包含 1–40 个音色的 JSON 数组。例如 `DOUBAO_VOICES='[{"id":"multi_male_qingcang_v3_uranus_bigtts","name":"擎苍"}]'`。请使用[当前项目可用的 3.0 音色](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)。空数组或非法配置将关闭云端朗读。
+- 默认按北京时间每日每账号 20,000、全站 100,000 个计费字符限额。按[语音合成 3.0 计费规则](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-intro?lang=zh)估算，汉字每个计 2，其他字符每个计 1。任一上限为 0 可关闭云端合成。每账号最多 1 个在途请求，全站最多 4 个。请求发出前预扣，超时、中断也占用应用日额度，实际费用以供应商账单为准。
+- 服务端按短句接收完整 MP3 后返回，不存储音频和正文。客户端按句高亮，播放本句时最多预取下一句。手动暂停会保留已发出的请求，切音色或退出会中止未完成的请求。应用私有临时目录内的音频按账号、音色及正文摘要查找，总上限约 48 MiB。注销账号会清空设备中的朗读临时文件。
+- 上线验证可用联网测试账号在「AI 助手 → 章节自检」检查一章，复核定位后确认原文未变。再打开样书的「听书」，选择一个云端音色点播放，确认续句和暂停，检查用量。真实联调会产生模型用量。运行 `node --test ai.test.mjs voice.test.mjs` 可在不调用付费服务的情况下验证服务端接口。
 
 ### 配置服务器的发布入口
 
@@ -130,6 +149,9 @@ npm run db:migrate -- /旧发布目录/server/data/weekend.sqlite
 | --- | --- |
 | POST /api/register、/api/login、/api/recover | 注册、登录、重设密码 |
 | GET /api/session、POST /api/logout | 校验或结束当前会话 |
+| POST /api/ai/text、POST /api/ai/image | 写作、章节自检与配图 |
+| GET /api/ai/voices | 获取当前服务允许的音色 ID 和名称，需读者登录 |
+| POST /api/ai/speech | 提交 `voice` 和 `text`，每段最多 300 个 UTF-16 单元，返回 `audio`（Base64 编码的 MP3） |
 | GET 或 POST /api/profile | 读取自己的公开资料，或单独修改展示名称、头像。登录账户名固定 |
 | GET /api/profiles/{id}/avatar?v={avatarVersion} | 使用读者会话获取当前版本的公开 JPEG 头像 |
 | POST /api/account/delete | 校验当前账号和密码，注销账号并清理其数据 |

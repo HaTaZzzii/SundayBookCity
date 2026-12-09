@@ -1,0 +1,157 @@
+// Native callbacks and paid endpoints are simulated. Pagination, selection,
+// cancellation, crypto, blob URLs and UI controls run in Chromium.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+async function verify(){
+  const check=(value,message)=>{if(!value) throw Error(message);};
+  async function until(predicate,label) {
+    for(let i=0;i<200;i++){
+      if(predicate()) return;
+      await new Promise(resolve=>setTimeout(resolve,5));
+    }
+    throw Error(label);
+  }
+  const screen = document.getElementById('screen');
+  screen.style.width='320px';screen.style.height='560px';
+  acSwitch({base:'',name:'listener'});go('home');
+  const device=[], cache=new Map();
+  let stops=0;
+  Object.assign(Android,{
+    speechInit(){wkSpeechNative('ready','',true);},
+    speechSay(text,rate,id){device.push({text,rate,id});wkSpeechNative('start',id);},
+    speechStop(){stops++;},
+    speechCacheGet(key){return cache.get(key)||'';},
+    speechCachePut(key,data){cache.set(key,data);}
+  });
+  rdOpen(rdSampleBook.id);rdToggleTools();
+  document.querySelector('[onclick="wkListenOpen()"]').click();
+  const s=wkListen;
+  check(s.voice===wkLocalVoice && !s.main.disabled && !device.length,'local discovery must not auto-play');
+  check(s.panel.scrollWidth<=s.panel.clientWidth,'player overflow');
+  s.main.click();check(device[0].text==='抵达山脚','chapter title');
+  wkSpeechNative('done',device[0].id);
+  check(device[1].text==='班车停在石桥边。','first sentence');
+  check(CSS.highlights.get('wk-speaking').values().next().value.toString()===device[1].text,'highlight offset');
+  wkListenPause();
+  wkSpeechNative('done',device[1].id);
+  check(!s.active && device.length===2 && stops===1,'ignore stale done after pause');
+  wkListenRate(1.5);wkListenToggle();
+  check(device[2].text===device[1].text && device[2].rate===1.5,'offline resume');
+  wkListenSeek(s.items.length-1);
+  wkSpeechNative('done',s.token);
+  check(s.finished && !s.active && !s.panel.querySelector('[data-wk-next]').disabled,'bounded chapter');
+  s.panel.querySelector('[data-wk-next]').click();
+  check(wkListen.active && device.at(-1).text==='窗外的雾','selected next chapter');
+  check(handleBack() && !wkListen && rdLayout && !CSS.highlights.has('wk-speaking'),'back closes player only');
+
+  const id='a'.repeat(64);
+  const pieces=['山。'.repeat(110)+'一条很长的河','流过这里。\n她说：“看那儿！”\n'+'景'.repeat(115)+'𠮷山。'];
+  Android.readPage=(_,page)=>pieces[page];
+  rdState().books=[{id,kind:'TXT',title:'沿河',author:'林',pageCount:2,noChapters:true,chapters:[]}];
+  rdOpen(id);rdToggleTools();wkListenOpen();
+  const segments=wkListen.items;
+  check(segments.map(v=>v.text).join('')===pieces.join('').replaceAll('\n',''),'split sentence or skipped text');
+  check(segments.every(item=>item.text.isWellFormed() && item.text.length<=116 &&
+    rdLayout.index.span(item.start,item.end).toString()===item.text),'surrogate or range split');
+  wkListenSeek(110);
+  check(rdLayout.column>0 && segments[110].text==='一条很长的河流过这里。','turn across storage boundaries');
+  wkListenClose();rdBack();rdOpen(id);wkListenOpen();
+  check(wkListen.items[wkListen.index].text===segments[110].text,'resume at saved sentence');
+  const target=rdLayout.column-1;
+  const wanted=rdLowerBound(rdLayout.index.total,i=>rdColumnAt(rdLayout,i)>=target);
+  rdTurn(-1);
+  check(!wkListen && rdColumnAt(rdLayout,wanted)===rdLayout.column,'page turn drifted after panel reflow');
+  // 24 storage parts form one layout window, not necessarily one chapter.
+  const wide='c'.repeat(64);
+  Android.readPage=(_,page)=>'正文'+page+'。';
+  rdState().books.push({id:wide,kind:'TXT',title:'长章',author:'林',pageCount:25,noChapters:true,chapters:[]});
+  rdOpen(wide);wkListenOpen();wkListenSeek(23);wkListenToggle();wkSpeechNative('done',wkListen.token);
+  check(wkListen.active && device.at(-1).text==='正文24。','storage boundary interrupted a chapter');
+  wkListenClose();
+  wrState.books=[{id:'wr-book',title:'旅人',author:'作者',color:'teal',chapters:[{id:'wr-a',title:'黄昏',body:'树影落在地上。\n又一阵风。'}]}];
+  wrOpenPreviewFromShelf('wr-book');rdToggleTools();
+  document.querySelector('.wkListenEntry').click();
+  check(wkListen.items.map(e=>e.text).join('')==='黄昏树影落在地上。又一阵风。','listen to manuscript');
+  wkListenClose();wrBack('preview');
+
+  const requests=[],instances=[];
+  window.Audio=class {
+    constructor(src){this.src=src;this.paused=true;instances.push(this);}
+    async play(){this.paused=false;}
+    pause(){this.paused=true;this.onpause?.();}
+    load(){}
+    removeAttribute(){}
+  };
+  window.wkAiAvailable=()=>true;
+  window.acApi=async()=>({voices:[{id:'voice-1',name:'云端一'},{id:'voice-2',name:'云端二'}]});
+  window.wkAiRequest=async(type,body,signal)=>{
+    check(type==='speech' && body.text.length<300,'cloud shape');
+    requests.push({...body,signal});return {audio:btoa('ID3-audio-fixture')};
+  };
+  rdOpen(rdSampleBook.id);rdGoPage(0);wkListenOpen();
+  await until(()=>wkListen.voices.length===3,'voice discovery');
+  const player=wkListen;
+  const init=Android.speechInit;
+  // A failing offline engine must never silently switch retry to a paid voice.
+  Android.speechInit=()=>wkSpeechNative('ready','',false);
+  wkListenToggle();wkSpeechNative('error',player.token);
+  check(player.main.disabled && !player.voice && !requests.length,'implicit cloud fallback');
+  Android.speechInit=init;
+  wkListenChoose('voice-1');
+  check(requests.length===0 && !player.active,'no cloud synthesis until explicit play');
+  wkListenToggle();
+  await until(()=>requests.length===2 && cache.size===2,'one sentence ahead only');
+  check(requests[0].text==='抵达山脚' && requests[1].text==='班车停在石桥边。','correct order');
+  const first=player.audio;
+  wkListenPause();wkListenRate(1.25);wkListenToggle();
+  await until(()=>!player.loading,'resume pending');
+  check(player.audio===first && first.playbackRate===1.25 && requests.length===2,'resume uses clip');
+  first.onended();
+  await until(()=>player.index===1 && requests.length===3 && !player.loading,'prefetch advances');
+  wkListenSeek(0);
+  await until(()=>!player.loading,'cache replay');
+  check(requests.length===3,'replaying same text should hit cache');
+  wkListenChoose('voice-2');
+  check(!player.active && !player.audio,'switching voice must stop');
+  wkListenToggle();await until(()=>requests.length>=4,'new voice bypasses old cache');
+  wkListenClose();
+  let end;
+  window.wkAiRequest=(type,body,signal)=>new Promise(resolve=>{end={signal,resolve};});
+  wkListenOpen();await until(()=>wkListen.voice==='voice-2','saved voice');
+  wkListenSeek(5);wkListenToggle();await until(()=>end,'pending request');
+  const firstJob=end;
+  wkListenPause();wkListenToggle();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  check(end===firstJob && !firstJob.signal.aborted,'pause must reuse a billed job');
+  const prev=instances.length;
+  go('home');end.resolve({audio:btoa('ID3-late')});await new Promise(resolve=>setTimeout(resolve,15));
+  check(end.signal.aborted && !wkListen && instances.length===prev,'navigation cancels stale response');
+  window.wkAiRequest=async()=>{throw Error('超过今日额度');};
+  rdOpen(rdSampleBook.id);wkListenOpen();await until(()=>wkListen.voice==='voice-2','resolve voice');
+  wkListenSeek(5);wkListenToggle();await until(()=>wkListen.message,'show quota error');
+  check(!wkListen.active && wkListen.panel.textContent.includes('今日额度'),'failed audio cannot advance');
+  acSwitch(null);check(!wkListen,'logout releases player');
+}
+
+const chrome=process.env.CHROME_BIN || (process.platform==='darwin'
+ ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome');
+const dir=mkdtempSync(join(tmpdir(),'weekend-voice-'));
+try {
+  const assets=new URL('../app/src/main/assets/',import.meta.url);
+  const bootstrap=`<base href="${assets.href}"><script>window.Android={ready(){},apiBase:()=>'',setBarsDark(){},useLibrary(){},setReadingImmersive(){},saveData(){return true},loadData(){return ''}};</script>`;
+  const run=`<script>window.addEventListener('load',async()=>{try{await (${verify.toString()})();document.title='PASS';}catch(e){document.title='FAILED '+e.message+' '+e.stack;}});</script>`;
+  const page=join(dir,'reader.html');
+  writeFileSync(page,readFileSync(new URL('index.html',assets),'utf8').replace('<head>','<head>'+bootstrap).replace('</body>',run+'</body>'));
+  const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking',
+    '--allow-file-access-from-files','--force-prefers-reduced-motion','--user-data-dir='+join(dir,'profile'),
+    '--virtual-time-budget=9000','--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
+  if(result.error)throw result.error;
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout.match(/<title>([\s\S]*?)<\/title>/)?.[1],'PASS');
+  console.log('Listening verified: local and cloud playback, highlights, navigation, resume, cache, limits and cancellation.');
+}finally{rmSync(dir,{recursive:true,force:true});}

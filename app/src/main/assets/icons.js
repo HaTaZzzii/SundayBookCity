@@ -1,5 +1,11 @@
 // Lucide icons. See icons-LICENSE.txt.
 const iconPaths = {
+  "listen": '<path d="M3 15v-3a9 9 0 0 1 18 0v3M3 15a2 2 0 0 1 2-2h2v8H5a2 2 0 0 1-2-2zM21 15a2 2 0 0 0-2-2h-2v8h2a2 2 0 0 0 2-2z"/>',
+  "listenPlay": '<path d="M7 4.5L19 12 7 19.5Z" fill="currentColor"/>',
+  "listenPause": '<path d="M8.5 5.5v13m7-13v13" stroke-width="3.5"/>',
+  "listenNext": '<path d="M6 5l10 7-10 7zm13 0v14"/>',
+  "listenPrev": '<path d="M18 5L8 12l10 7zm-13 0v14"/>',
+  "listenClose": '<path d="M6 6l12 12M6 18L18 6"/>',
   "home": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",
   "import": "<path d=\"M12 3v12\"/><path d=\"m8 11 4 4 4-4\"/><path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\"/>",
   "text": "<path d=\"M21 5H3\"/><path d=\"M15 12H3\"/><path d=\"M17 19H3\"/>",

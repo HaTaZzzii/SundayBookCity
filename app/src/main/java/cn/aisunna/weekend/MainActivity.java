@@ -47,6 +47,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService transfers = Executors.newSingleThreadExecutor();
     private ArchiveTransfer archive;
     private WebView web;
+    private OfflineSpeech speech;
+    private boolean resumed;
     private FrameLayout frame;
     private volatile BookImporter books;
     private String libraryKey, libraryTag;
@@ -72,6 +74,7 @@ public final class MainActivity extends Activity {
         archive = new ArchiveTransfer(records,getCacheDir());
         frame = new FrameLayout(this);
         web = new WebView(this);
+        speech = new OfflineSpeech(getApplicationContext(), this::speechEvent, this::pauseReadingAloud);
         web.setBackgroundColor(Color.rgb(250,248,242));
         frame.addView(web);
         setContentView(frame);
@@ -88,12 +91,18 @@ public final class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        // Audio is fetched after the reader taps play. Navigation and media sources are restricted below.
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebChromeClient(new WebChromeClient());
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                ready = false;
+                speech.stop();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 WebResourceResponse response = packagedAsset(request.getUrl());
@@ -101,7 +110,7 @@ public final class MainActivity extends Activity {
                     if (START.equals(request.getUrl().toString())) {
                         String connect = BuildConfig.API_BASE.isEmpty() ? "'none'" : BuildConfig.API_BASE + "/";
                         java.util.Map<String,String> headers = new java.util.HashMap<>();
-                        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src " + connect + "; frame-src 'none'; base-uri 'none'; form-action 'none'");
+                        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; connect-src " + connect + "; frame-src 'none'; base-uri 'none'; form-action 'none'");
                         response.setResponseHeaders(headers);
                     }
                     return response;
@@ -205,8 +214,32 @@ public final class MainActivity extends Activity {
         out.putString("picker",pickerContext);
         out.putString("exportOwner",exportOwner);
     }
+    private void speechEvent(String event, String id, boolean available) {
+        if (!ready || !resumed || web == null) return;
+        String args = JSONObject.quote(event) + "," + JSONObject.quote(id);
+        if ("ready".equals(event)) args += "," + available;
+        web.evaluateJavascript("window.wkSpeechNative?.(" + args + ")", null);
+    }
+
+    private void pauseReadingAloud() {
+        speech.stop();
+        if (ready && web != null) web.evaluateJavascript("window.wkListenPause?.()", null);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        pauseReadingAloud();
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
         ready = false;
+        speech.close();
         io.shutdown();
         transfers.shutdownNow();
         if (web != null) { frame.removeView(web); web.removeJavascriptInterface("Android"); web.destroy(); web = null; }
@@ -478,6 +511,7 @@ public final class MainActivity extends Activity {
                     BookImporter target=key.equals(libraryKey)?books:new BookImporter(dir);
                     if (target!=null) target.eraseAccount();
                     records.eraseAccount(scope);
+                    SpeechCache.clear(MainActivity.this);
                     if (scope.startsWith("remote.")) archive.eraseCache(scope.substring(7));
                     return true;
                 } catch (IOException e) { return false; }
@@ -489,6 +523,19 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String loadData(String key) { return records.load(key); }
         @JavascriptInterface public boolean saveData(String key,String value) { return records.save(key,value); }
         @JavascriptInterface public String apiBase() { return BuildConfig.API_BASE; }
+        @JavascriptInterface public void speechInit() {
+            runOnUiThread(() -> { if (ready && resumed) speech.init(); });
+        }
+        @JavascriptInterface public void speechSay(String text, double rate, String id) {
+            runOnUiThread(() -> { if (ready && resumed) speech.say(text, rate, id); });
+        }
+        @JavascriptInterface public void speechStop() { runOnUiThread(speech::stop); }
+        @JavascriptInterface public String speechCacheGet(String hash) {
+            return SpeechCache.get(MainActivity.this, hash);
+        }
+        @JavascriptInterface public void speechCachePut(String hash, String base64) {
+            SpeechCache.put(MainActivity.this, hash, base64);
+        }
         @JavascriptInterface public void ready() {
             runOnUiThread(() -> {ready = true; if (deferredCallback != null) { deliver(deferredCallback); deferredCallback = null; }});
         }

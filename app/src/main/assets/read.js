@@ -60,6 +60,7 @@ function rdReleasePending(){
   if(staged && typeof Android!=='undefined' && Android.discardBook){try{Android.discardBook(staged.id);}catch(e){}}
 }
 function rdSwitchUser(){
+  window.wkListenClose?.();
   rdReleasePending();rdPicking=false;rdPickOwner='';rd=null;rdQuery='';rdSortOpen=false;rdNotice='';rdIssue='';rdDuplicateId='';rdLastAdded='';
   rdSearchBook='';rdResults=[];rdNeedle='';rdSearchTurn++;rdLookup++;rdWorkScreen=null;rdShelfSearchCounted=false;rdActiveHit=null;rdState();window.rsSwitch?.();
 }
@@ -467,7 +468,13 @@ function rdIndexText(flow){
     const page=runAt(i)?.page||0;
     return {page,anchor:i-(parts.get(page)||0)};
   }
-  return {total,parts,rect,address};
+  function span(start,end){
+    const a=runAt(start),b=runAt(end-1);
+    const result=document.createRange();
+    result.setStart(a.node,start-a.start);result.setEnd(b.node,end-b.start);
+    return result;
+  }
+  return {total,parts,rect,address,span};
 }
 function rdLegacyAnchor(layout,pos){
   // Older versions saved vertical pixels within an indexed segment. Measure
@@ -644,7 +651,12 @@ function rdNextFace(layout,target,container){
 }
 function rdCommitTurn(layout,target){
   if(layout!==rdLayout || !layout.body.isConnected)return;
-  if(target.within)rdPlace(layout,target.column);
+  // The listening panel and the normal footer have different heights.
+  // Carry the first character of the destination across the reflow.
+  const anchor=target.within && layout.body.closest('.wkListening')
+    ? rdLowerBound(layout.index.total,i=>rdColumnAt(layout,i)>=target.column) : null;
+  window.wkListenClose?.();
+  if(target.within)rdPlace(layout,anchor===null?target.column:rdColumnAt(layout,anchor));
   else{
     if(layout.preview)wrPreviewChapter(target.next.id);
     else rdGoPage(target.next);
@@ -884,7 +896,7 @@ function rdReader(){
   const marked=(s.marks[b.id]||[]).some(m=>m.page===p.page);
   return `<div class="rdReading rdFocusReader ${rdSkin(s.theme)}">${rdToolsButton()}<div class="rdReadHead">${rdIco('arrow-left','回到书架','rdBack()')}<span>${rdEsc(b.title)}</span>${rdIco('bookmark',marked?'移除本页书签':'添加本页书签','rdToggleMark()',marked?'rdMarked':'')}</div>
   <div class="rdPageStage"><div class="rdReadBody" data-book="${rdEsc(b.id)}" data-first="${first}" data-end="${end}"><div class="rdPageWindow"><article class="rdColumns rdTextBody" style="font-size:${s.size}px;line-height:${s.leading}">${rdStoredHtml(b,first,end,section)}</article></div></div></div>
-  <div class="rdReadFoot">${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}<div class="rdPager"><button data-previous ${p.page===0?'disabled':''} onclick="rdTurn(-1)">${ic('chevron-left',16)}上一页</button><span data-location aria-live="polite">${p.page+1} / ${b.pageCount} 页</span><button data-next onclick="this.dataset.end==='true'?rdBack():rdTurn(1)">下一页${ic('chevron-right',16)}</button></div><div class="rdReadActions"><button onclick="rdLeave('toc')">${ic('list-tree',19)}目录</button><button onclick="rdLeave('bookmarks')">${ic('book-marked',19)}书签</button><button onclick="rdLeave('readSettings')">${ic('settings-2',19)}阅读设置</button></div></div></div>`;
+  <div class="rdReadFoot">${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}<div class="rdPager"><button data-previous ${p.page===0?'disabled':''} onclick="rdTurn(-1)">${ic('chevron-left',16)}上一页</button><span data-location aria-live="polite">${p.page+1} / ${b.pageCount} 页</span><button data-next onclick="this.dataset.end==='true'?rdBack():rdTurn(1)">下一页${ic('chevron-right',16)}</button></div><div class="rdReadActions"><button onclick="rdLeave('toc')">${ic('list-tree',19)}目录</button><button onclick="rdLeave('bookmarks')">${ic('book-marked',19)}书签</button><button onclick="wkListenOpen()">${ic('listen',19)}听书</button><button onclick="rdLeave('readSettings')" aria-label="阅读设置">${ic('settings-2',19)}设置</button></div></div></div>`;
 }
 function rdToc(){
   const b=rdCurrentBook(),p=rdLocation(b),active=rdSection(b,p.page);

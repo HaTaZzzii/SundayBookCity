@@ -31,6 +31,7 @@ function go(id) {
     clearTimeout(splashTimeout);
     const screen = document.getElementById('screen');
     const previous = current;
+    window.wkListenClose?.();
     if (previous === 'editor') window.wkAiTextLeave?.();
     current = id;
     screen.innerHTML = pages[id]();
@@ -50,6 +51,7 @@ function go(id) {
 }
 
 function handleBack() {
+    if (window.wkListenClose?.()) return true;
     if (typeof wrBack === 'function' && wrBack(current)) return true;
     if (typeof rdBack === 'function' && rdBack(current)) return true;
     const back = document.querySelector('#screen .topbar .back, #screen .rdReadHead button:first-child');

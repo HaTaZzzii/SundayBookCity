@@ -1,7 +1,7 @@
 'use strict';
 
 let wkText = null;
-const wkTextTabs = {polish:'选段润色', proofread:'章节纠错', generate:'按描述生成'};
+const wkTextTabs = {polish:'选段润色', proofread:'章节纠错', selfcheck:'章节自检', generate:'按描述生成'};
 const wkTextKinds = ['场景描写','人物小传','人物对话','章节大纲','其他内容'];
 
 function wkAiTextButton() {
@@ -97,7 +97,14 @@ function wkTextOpen(button) {
   dialog.addEventListener('click', event => {if (event.target === dialog) wkTextBack();});
   const s = wkText = {field,dialog,button,previous,session:acSession,owner:wrOwnerKey,book:wrBookId,chapter:wrChapterId,body,
     start,end,tab:start===end?'proofread':'polish',description:'',kind:'场景描写',parts:wkTextParts(body),
-    part:0,result:null,issues:null,request:null,notice:''};
+    part:0,result:null,issues:null,request:null,notice:'',
+    previousText:wkCheckPrevious(),includePrevious:false,notes:'',report:null};
+  // Keep a report only on this live editor, so locating a passage does not cost a second request.
+  const saved=field.wkCheck;
+  if (saved && saved.owner===s.owner && saved.session===s.session && saved.book===s.book &&
+      saved.chapter===s.chapter && saved.body===body && (!saved.includePrevious || saved.previousText===s.previousText)) {
+    s.report=saved.report;s.includePrevious=saved.includePrevious;s.notes=saved.notes;
+  } else delete field.wkCheck;
   field.closest('.wrDesk').appendChild(dialog);
   wkTextRender(s);
   dialog.showModal();
@@ -206,13 +213,91 @@ function wkTextChange(tab, part = wkText.part) {
 }
 
 function wkTextSource(s) {
+  if (s.tab === 'selfcheck') return s.body;
   if (s.tab === 'polish') return s.body.slice(s.start,s.end);
   if (s.tab === 'generate') return s.description;
   const part = s.parts[s.part];
   return s.body.slice(part.start,part.end);
 }
 
+function wkCheckPrevious() {
+  const chapters=wrBook()?.chapters;
+  const index=chapters?.findIndex(c=>c.id===wrChapterId);
+  if (!(index>0)) return '';
+  // Keep the excerpt within the API limit without splitting a surrogate pair.
+  return chapters[index-1].body.trimEnd().slice(-1500).replace(/^[\uDC00-\uDFFF]/,'');
+}
+
+function wkTextUnchanged(s) {
+  return wrSurfaceText(s.field)===s.body &&
+    (s.tab!=='selfcheck' || !s.includePrevious || wkCheckPrevious()===s.previousText);
+}
+
+function wkCheckPrompt(s) {
+  const title='<p>'+wrEsc(wrChapter()?.title)+' · '+wrCount(s.body)+' 字</p>';
+  if (!s.body.trim()) return title+'<p class="wkSub">写好正文后就可以自检。</p>';
+  if (s.body.length>32000) return title+'<p class="wkTextNotice">整章自检最多支持 32,000 个字符（含标点和换行）。请先拆分章节。</p>';
+  if (s.report || s.request) {
+    const scope=['本章正文',s.includePrevious && '上章末尾',s.notes.trim() && '设定或大纲'].filter(Boolean);
+    return title+'<p class="wkSub">本次范围包括'+scope.join('、')+'。建议供你判断，不会修改正文。</p>';
+  }
+  return title+`<p>检查人物与视角、情节逻辑与时间线，以及重复描写和叙事节奏。</p>
+    ${s.previousText?`<label class="wkCheckPrevious"><input type="checkbox" id="wk-check-previous" ${s.includePrevious?'checked':''} onchange="wkText.includePrevious=this.checked">
+      对照上章末尾（最多 1,500 个字符）</label>`:''}
+    <div class="wkPromptBox"><label for="wk-check-notes">人物设定或故事大纲（选填）</label>
+    <textarea id="wk-check-notes" maxlength="2000" rows="3" placeholder="例如，林川还不知道信是谁写的。" oninput="wkText.notes=this.value">${wrEsc(s.notes)}</textarea></div>
+    <p class="wkSub wkPromptPrivacy">自检时会将本章全文、${s.previousText?'勾选的上章片段和':''}填写的内容发给豆包。建议供你判断，不会修改正文。</p>`;
+}
+
+function wkCheckReview(s) {
+  const list=s.report.map((item,index)=>{
+    const {original,category,reason,suggestion,reference,source}=item;
+    const start=s.body.indexOf(original);
+    const unique=start>=0 && s.body.indexOf(original,start+1)<0;
+    const paragraph=unique?' · 第 '+s.body.slice(0,start).split('\n').length+' 段':'';
+    return `<li><strong>${wrEsc(category)}${paragraph}</strong>
+      <blockquote>${wrEsc(original)}</blockquote>
+      ${reference?`<p>${wrEsc(source)}原文「${wrEsc(reference)}」</p>`:''}
+      <p class="wkCheckReason">${wrEsc(reason)}</p><p>建议　${wrEsc(suggestion)}</p>
+      <button type="button" ${unique?'':'disabled'} onclick="wkCheckLocate(${index})">${unique?'定位原文':'原文重复，请手动查找'}</button></li>`;
+  }).join('');
+  return (list?'<h3 role="status">建议复核 · '+s.report.length+' 处</h3><ol class="wkIssues wkCheckList">'+list+'</ol>':
+    '<p role="status">在本次检查范围内，未发现明显问题。</p>')+
+    '<button type="button" class="wkCheckReset" onclick="wkCheckReset()">调整检查范围</button>';
+}
+
+function wkCheckInvalidate() { delete this.wkCheck; }
+
+function wkCheckReset() {
+  const s=wkText;
+  if (!s || !wkTextCurrent(s) || s.tab!=='selfcheck' || s.request) return;
+  s.report=null;s.notice='';delete s.field.wkCheck;
+  wkTextRender(s);
+}
+
+function wkCheckLocate(index) {
+  const s=wkText;
+  if (!s || !wkTextCurrent(s) || s.tab!=='selfcheck' || s.request) return;
+  const original=s.report?.[index]?.original;
+  if (!original) return;
+  const start=s.body.indexOf(original);
+  if (start<0 || s.body.indexOf(original,start+1)>=0) return;
+  if (!wkTextUnchanged(s)) {
+    s.notice='原文已变动，请关闭并重新检查。';wkTextRender(s);return;
+  }
+  s.dialog.close();
+  s.field.focus({preventScroll:true});
+  if (!wkTextSelect(s.field,start,start+original.length)) {
+    s.notice='未能准确定位，请按引文手动查找。';wkTextRender(s);s.dialog.showModal();return;
+  }
+  const scroller=s.field.closest('.wrDeskScroll');
+  const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
+  if (scroller) scroller.scrollTop+=rect.top-scroller.getBoundingClientRect().top-scroller.clientHeight/3;
+  wkAiTextLeave();
+}
+
 function wkTextPrompt(s) {
+  if (s.tab === 'selfcheck') return wkCheckPrompt(s);
   if (s.tab === 'generate') return `<button type="button" id="wk-kind" class="wkKindTrigger" aria-haspopup="listbox" onclick="wkTextChooseKind()">
     <span>内容类型</span><strong>${wrEsc(s.kind)}</strong>${ic('chevron-down',16)}</button>
     <div class="wkPromptBox"><label for="wk-description">创作描述</label>
@@ -231,6 +316,7 @@ function wkTextPrompt(s) {
 }
 
 function wkTextReview(s) {
+  if (s.tab === 'selfcheck' && s.report) return wkCheckReview(s);
   if (s.result !== null) {
     const button = s.tab === 'polish' ? '替换选段' : '插入正文';
     return '<h3>'+(s.tab==='polish'?'润色建议':'生成内容')+'</h3><div class="wkTextResult">'+wrEsc(s.result)+'</div>'+
@@ -242,8 +328,8 @@ function wkTextReview(s) {
       (issue.applied?'已采纳':issue.located?'采纳此处':'请人工定位')+'</button></li>').join('')+'</ol>' :
     '<p role="status">本次校对未发现明显问题。</p>';
   return '<button type="button" class="wkTextPrimary" onclick="wkTextRun()" '+
-    (s.request || (s.tab!=='generate' && !wkTextSource(s).trim())?'disabled':'')+'>'+
-    (s.request?'正在处理…':({polish:'获取润色建议',proofread:'开始校对',generate:'生成内容'})[s.tab])+'</button>';
+    (s.request || (s.tab==='selfcheck' && s.body.length>32000) || (s.tab!=='generate' && !wkTextSource(s).trim())?'disabled':'')+'>'+
+    (s.request?'正在处理…':({polish:'获取润色建议',proofread:'开始校对',selfcheck:'开始整章自检',generate:'生成内容'})[s.tab])+'</button>';
 }
 
 function wkTextRender(s) {
@@ -258,15 +344,35 @@ function wkTextRender(s) {
 async function wkTextRun() {
   const s = wkText;
   if (!s || !wkTextCurrent(s) || s.request) return;
+  if (s.tab==='selfcheck' && (s.report || !s.body.trim() || s.body.length>32000)) return;
+  if (!wkTextUnchanged(s)) {
+    s.notice='原文已变动，请关闭并重新检查。';wkTextRender(s);return;
+  }
   const text = wkTextSource(s);
   if (!text.trim()) {s.notice='请先填写创作描述。';wkTextRender(s);return;}
   if (s.tab==='polish' && text.length>6000) {s.notice='选段较长，请缩小选区至 6000 个字符以内。';wkTextRender(s);return;}
   const request = new AbortController();
   s.notice='';s.request=request;wkTextRender(s);
   try {
-    const data = await wkAiRequest('text',{task:s.tab,text,...(s.tab==='generate' && {kind:s.kind})},request.signal);
+    const payload={task:s.tab,text};
+    if (s.tab==='generate') payload.kind=s.kind;
+    if (s.tab==='selfcheck') {
+      if (s.includePrevious && s.previousText) payload.previous=s.previousText;
+      if (s.notes.trim()) payload.notes=s.notes.trim();
+    }
+    const data = await wkAiRequest('text',payload,request.signal);
     if (!wkTextCurrent(s) || s.request!==request) return;
-    if (s.tab==='proofread') s.issues = wkTextIssues(text,data.issues,s.parts[s.part].start);
+    if (!wkTextUnchanged(s)) {s.notice='原文已变动，请关闭并重新检查。';return;}
+    if (s.tab==='selfcheck') {
+      if (!Array.isArray(data?.findings) || data.findings.some(item=>!item?.original ||
+          !text.includes(item.original) || !item.category || !item.reason || !item.suggestion)) {
+        throw Error('自检结果不完整，请重试。');
+      }
+      s.report=data.findings;
+      const {owner,session,book,chapter,body,report,includePrevious,previousText,notes}=s;
+      s.field.wkCheck={owner,session,book,chapter,body,report,includePrevious,previousText:includePrevious?previousText:'',notes};
+      s.field.addEventListener('input',wkCheckInvalidate,{once:true});
+    } else if (s.tab==='proofread') s.issues = wkTextIssues(text,data.issues,s.parts[s.part].start);
     else s.result=data.text;
   } catch (error) {
     if (wkTextCurrent(s) && s.request===request) s.notice=error.message || '暂时无法取得建议，请重试。';
@@ -285,7 +391,7 @@ function wkTextReplace(field, start, end, replacement) {
 
 function wkTextApply(index) {
   const s=wkText;
-  if (!s || !wkTextCurrent(s) || s.request) return;
+  if (!s || !wkTextCurrent(s) || s.request || s.tab==='selfcheck') return;
   const issue = s.tab==='proofread' ? s.issues?.[index] : null;
   if (s.tab==='proofread' ? !issue || issue.applied || !issue.located : !s.result) return;
   const before=wrSurfaceText(s.field), start=issue?issue.start:s.tab==='generate'?s.end:s.start;
@@ -306,7 +412,7 @@ function wkTextApply(index) {
   const old=before.slice(start,end);
   s.field.wkUndo={start,end:start+replacement.length,original:old,after};
   wkTextBanner(s.field,wrUnsaved?'本机保存失败，请重试':'已应用到正文');
-  s.changed=true;s.body=after; s.start=s.end=start+replacement.length;
+  s.report=null;s.changed=true;s.body=after; s.start=s.end=start+replacement.length;
   if (!issue) {wkTextClose();return;}
   issue.applied=true;
   const delta=replacement.length-old.length;
