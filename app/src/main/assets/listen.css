@@ -1,8 +1,7 @@
 /* The listening controls replace the ordinary footer, so the bottom line of
    the current page remains visible, including on small landscape screens. */
-.wrShelfReader > .topbar,.wrDraftPreview > .topbar{grid-template-columns:44px minmax(0,1fr) auto;gap:6px}
-.wrShelfReader > .topbar strong,.wrDraftPreview > .topbar strong{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:100%}
-.wkListening > .rdReadFoot,.wkListening > .wrPreviewFoot,.wkListening > .wrAction,
+.wrShelfReader > .topbar{grid-template-columns:44px minmax(0,1fr) auto;gap:6px}
+.wkListening > .rdReadFoot,.wkListening > .wrPreviewFoot,
 .wkListening .wkListenEntry{display:none}
 .wkListener{
   --lp:#284e55;--lp-sub:#536e69;--lp-rule:#81918355;--lp-key:#faf8f2;
@@ -19,6 +18,12 @@
   padding:0;display:grid;place-items:center;outline-offset:-2px;cursor:pointer
 }
 .wkListener button:disabled,.wkListener select:disabled{opacity:.42}
+.wkListener [data-wk-edit][hidden]{display:none}
+.wkListener [data-wk-edit]:not([hidden]){
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  margin:8px auto 0;padding:0 22px;border:1px solid #bbcfc5;border-radius:9px;
+  color:#31594c;background:#e7f0ed;font-weight:600
+}
 .wkListenTitle{display:flex;align-items:center;gap:9px}
 .wkListenTitle strong{font:600 16px/1.4 var(--serif);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .wkListenTitle small{font:12px/1.3 var(--sans);color:var(--lp-sub);margin-left:auto;white-space:pre;flex:none;font-variant-numeric:tabular-nums}
@@ -36,7 +41,7 @@
 .wkListener input::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--lp) var(--progress,0%),var(--lp-rule) var(--progress,0%));height:3px;border-radius:3px}
 .wkListener input::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:var(--lp);margin-top:-5px;box-shadow:0 0 0 3px var(--page-face,#faf8f2)}
 .wkListenControls{display:grid;grid-template-columns:1fr 44px 56px 44px 1fr;align-items:center;gap:clamp(0px,1.2vw,10px);max-width:550px;margin:auto}
-.wkListener [data-wk-main]{height:50px;width:50px;justify-self:center;border-radius:50%;background:var(--lp);color:var(--lp-key)}
+.wkListener [data-wk-main]{position:relative;height:50px;width:50px;justify-self:center;border-radius:50%;background:var(--lp);color:var(--lp-key)}
 .wkListenSelect{display:flex;position:relative;min-width:0;font-weight:600;font-size:13px}
 .wkListenSelect:last-child{justify-self:end}
 .wkListenSelect select{appearance:none;text-overflow:ellipsis;padding-right:15px;max-width:100%;font:inherit}
@@ -55,3 +60,12 @@
   .wkListenTitle button{min-height:36px}
 }
 .wkListener [data-wk-next]{font-size:12px;white-space:nowrap}
+.wkListenLoading::after{
+  content:"";position:absolute;inset:3px;border-radius:50%;pointer-events:none;
+  border:2px solid transparent;border-top-color:currentColor;border-right-color:currentColor
+}
+@media(prefers-reduced-motion:no-preference){
+  /* Cached clips start immediately. Avoid flashing a ring between sentences. */
+  .wkListenLoading::after{opacity:0;animation:wkListenSpin 1s linear .18s infinite}
+  @keyframes wkListenSpin{from{opacity:1;transform:rotate(0)}to{opacity:1;transform:rotate(360deg)}}
+}

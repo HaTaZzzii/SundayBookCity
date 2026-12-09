@@ -14,6 +14,8 @@
   outline: none;
 }
 .wrSurface > div, .wrSurface > p { position: relative; margin: 0; counter-increment: wrParagraph; }
+.wrSurface::highlight(wk-edit-sentence) {background:#f1dca6;color:#273d36}
+.wrSurface > .wrEditParagraph {background:#f6e9c6}
 .wrDesk[data-numbers="true"] .wrSurface { --we-gutter: 3.5ch; }
 .wrSurface[data-first-inline="true"] { counter-reset: wrParagraph 1; }
 .wrDesk[data-numbers="true"] .wrSurface > div::before,

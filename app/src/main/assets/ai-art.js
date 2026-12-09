@@ -56,7 +56,6 @@ function wkOpenArt(kind) {
 function wkArtPaint(view) {
   if (!wkArtActive(view)) return;
   const character = view.kind === 'character';
-  const busy = !!view.request;
   const canGenerate = wkAiAvailable();
   const gallery = character ? (wrBook().characters || []) : [];
   const counter = character && document.querySelector('[data-art-count]');
@@ -64,26 +63,40 @@ function wkArtPaint(view) {
   const selected = gallery.find(item => item.id === view.selected);
   const photo = selected?.image || view.image;
   const caption = selected?.prompt || view.imagePrompt;
-  view.dialog.innerHTML = `<header class="wkArtHead"><h2 id="wk-art-title">${character ? '人物图' : 'AI 生成封面'}</h2>
-    <button autofocus type="button" class="wkArtClose" onclick="wkArtClose()" aria-label="关闭">关闭</button></header>
-    <div class="wkArtContent">
+  const header = `<header class="wkArtHead"><h2 id="wk-art-title">${character ? '人物图' : 'AI 生成封面'}</h2>
+    <button autofocus type="button" class="wkArtClose" onclick="wkArtClose()" aria-label="关闭">关闭</button></header>`;
+  if (view.request) {
+    view.dialog.innerHTML = header + '<div class="wkArtContent">'+wkAiLoading(view.kind)+
+      '<button class="wkAiCancel" type="button" onclick="wkArtCancel()">取消生成</button></div>';
+    view.dialog.scrollTop = 0;
+    return;
+  }
+  view.dialog.innerHTML = header + `<div class="wkArtContent">
     ${canGenerate ? `<form onsubmit="event.preventDefault();wkArtGenerate()">
       <label for="wk-art-prompt">${character ? '人物描述' : '封面描述'}</label>
-      <textarea id="wk-art-prompt" maxlength="1200" rows="3" required ${busy ? 'disabled' : ''} placeholder="${character ? '外貌、衣着、神情与画风' : '画面主体、色调与画风'}" oninput="wkArt.prompt=this.value">${wrEsc(view.prompt)}</textarea>
+      <textarea id="wk-art-prompt" maxlength="1200" rows="3" required placeholder="${character ? '外貌、衣着、神情与画风' : '画面主体、色调与画风'}" oninput="wkArt.prompt=this.value">${wrEsc(view.prompt)}</textarea>
       <div class="wkArtGenerateRow"><small>仅将这段描述发给豆包</small>
-      <button class="secondary" type="submit" ${busy ? 'disabled' : ''}>${busy ? '正在生成…' : photo ? '再生成一张' : '生成预览'}</button></div></form>` : ''}
+      <button class="secondary" type="submit">${photo ? '再生成一张' : '生成预览'}</button></div></form>` : ''}
     <p class="wkArtNotice" role="status">${wrEsc(view.message)}</p>
     ${photo ? `<figure class="wkArtPreview ${character ? 'portrait' : 'jacket'}"><img alt="${character ? 'AI 生成人物图' : 'AI 生成封面'}"></figure>
       ${selected ? '<p class="wkArtCaption">'+wrEsc(caption)+'</p>' : ''}
       <div class="wkArtActions">
-        ${!character ? '<button type="button" class="primary" onclick="wkArtUse()" '+(busy ? 'disabled' : '')+'>选为封面</button>' :
-          `<button type="button" class="primary" onclick="wkArtUse()" ${busy || selected || view.saved ? 'disabled' : ''}>${selected || view.saved ? '已收入作品' : '收入作品'}</button>
-           <button type="button" class="secondary" onclick="wkArtSavePhone()" ${busy || wrFileRequest ? 'disabled' : ''}>保存到手机</button>`}
+        ${!character ? '<button type="button" class="primary" onclick="wkArtUse()">选为封面</button>' :
+          `<button type="button" class="primary" onclick="wkArtUse()" ${selected || view.saved ? 'disabled' : ''}>${selected || view.saved ? '已收入作品' : '收入作品'}</button>
+           <button type="button" class="secondary" onclick="wkArtSavePhone()" ${wrFileRequest ? 'disabled' : ''}>保存到手机</button>`}
       </div>` : ''}
     ${gallery.length ? `<section class="wkArtGallery"><h3>作品人物图 <small>${gallery.length}</small></h3><div class="wkArtGrid">${gallery.map(item =>
       '<button type="button" onclick="wkArtSelect(\''+item.id+'\')" aria-label="'+wrEsc(item.prompt)+'" aria-pressed="'+(item.id===view.selected)+'"><img loading="lazy" alt="" src="'+item.image+'"><span>'+wrEsc(item.prompt)+'</span></button>').join('')}</div>
       ${selected ? '<button type="button" class="wkArtRemove" onclick="wkArtRemove()">移除选中的人物图</button>' : ''}</section>` : ''}</div>`;
   if (photo) view.dialog.querySelector('.wkArtPreview img').src = photo;
+}
+
+function wkArtCancel() {
+  const view = wkArt;
+  if (!view?.request) return;
+  view.request.abort();
+  view.request = null;
+  wkArtPaint(view);
 }
 
 async function wkArtGenerate() {
@@ -94,20 +107,20 @@ async function wkArtGenerate() {
     view.message = '请输入 1–1200 字的画面描述。';wkArtPaint(view);return;
   }
   const request = new AbortController();
+  const current = () => wkArtActive(view) && view.request===request;
   view.request = request;view.message = '';wkArtPaint(view);
   try {
     const result = await wkAiRequest('image', {kind:view.kind, prompt}, request.signal);
-    if (!wkArtActive(view)) return;
+    if (!current()) return;
     const image = await wkArtPrepare(result?.image,view.kind);
-    if (!wkArtActive(view)) return;
+    if (!current()) return;
     view.image = image;
     view.imagePrompt = prompt;
     view.selected = '';view.saved = '';
   } catch (error) {
-    if (wkArtActive(view)) view.message = error.message || '生成失败，请稍后重试。';
+    if (current()) view.message = error.message || '生成失败，请稍后重试。';
   } finally {
-    view.request = null;
-    if (wkArtActive(view)) wkArtPaint(view);
+    if (current()) { view.request = null; wkArtPaint(view); }
   }
 }
 

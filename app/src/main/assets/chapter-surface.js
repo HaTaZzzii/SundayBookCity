@@ -79,7 +79,10 @@ function wrRememberPreviewPlace(button) {
   const selection = window.getSelection();
   const range = button?.editPosition?.range || (selection?.rangeCount ? selection.getRangeAt(0) : null);
   const place = {owner:wrOwnerKey, chapter:wrEditingId, top:scroll.scrollTop};
-  if (range && field.contains(range.commonAncestorContainer)) {
+  if (button?.editPosition?.field?.id === 'wr-title') {
+    const {start,end,direction} = button.editPosition;
+    place.title = {start,end,direction};
+  } else if (range && field.contains(range.commonAncestorContainer)) {
     const prefix = document.createRange();
     prefix.selectNodeContents(field);
     prefix.setEnd(range.startContainer, range.startOffset);
@@ -109,10 +112,45 @@ function wrRestorePreviewPlace() {
   wrEditorPlace = null;
   const scroll = document.querySelector('.wrDeskScroll');
   if (!scroll || !place || place.owner !== wrOwnerKey || place.chapter !== wrChapterId) return;
-  if (place.start !== undefined) {
+  if (place.title) {
+    const title = document.getElementById('wr-title');
+    title.focus({preventScroll:true});
+    title.setSelectionRange(place.title.start,place.title.end,place.title.direction);
+  } else if (place.start !== undefined) {
     const field = document.getElementById('wr-text');
+    if (place.sentence) {
+      wrFocusSentence(field,scroll,place.start,place.sentence);
+      return;
+    }
     const selection = window.getSelection();
     selection.setBaseAndExtent(...wrEditorPoint(field, place.start), ...wrEditorPoint(field, place.end));
   }
   scroll.scrollTop = place.top;
+}
+
+function wrFocusSentence(field,scroll,start,sentence) {
+  const [node,offset] = wrEditorPoint(field,start);
+  if (node.nodeType !== 3 || !node.data.startsWith(sentence,offset)) return;
+  const range = document.createRange();
+  range.setStart(node,offset);
+  range.setEnd(node,offset+sentence.length);
+  // Keep the selection collapsed so the first keystroke cannot replace the sentence.
+  field.focus({preventScroll:true});
+  window.getSelection().collapse(node,offset);
+  const first = range.getClientRects()[0];
+  if (first) scroll.scrollTop += first.top - scroll.getBoundingClientRect().top - scroll.clientHeight * .28;
+
+  const paragraph = node.parentElement;
+  const highlight = CSS.highlights && window.Highlight ? new Highlight(range) : null;
+  if (highlight) CSS.highlights.set('wk-edit-sentence',highlight);
+  else paragraph.classList.add('wrEditParagraph');
+  const events = ['beforeinput','input','pointerdown','blur'];
+  const clear = () => {
+    clearTimeout(timer);
+    for (const event of events) field.removeEventListener(event,clear);
+    if (highlight && CSS.highlights.get('wk-edit-sentence') === highlight) CSS.highlights.delete('wk-edit-sentence');
+    else if (!highlight) paragraph.classList.remove('wrEditParagraph');
+  };
+  const timer = setTimeout(clear,3500);
+  for (const event of events) field.addEventListener(event,clear);
 }

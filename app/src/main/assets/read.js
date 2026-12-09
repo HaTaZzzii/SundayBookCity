@@ -541,6 +541,10 @@ function rdMount(body,preview){
   rdLayout=layout;
   if(preview){
     layout.focus=wrPreviewAnchor;
+    if(wrPreviewBack!=='home' && wrChapter()){
+      // Sync may replace the draft while the author listens to this snapshot.
+      layout.draft={book:wrBook().id,chapter:wrChapter().id,body:wrChapter().body};
+    }
     if(wrPreviewBack==='home'){
       const pos=rdState().positions['wr__'+wrBook().id];
       if(pos?.quote && pos.chapter===wrChapter()?.id && pos.anchor===wrPreviewAnchor){

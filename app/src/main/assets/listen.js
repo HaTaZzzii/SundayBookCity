@@ -33,7 +33,13 @@ function wkSentences(flow) {
             const raw = tail.slice(0,count), value = raw.trim();
             if (value && /[\p{L}\p{N}]/u.test(value)) {
               const start = offset + from + raw.indexOf(value);
-              sentences.push({start, end:start + value.length, text:value});
+              const item = {start, end:start + value.length, text:value};
+              // Display offsets include headings and omit blank paragraphs.
+              // Only manuscript body lines carry a separate editor offset.
+              if (p.dataset.draftStart !== undefined) {
+                item.draftStart = Number(p.dataset.draftStart) + (start - offset);
+              }
+              sentences.push(item);
             }
             from += count;
           }
@@ -54,6 +60,7 @@ function wkListenCurrent(s) {
 function wkListenOpen(continueVoice='') {
   if (wkListen || !rdLayout?.width || rdFold) return;
   const layout = rdLayout;
+  if (layout.preview && (wrPreviewToc || !wrChapter()?.body.trim())) return;
   const root = layout.body.closest('.rdReading,.wrShelfReader,.wrDraftPreview');
   const items = wkSentences(layout.flow);
   const at = Math.max(layout.focus,rdFirstCharacter(layout));
@@ -82,10 +89,12 @@ function wkListenOpen(continueVoice='') {
       <label class="wkListenSelect"><select aria-label="朗读速度" onchange="wkListenRate(Number(this.value))">
       ${wkListenRates.map(r=>'<option value="'+r+'" '+(s.rate===r?'selected':'')+'>'+r+'×</option>').join('')}</select>${ic('chevron-down',13)}</label>
     </div>
+    ${layout.draft ? `<button type="button" data-wk-edit hidden onclick="wkListenEditSentence()">${ic('notebook-pen',16)}修改此句</button>` : ''}
     <p data-wk-help></p>`;
   root.classList.add('wkListening');
   root.appendChild(panel);
   s.main = panel.querySelector('[data-wk-main]');
+  s.edit = panel.querySelector('[data-wk-edit]');
   s.range = panel.querySelector('input');
   s.select = panel.querySelector('select');
   s.range.oninput = ()=>s.range.style.setProperty('--progress',100 * s.range.value / Math.max(1,s.range.max)+'%');
@@ -94,8 +103,11 @@ function wkListenOpen(continueVoice='') {
   panel.querySelector('strong').textContent = section?.title || '听书';
   s.more = !layout.preview && Number(layout.body.dataset.end) <
     (rdCurrentBook().chapters[section.index + 1]?.start ?? rdCurrentBook().pageCount);
-  s.nextChapter = layout.preview ? wrBook().chapters[wrBook().chapters.indexOf(section)+1]?.id
-    : rdCurrentBook().chapters[section.index+1]?.start;
+  if (layout.preview) {
+    const chapters = wrBook().chapters;
+    const at = chapters.indexOf(section);
+    s.nextChapter = chapters.find((chapter,i)=>i>at && chapter.body.trim())?.id;
+  } else s.nextChapter = rdCurrentBook().chapters[section.index+1]?.start;
   rdReflow();
   wkListenMark(s,false);
   wkListenOptions(s);
@@ -150,6 +162,12 @@ function wkListenRender(s) {
   s.main.setAttribute('aria-label',action);
   s.main.innerHTML = ic(active ? 'listenPause' : (s.finished || s.message) ? 'refresh-cw' : 'listenPlay',22);
   s.main.disabled = empty || !voice;
+  if (s.edit) s.edit.hidden = !wkCanEditSentence(s);
+  // Leave the pause control usable while the current clip is being prepared.
+  // Background prefetch is intentionally silent, including during playback.
+  const buffering = !empty && (waiting || (active && !!s.loading));
+  s.main.classList.toggle('wkListenLoading',buffering);
+  s.main.setAttribute('aria-busy',String(buffering));
   panel.classList.toggle('wkSpeaking',active && !s.loading);
   panel.querySelector('[data-wk-prev]').disabled = index<=0;
   const next = panel.querySelector('[data-wk-next]');
@@ -169,7 +187,27 @@ function wkListenRender(s) {
     !voice ? (s.offline ? '云端音色暂不可用，请联网后重新打开听书。' :
       '未找到可用音色。请安装中文离线语音包，或使用已配置听书的联网账号。') :
     local ? '本机合成，不发给豆包。暂停后从当前句续读。' :
+    s.layout.draft ? '播放时逐句发送书稿给豆包，预取下一句，按合成字符计费。' :
     '逐句发给豆包，预取下一句，按合成字符计费。');
+}
+
+function wkCanEditSentence(s) {
+  return s.layout.draft && s.started && !s.active && !s.finished && !s.message &&
+    Number.isInteger(s.items[s.index]?.draftStart);
+}
+
+function wkListenEditSentence() {
+  const s = wkListen;
+  if (!s || !wkListenCurrent(s) || !wkCanEditSentence(s)) return;
+  const draft = s.layout.draft, item = s.items[s.index];
+  const chapter = wrChapter();
+  if (wrBook()?.id !== draft.book || chapter?.id !== draft.chapter || chapter.body !== draft.body) {
+    wkListenFail(s,'书稿已更新，请返回作品目录重新预览。');
+    return;
+  }
+  // An explicit edit supersedes the position saved on entering preview.
+  wrEditorPlace = {owner:wrOwnerKey, chapter:chapter.id, start:item.draftStart, sentence:item.text};
+  wrEdit(chapter.id);
 }
 
 function wkListenMark(s,save) {

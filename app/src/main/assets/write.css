@@ -573,6 +573,9 @@ p.wrHint {
 .wrChActions > *:nth-child(2) {
   flex: 1;
 }
+@media (max-width:350px) {
+  .wrChActions .wrAction {padding-inline:6px;gap:5px}
+}
 .wrPreviewFoot {
   display: flex;
   align-items: center;

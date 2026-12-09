@@ -101,9 +101,10 @@
 .rdColumns.rdLegacyMeasure{position:absolute;top:0;left:0;visibility:hidden;height:auto;column-count:auto;transform:none!important}
 .wrDraftPreview{display:flex;flex:1;flex-direction:column;min-height:0}
 .wrDraftPreview .wrPreviewMenu,.wrShelfReader .wrPreviewMenu{max-height:100%;overflow:auto}
-.wrDraftPreview>.wrPreviewFoot{margin:0;padding:0 22px;flex:none}
-.wrDraftPreview>button{flex:none;align-self:center;margin:0 0 5px}
-@media(max-height:420px){.wrDraftPreview>button{min-height:32px}.rdPageStage .rdReadBody,.rdPageStage .wrPreviewWrap{padding-block:4px}.rdFocusReader .rdReadFoot{padding-block:0}}
+.wrDraftPreview .topbar .back{display:inline-flex;align-items:center;gap:2px;padding:0 5px;font-size:14px}
+.wrDraftPreview .rdReadActions button:disabled{opacity:.4}
+.wrDraftPreview .rdReadActions [aria-expanded="true"]{color:#805e36;font-weight:600}
+@media(max-height:420px){.rdPageStage .rdReadBody,.rdPageStage .wrPreviewWrap{padding-block:4px}.rdFocusReader .rdReadFoot,.wrDraftPreview .rdReadFoot{padding-block:0}}
 /* The toolbar has its own flex row; it never covers the last line. */
 .rdFocusReader{position:relative}
 .rdFocusReader.rdToolsHidden > .rdReadHead,.rdFocusReader.rdToolsHidden > .rdReadFoot,

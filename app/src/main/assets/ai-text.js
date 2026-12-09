@@ -237,7 +237,7 @@ function wkCheckPrompt(s) {
   const title='<p>'+wrEsc(wrChapter()?.title)+' · '+wrCount(s.body)+' 字</p>';
   if (!s.body.trim()) return title+'<p class="wkSub">写好正文后就可以自检。</p>';
   if (s.body.length>32000) return title+'<p class="wkTextNotice">整章自检最多支持 32,000 个字符（含标点和换行）。请先拆分章节。</p>';
-  if (s.report || s.request) {
+  if (s.report) {
     const scope=['本章正文',s.includePrevious && '上章末尾',s.notes.trim() && '设定或大纲'].filter(Boolean);
     return title+'<p class="wkSub">本次范围包括'+scope.join('、')+'。建议供你判断，不会修改正文。</p>';
   }
@@ -328,17 +328,28 @@ function wkTextReview(s) {
       (issue.applied?'已采纳':issue.located?'采纳此处':'请人工定位')+'</button></li>').join('')+'</ol>' :
     '<p role="status">本次校对未发现明显问题。</p>';
   return '<button type="button" class="wkTextPrimary" onclick="wkTextRun()" '+
-    (s.request || (s.tab==='selfcheck' && s.body.length>32000) || (s.tab!=='generate' && !wkTextSource(s).trim())?'disabled':'')+'>'+
-    (s.request?'正在处理…':({polish:'获取润色建议',proofread:'开始校对',selfcheck:'开始整章自检',generate:'生成内容'})[s.tab])+'</button>';
+    ((s.tab==='selfcheck' && s.body.length>32000) || (s.tab!=='generate' && !wkTextSource(s).trim())?'disabled':'')+'>'+
+    ({polish:'获取润色建议',proofread:'开始校对',selfcheck:'开始整章自检',generate:'生成内容'})[s.tab]+'</button>';
+}
+
+function wkTextCancel() {
+  const s = wkText;
+  if (!s?.request) return;
+  s.request.abort();
+  s.request = null;
+  wkTextRender(s);
 }
 
 function wkTextRender(s) {
-  const editing = s.tab === 'generate' && s.result === null && !s.request;
+  const content = s.request ? wkAiLoading(s.tab) +
+    '<button class="wkAiCancel" type="button" onclick="wkTextCancel()">取消本次操作</button>' :
+    (s.tab==='generate' && s.result!==null ? '<p>'+wrEsc(s.kind)+' · '+wrEsc(s.description)+'</p>' : wkTextPrompt(s))+
+    (s.notice?'<p role="status" class="wkTextNotice">'+wrEsc(s.notice)+'</p>':'')+wkTextReview(s);
   s.dialog.innerHTML = '<section><header><h2 id="wk-text-title">AI 助手</h2><button type="button" class="wkTextClose" onclick="wkTextClose()" autofocus>关闭</button></header>'+
     '<div class="wkTextTabs" role="group" aria-label="写作工具">'+Object.entries(wkTextTabs).map(([key,name])=>
       '<button type="button" aria-pressed="'+(s.tab===key)+'" onclick="wkTextChange(\''+key+'\')">'+name+'</button>').join('')+'</div>'+
-    '<div class="wkTextContent">'+(s.tab==='generate' && !editing ? '<p>'+wrEsc(s.kind)+' · '+wrEsc(s.description)+'</p>' : wkTextPrompt(s))+
-    (s.notice?'<p role="status" class="wkTextNotice">'+wrEsc(s.notice)+'</p>':'')+wkTextReview(s)+'</div></section>';
+    '<div class="wkTextContent">'+content+'</div></section>';
+  if (s.request) s.dialog.scrollTop = 0;
 }
 
 async function wkTextRun() {
