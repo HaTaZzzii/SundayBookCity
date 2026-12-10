@@ -1,3 +1,4 @@
+import {billingFor} from './billing.mjs';
 // Paid model calls are made only from the reader service. No provider credentials,
 // manuscript contents or generated images are stored with the usage counters.
 const arkBase = 'https://ark.cn-beijing.volces.com/api/v3';
@@ -23,8 +24,8 @@ category 仅限 ${reviewCategories.join('、')}。original 必须从 chapter 逐
     instruction:'你是中文创作助手。根据用户给定的内容类型、描述、叙事角度与篇幅要求创作，只输出作者可以插入书稿的内容。'
   }
 };
-function fail(status,message) {
-  throw Object.assign(new Error(message),{status});
+function fail(status,message,category) {
+  throw Object.assign(new Error(message),{status,category});
 }
 function isText(value,limit) {
   return typeof value==='string' && value.length<=limit && value.trim().length>0;
@@ -92,7 +93,7 @@ function reviewResult(parsed,body,invalid) {
 }
 
 function textResult(data,body) {
-  const invalid=()=>fail(502,'AI 返回的文字不完整，请稍后再试。');
+  const invalid=()=>fail(502,'AI 返回的文字不完整，请稍后再试。','parse_failed');
   if (data?.status!=='completed' || !Array.isArray(data.output)) invalid();
   const output=data.output.filter(item=>item?.type==='message' && Array.isArray(item.content))
     .flatMap(item=>item.content).filter(part=>part?.type==='output_text' && typeof part.text==='string')
@@ -122,9 +123,9 @@ function textResult(data,body) {
 function imageResult(data) {
   const encoded=data?.data?.[0]?.b64_json;
   if (typeof encoded!=='string' || encoded.length>8*1024*1024 || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(encoded))
-    fail(502,'暂未取得完整的 JPEG 图片。');
+    fail(502,'暂未取得完整的 JPEG 图片。','parse_failed');
   const bytes=Buffer.from(encoded,'base64');
-  if (bytes.length<4 || bytes.readUInt16BE(bytes.length-2)!==0xffd9) fail(502,'AI 返回的图片不完整。');
+  if (bytes.length<4 || bytes.readUInt16BE(bytes.length-2)!==0xffd9) fail(502,'AI 返回的图片不完整。','parse_failed');
   return {image:'data:image/jpeg;base64,'+encoded};
 }
 
@@ -150,14 +151,14 @@ async function requestArk(path,payload,{apiKey,fetchImpl,signal,sizeLimit}) {
   try {
     for await (const chunk of response.body) {
       size+=chunk.length;
-      if (size>sizeLimit) fail(502,'AI 返回内容过大，请缩短描述后再试。');
+      if (size>sizeLimit) fail(502,'AI 返回内容过大，请缩短描述后再试。','parse_failed');
       chunks.push(chunk);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (error) {
     if (signal.aborted) fail(504,'AI 请求已中断或超时。');
     if (error.status===502) throw error;
-    fail(502,'AI 响应无效，请稍后再试。');
+    fail(502,'AI 响应无效，请稍后再试。','parse_failed');
   }
 }
 
@@ -176,46 +177,68 @@ export function createAi(db,{env=process.env,fetchImpl=globalThis.fetch}={}) {
     text:[dailyLimit(env,'ARK_USER_DAILY_TEXT',50),dailyLimit(env,'ARK_SITE_DAILY_TEXT',1000)],
     image:[dailyLimit(env,'ARK_USER_DAILY_IMAGES',5),dailyLimit(env,'ARK_SITE_DAILY_IMAGES',100)]
   };
+  const billing=billingFor(db);
+  function settings(kind,owner) {
+    return billing.config(kind,{kind,model:kind==='text'?textModel:imageModel,user:limits[kind][0],site:limits[kind][1],configured:Boolean(apiKey)},owner);
+  }
   const active=new Set();
   db.exec(`CREATE TABLE IF NOT EXISTS ai_daily_usage (
     day TEXT NOT NULL, scope TEXT NOT NULL, kind TEXT NOT NULL, requests INTEGER NOT NULL,
     PRIMARY KEY(day,scope,kind)
   ) WITHOUT ROWID`);
-  const prune=db.prepare('DELETE FROM ai_daily_usage WHERE day<?');
+  const prune=db.prepare("DELETE FROM ai_daily_usage WHERE day<? AND (scope!='site' OR day<date(?,'-365 days'))");
   const used=db.prepare('SELECT requests FROM ai_daily_usage WHERE day=? AND scope=? AND kind=?');
   const increment=db.prepare(`INSERT INTO ai_daily_usage VALUES (?,?,?,1)
     ON CONFLICT(day,scope,kind) DO UPDATE SET requests=requests+1`);
   const erase=db.prepare('DELETE FROM ai_daily_usage WHERE scope=?');
-  function reserve(owner,kind) {
+  function reserve(owner,kind,cfg,task) {
     const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
     db.exec('BEGIN IMMEDIATE');
     try {
-      prune.run(day);
-      for (const [scope,limit] of [[owner,limits[kind][0]],['site',limits[kind][1]]]) {
+      prune.run(day,day);
+      for (const [scope,limit] of [[owner,cfg.user],['site',cfg.site]]) {
         if ((used.get(day,scope,kind)?.requests || 0)>=limit)
           fail(429,scope==='site'?'今天的全站 AI 额度已用完。':'今天的账号 AI 额度已用完。');
         increment.run(day,scope,kind);
       }
+      const call=billing.start(owner,kind,task,cfg.model,cfg.priceVersion);
       db.exec('COMMIT');
+      return call;
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   return {
+    get configuration(){return {text:settings('text'),image:settings('image')};},
     eraseOwner:owner=>erase.run(owner),
     async generate(owner,kind,body,disconnect) {
-      validate(kind,body);
-      if (!apiKey) fail(503,'AI 服务尚未配置，请联系运营人员。');
-      if (active.has(owner)) fail(429,'上一次 AI 请求仍在处理中。');
-      if (active.size>=4) fail(429,'当前使用 AI 的人数较多，请稍后再试。');
-      if (disconnect.aborted) fail(499,'请求已取消。');
-      reserve(owner,kind);
+      const cfg=settings(kind,owner);
+      const task=kind==='image' ? (['cover','character'].includes(body?.kind)?body.kind:'unknown') :
+        (typeof body?.task==='string' && Object.hasOwn(tasks,body.task)?body.task:'unknown');
+      let call;
+      try {
+        validate(kind,body);
+        if (!apiKey) fail(503,'AI 服务尚未配置，请联系运营人员。');
+        if (active.has(owner)) fail(429,'上一次 AI 请求仍在处理中。');
+        if (active.size>=4) fail(429,'当前使用 AI 的人数较多，请稍后再试。');
+        if (disconnect.aborted) fail(499,'请求已取消。');
+        call=reserve(owner,kind,cfg,task);
+      } catch(error) {
+        if(error.status)billing.rejected(owner,kind,task,cfg.model,error.status);
+        throw error;
+      }
       active.add(owner);
       const image=kind==='image';
+      let data;
       try {
-        const data=await requestArk(image?'/images/generations':'/responses',image?imagePayload(body,imageModel):textPayload(body,textModel),{
+        data=await requestArk(image?'/images/generations':'/responses',image?imagePayload(body,cfg.model):textPayload(body,cfg.model),{
           apiKey,fetchImpl,signal:AbortSignal.any([disconnect,AbortSignal.timeout(image?115000:85000)]),
           sizeLimit:image?9*1024*1024:300*1024
         });
-        return image?imageResult(data):textResult(data,body);
+        const result=image?imageResult(data):textResult(data,body);
+        billing.finish(call,cfg,{status:'success',usage:data.usage,quantity:image?1:undefined});
+        return result;
+      } catch(error) {
+        billing.finish(call,cfg,{status:disconnect.aborted?'cancelled':error.status===504?'timeout':error.category || 'failed',usage:data?.usage,code:error.status});
+        throw error;
       } finally { active.delete(owner); }
     }
   };

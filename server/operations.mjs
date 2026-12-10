@@ -137,7 +137,61 @@ export function initializeOperations(db) {
       ${userId ? 'WHERE u.id=?' : ''} ORDER BY u.joined DESC,u.name`,...values);
     return rows.map(row => ({...row,lastAction:features.get(row.lastAction)?.label ?? null}));
   }
+  function paged(params,total) {
+    const pageSize=Math.max(1,Math.min(50,Math.trunc(Number(params.get('pageSize')))||12));
+    const pages=Math.max(1,Math.ceil(total/pageSize));
+    const page=Math.max(1,Math.min(pages,Math.trunc(Number(params.get('page')))||1));
+    return {page,pageSize,total,pages};
+  }
+  function listUsers(params){
+    const {bounds}=range(params.get('days')||'7',Date.now());
+    const query=(params.get('q')||'').trim().toLowerCase().slice(0,180),state=params.get('state')||'';
+    const from=' FROM users u LEFT JOIN reader_profiles p ON p.owner=u.id ';
+    const where=" WHERE (?='' OR instr(lower(u.name),?)>0 OR instr(lower(u.id),?)>0 OR instr(lower(p.display_name),?)>0) AND (?='' OR u.enabled=?)";
+    const args=[query,query,query,query,state,state==='正常'?1:0];
+    if(state && !['正常','停用'].includes(state))throw fail(400,'账号状态无效。');
+    const page=paged(params,get('SELECT COUNT(*) n'+from+where,...args).n);
+    const items=all(`WITH selected AS (
+      SELECT u.id,u.name account,coalesce(p.display_name,u.name) displayName,u.enabled,u.joined,u.active ${from} ${where}
+      ORDER BY u.joined DESC,u.name LIMIT ? OFFSET ?),
+      activity AS (SELECT user_id,COUNT(*) actions FROM operation_stream WHERE ${inPeriod} AND user_id IN (SELECT id FROM selected) GROUP BY user_id)
+      SELECT s.id,s.account,s.displayName,CASE s.enabled WHEN 1 THEN '正常' ELSE '停用' END state,s.joined,s.active,coalesce(a.actions,0) actions
+      FROM selected s LEFT JOIN activity a ON a.user_id=s.id ORDER BY s.joined DESC,s.account`,...args,page.pageSize,(page.page-1)*page.pageSize,...bounds);
+    return {...page,items};
+  }
+  function listReports(params,actor='',legacy=false) {
+    const query=(params.get('q')||'').trim().toLowerCase().slice(0,180),state=params.get('state')||'';
+    if(state && !['待处理','处理中','已处理','open'].includes(state))throw fail(400,'反馈状态无效。');
+    const conditions=[],args=[];
+    if(query){
+      conditions.push('(instr(lower(f.content),?) OR instr(lower(f.note),?) OR instr(lower(u.name),?) OR instr(lower(f.id),?) OR instr(lower(n.incident),?))');
+      args.push(query,query,query,query,query);
+    }
+    if(state==='open')conditions.push("f.state!='已处理'");
+    else if(state){conditions.push('f.state=?');args.push(state);}
+    if(actor){conditions.push("(d.assignee IS NULL OR d.assignee='' OR d.assignee=?)");args.push(actor);}
+    if(params.get('owner')){conditions.push('f.user_id=?');args.push(params.get('owner'));}
+    const filters={ticketType:'f.category',ticketOwner:"coalesce(nullif(d.assignee,''),'未分配')",ticketPriority:"coalesce(d.priority,'普通')",ticketVersion:"coalesce(cast(x.version AS TEXT),'未知')"};
+    for(const [key,col] of Object.entries(filters))if(params.get(key)){conditions.push(col+'=?');args.push(params.get(key));}
+    if(params.get('ticketDue')){conditions.push("f.state!='已处理' AND coalesce(d.due,(unixepoch(f.created)+172800)*1000)<?");args.push(Date.now());}
+    const joined=' FROM feedback f JOIN users u ON u.id=f.user_id LEFT JOIN desk_tickets d ON d.id=f.id LEFT JOIN engagement_diagnostics x ON x.ticket=f.id LEFT JOIN desk_ticket_notes n ON n.id=f.id ';
+    const from=joined+
+      (conditions.length?'WHERE '+conditions.join(' AND '):'');
+    const page=paged(params,get('SELECT COUNT(*) n'+from,...args).n);
+    const fields=legacy?'f.content,f.note':'substr(f.content,1,80) AS preview';
+    const items=all(`SELECT f.id,f.user_id AS userId,u.name AS account,f.category AS type,${fields},f.created AS date,f.state,
+      coalesce(d.priority,'普通') priority,coalesce(d.assignee,'') assignee,coalesce(d.due,(unixepoch(f.created)+172800)*1000) due
+      ${from} ORDER BY f.created DESC,f.id LIMIT ? OFFSET ?`,...args,page.pageSize,(page.page-1)*page.pageSize);
+    const scope=actor?" WHERE (d.assignee IS NULL OR d.assignee='' OR d.assignee=?)":'';
+    const facets={};
+    if(!legacy && !params.get('owner'))for(const key of ['ticketType','ticketOwner','ticketVersion']){
+      facets[key]=all('SELECT DISTINCT '+filters[key]+' value '+joined+scope+' ORDER BY value LIMIT 200',...(actor?[actor]:[])).map(r=>r.value);
+    }
+    return {...page,items,facets};
+  }
   return {
+    period:days=>range(days,Date.now()).period,
+    listUsers,listReports,
     recordFlow(user,body){
       if (!body || typeof body!=='object' || !['draft','shelf'].includes(body.kind) ||
           typeof body.event!=='string' || !/^[a-f0-9]{32}$/.test(body.event)) throw fail(400,'记录格式有误。');
@@ -161,13 +215,10 @@ export function initializeOperations(db) {
       db.prepare('DELETE FROM draft_save_attempts WHERE at<?').run(cutoff);
       db.prepare('DELETE FROM shared_book_receipts WHERE sent_at<?').run(cutoff);
     },
-    overview(days) {
+    overview(days,role='owner') {
       const window = range(days,Date.now()), {period,dates,bounds} = window;
       const {totals, features:featureRows} = counts(window);
       const newUsers = get('SELECT COUNT(*) AS n FROM users WHERE joined>=? AND joined<?',...bounds).n;
-      const users = accounts(bounds);
-      const reports = all(`SELECT f.id,f.user_id AS userId,u.name AS account,f.category AS type,f.content,
-        f.created AS date,f.state,f.note FROM feedback f JOIN users u ON u.id=f.user_id ORDER BY f.created DESC,f.id`);
       const byDay = new Map(all(`SELECT ${day} AS date, COUNT(*) AS actions,COUNT(DISTINCT user_id) AS activeUsers,
         COUNT(*) FILTER (WHERE action='auth_register') AS newUsers,COUNT(*) FILTER (WHERE code!='ok') AS failedResults
         FROM operation_stream WHERE ${inPeriod} GROUP BY date`,...bounds).map(row => [row.date,row]));
@@ -175,7 +226,7 @@ export function initializeOperations(db) {
         FROM metrics WHERE created>=? AND created<? AND code!='ok' GROUP BY kind,code ORDER BY count DESC,kind,code`,...bounds)
         .map(row => ({...row,label:reasons[row.code] || reasons.other}));
       // Keep the newest failures of each kind so switching the task filter can show a quieter kind.
-      const errorsRecent = ['import','export'].flatMap(kind => all(`
+      const errorsRecent = role!=='owner'?[]:['import','export'].flatMap(kind => all(`
         SELECT m.kind,m.code,m.created AS at,m.user_id AS userId,u.name AS account
         FROM metrics m LEFT JOIN users u ON u.id=m.user_id
         WHERE m.created>=? AND m.created<? AND m.kind=? AND m.code!='ok'
@@ -192,10 +243,10 @@ export function initializeOperations(db) {
         .map(row=>({...row,label:draftReasons.get(row.code)}));
       const share=get(`SELECT COUNT(*) AS delivered, COUNT(*) FILTER (WHERE shelved=1) AS shelved
         FROM shared_book_receipts WHERE sent_at>=? AND sent_at<?`,...bounds);
-      return {period,kpis:{...totals,totalUsers:users.length,enabledUsers:users.filter(u => u.state==='正常').length,
-        newUsers,pendingFeedback:reports.filter(r => r.state==='待处理').length},transfer,flows:{draft,share},
+      return {period,kpis:{...totals,...get('SELECT count(*) totalUsers,count(*) FILTER(WHERE enabled=1) enabledUsers FROM users'),
+        newUsers,pendingFeedback:get("SELECT count(*) n FROM feedback WHERE state='待处理'").n},transfer,flows:{draft,share},
         trend:dates.map(date => byDay.get(date) || {date,actions:0,activeUsers:0,newUsers:0,failedResults:0}),
-        features:featureRows,users,errors,errorsRecent,reports};
+        features:featureRows,errors,errorsRecent};
     },
     detail(days, userId) {
       const window = range(days,Date.now()), [user] = accounts(window.bounds,userId);

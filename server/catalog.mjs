@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {readSync} from 'node:fs';
 import {posix} from 'node:path';
 import {epubFiles} from './legacy-manuscript.mjs';
@@ -78,6 +78,9 @@ function inspect(fd,size,format) {
     check(n>0,500,'暂存文件未能读取。');
     off+=n;
   }
+  return inspectBytes(bytes,format);
+}
+function inspectBytes(bytes,format) {
   if(format==='txt') {
     const wide=utf16Encoding(bytes);
     const encodings=wide?[wide]:['UTF-8','GB18030'];
@@ -131,9 +134,15 @@ function inspect(fd,size,format) {
 }
 
 const fields='id,title,author,filename,format,size,created,source';
+const activeRights=book=>`coalesce((SELECT status='已授权' AND (expiry IS NULL OR expiry>unixepoch('subsec')*1000)
+  FROM desk_rights WHERE book=${book} ORDER BY version DESC LIMIT 1),1)`;
+const inScope=(book,owner)=>`(NOT EXISTS(SELECT 1 FROM desk_grant_recipients s WHERE s.book=${book}
+  AND s.version=(SELECT MAX(version) FROM desk_rights WHERE book=${book})) OR EXISTS(
+  SELECT 1 FROM desk_grant_recipients s WHERE s.book=${book} AND s.owner=${owner}
+  AND s.version=(SELECT MAX(version) FROM desk_rights WHERE book=${book})))`;
 const deliverySelect=`SELECT p.id,b.digest AS cloudKey,b.digest,b.title,b.author,b.filename,b.format,b.size,
   b.original,p.pushed_at AS revision,b.encoding,'push' AS source,p.pushed_at AS pushedAt
-  FROM catalog_pushes p JOIN system_books b ON p.book_id=b.id WHERE p.owner=? AND p.dismissed=0`;
+  FROM catalog_pushes p JOIN system_books b ON p.book_id=b.id WHERE p.owner=? AND p.dismissed=0 AND ${activeRights('b.id')} AND ${inScope('b.id','p.owner')}`;
 export function createCatalog(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS system_books (
@@ -141,11 +150,23 @@ export function createCatalog(db) {
       title TEXT NOT NULL, author TEXT NOT NULL, filename TEXT NOT NULL, format TEXT NOT NULL,
       size INTEGER NOT NULL, created TEXT NOT NULL, source TEXT NOT NULL, original INTEGER NOT NULL, encoding TEXT
     );
+    CREATE TABLE IF NOT EXISTS desk_rights(
+      book TEXT NOT NULL REFERENCES system_books(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+      status TEXT NOT NULL, holder TEXT NOT NULL, basis TEXT NOT NULL, expiry INTEGER, edition TEXT NOT NULL,
+      actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(book,version));
     CREATE TABLE IF NOT EXISTS catalog_pushes (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       book_id TEXT NOT NULL REFERENCES system_books(id), pushed_at INTEGER NOT NULL,
       dismissed INTEGER NOT NULL DEFAULT 0, UNIQUE(owner,book_id)
     );
+    CREATE TABLE IF NOT EXISTS desk_grant_recipients(book TEXT NOT NULL REFERENCES system_books(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,owner TEXT NOT NULL,PRIMARY KEY(book,version,owner));
+    CREATE TABLE IF NOT EXISTS desk_catalog_origins(book TEXT NOT NULL REFERENCES system_books(id) ON DELETE CASCADE,
+      origin TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(book,origin));
+    CREATE TABLE IF NOT EXISTS desk_catalog_checks(book TEXT PRIMARY KEY REFERENCES system_books(id) ON DELETE CASCADE,
+      verified TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS desk_catalog_details(book TEXT PRIMARY KEY REFERENCES system_books(id) ON DELETE CASCADE,
+      category TEXT NOT NULL,description TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS catalog_feed ON catalog_pushes(owner,dismissed,pushed_at DESC,id DESC);
     CREATE INDEX IF NOT EXISTS catalog_date ON system_books(created DESC,id DESC);
     -- A rollback to the previous service still runs its older orphan-chunk cleanup.
@@ -169,15 +190,36 @@ export function createCatalog(db) {
       run('INSERT INTO system_books VALUES(?,?,?,?,?,?,?,?,?,?,?)',randomUUID(),digest,m.title,m.author,m.filename,m.format,
         size,new Date().toISOString(),source,m.original,m.encoding||null);
     }
-    return {book:get('SELECT '+fields+' FROM system_books WHERE digest=?',digest),duplicate:!!existing};
+    const book=get('SELECT '+fields+' FROM system_books WHERE digest=?',digest);
+    run('INSERT OR IGNORE INTO desk_catalog_origins VALUES(?,?,?)',book.id,source==='admin'?'后台导入':m.kind==='work'?'私人作品':'私人归档',new Date().toISOString());
+    if(source==='admin')run('INSERT OR REPLACE INTO desk_catalog_checks VALUES(?,?)',book.id,new Date().toISOString());
+    return {book,duplicate:!!existing};
   }
-  function list(params) {
+  function verifyFile(id){
+    const book=get('SELECT digest,size,format FROM system_books WHERE id=?',id);
+    check(book && book.size>0 && book.size<=48*MiB,400,'书目文件不存在或超出可核验范围。');
+    const bytes=Buffer.allocUnsafe(book.size);
+    let off=0;
+    for(const row of db.prepare('SELECT bytes FROM archive_chunks WHERE digest=? ORDER BY seq').iterate(book.digest)){
+      check(off+row.bytes.length<=bytes.length,400,'书目归档长度不一致。');
+      bytes.set(row.bytes,off);off+=row.bytes.length;
+    }
+    check(off===bytes.length && createHash('sha256').update(bytes).digest('hex')===book.digest,400,'归档文件摘要校验失败。');
+    inspectBytes(bytes,book.format);
+    run('INSERT OR REPLACE INTO desk_catalog_checks VALUES(?,?)',id,new Date().toISOString());
+  }
+  const authorized=`coalesce((SELECT allowed FROM distribution_grants WHERE book=system_books.id),0) AND ${activeRights('system_books.id')}`;
+  function isAuthorized(id,owner=null) {
+    if(owner===null)return Boolean(get('SELECT 1 FROM system_books WHERE id=? AND '+authorized,id));
+    return Boolean(get('SELECT 1 FROM system_books WHERE id=? AND '+authorized+' AND '+inScope('system_books.id','?'),id,owner));
+  }
+  function list(params,authorizedOnly=false) {
     const q=(params.get('q')||'').trim(), page=Number(params.get('page')||1), pageSize=25;
     check(q.length<=180 && Number.isSafeInteger(page) && page>=1 && page<=1000000,400,'书库筛选条件无效。');
-    const where=' FROM system_books WHERE instr(lower(title),lower(?)) OR instr(lower(author),lower(?)) OR instr(lower(filename),lower(?))';
+    const where=' FROM system_books WHERE (instr(lower(title),lower(?)) OR instr(lower(author),lower(?)) OR instr(lower(filename),lower(?)))'+(authorizedOnly?' AND '+authorized:'');
     const args=[q,q,q], total=get('SELECT count(*) n'+where,...args).n;
     const actual=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
-    const items=db.prepare('SELECT '+fields+where+' ORDER BY created DESC,id DESC LIMIT ? OFFSET ?').all(...args,pageSize,(actual-1)*pageSize);
+    const items=db.prepare('SELECT '+fields+',('+authorized+') AS allowed'+where+' ORDER BY created DESC,id DESC LIMIT ? OFFSET ?').all(...args,pageSize,(actual-1)*pageSize);
     return {items,total,page:actual,pageSize};
   }
   function users(params) {
@@ -191,6 +233,7 @@ export function createCatalog(db) {
     check(typeof owner==='string' && owner.length===36,400,'请选择接收用户。');
     check(get('SELECT 1 FROM users WHERE id=? AND enabled=1',owner),404,'接收账号不存在或已停用。');
     check(get('SELECT 1 FROM system_books WHERE id=?',book),404,'所选书籍不存在。');
+    check(isAuthorized(book,owner),403,'此书尚未授权向该账号分发。');
     const previous=get('SELECT id,dismissed FROM catalog_pushes WHERE owner=? AND book_id=?',owner,book);
     if(redeliver!==undefined) {
       check(typeof redeliver==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(redeliver),400,'重新推送的记录无效。');
@@ -214,5 +257,5 @@ export function createCatalog(db) {
     return owner===null?get('SELECT digest,size,filename FROM system_books WHERE id=?',id):
       get(deliverySelect+' AND p.id=?',owner,id);
   }
-  return {inspect,record,list,users,push,dismiss,download,deliverySelect};
+  return {inspect,record,list,verifyFile,isAuthorized,users,push,dismiss,download,deliverySelect};
 }

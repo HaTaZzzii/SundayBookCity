@@ -298,12 +298,26 @@ function wkListenNext() {
   wkListenOpen(s.voice);
 }
 
+function wkListenMetric(s,kind,amount=1){
+  if(s.session!==acSession)return;
+  const source=s.layout.preview?'work':'shelf';
+  const provider=s.voice===wkLocalVoice?'local':'cloud';
+  window.wkMeasure?.(kind,amount,source+'_'+provider);
+}
+function wkListenStarted(s){
+  s.playClock=performance.now();
+  if(s.firstRequest!=null){
+    wkListenMetric(s,'listen_wait',Math.max(1,Math.min(300000,Math.round(s.playClock-s.firstRequest))));
+    s.firstRequest=null;
+  }
+}
 function wkListenToggle() {
   const s = wkListen;
   if (!s || !s.voice || !s.items.length) return;
   if (s.active) return wkListenPause();
   if (s.finished) wkListenSeek(0);
   wkListenPrefs(s);
+  s.firstRequest=performance.now();
   wkListenPlay(s);
 }
 
@@ -319,6 +333,11 @@ function wkListenReleaseAudio(s) {
 }
 
 function wkListenStop(s,keep=-1,pause=false) {
+  if(s.playClock!=null) {
+    const seconds=Math.min(300,Math.round((performance.now()-s.playClock)/1000));
+    if(seconds>0 && s.session===acSession)wkListenMetric(s,'listen_seconds',seconds);
+    s.playClock=null;
+  }
   s.active = s.loading = false;
   s.serial++;
   clearTimeout(s.safety);
@@ -359,6 +378,7 @@ function wkListenClose() {
 
 function wkListenFail(s,message) {
   if (!wkListenCurrent(s)) return;
+  wkListenMetric(s,'listen_error');
   wkListenStop(s);
   s.message = message;
   wkListenRender(s);
@@ -371,6 +391,7 @@ async function wkListenClip(s,index,signal) {
   const key = Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
   if (signal.aborted || !wkListenCurrent(s)) return;
   let audio = Android.speechCacheGet?.(key);
+  const cached=Boolean(audio);
   if (!audio) {
     const result = await wkAiRequest('speech',{voice,text},signal);
     if (signal.aborted || !wkListenCurrent(s)) return;
@@ -379,7 +400,7 @@ async function wkListenClip(s,index,signal) {
     Android.speechCachePut?.(key,audio);
   }
   const bytes = Uint8Array.from(atob(audio),c=>c.charCodeAt(0));
-  return {key,blob:new Blob([bytes],{type:'audio/mpeg'})};
+  return {key,cached,blob:new Blob([bytes],{type:'audio/mpeg'})};
 }
 
 function wkListenFetch(s,index) {
@@ -412,6 +433,7 @@ async function wkListenPlay(s) {
       s.pending.delete(s.index);
       if (clip.error) throw clip.error;
       const audio = s.audio = new Audio(URL.createObjectURL(clip.blob));
+      s.clipCached=clip.cached;
       audio.onerror = ()=>{
         if (s.audio!==audio) return;
         Android.speechCachePut?.(clip.key,'');
@@ -431,6 +453,11 @@ async function wkListenPlay(s) {
     s.audio.playbackRate = s.rate;
     await s.audio.play();
     if (!current()) return;
+    wkListenStarted(s);
+    if (!s.audio.measured) {
+      wkListenMetric(s,s.clipCached?'listen_cache':'listen_cloud');
+      s.audio.measured=true;
+    }
     s.loading = false; wkListenRender(s);
     if (s.index+1<s.items.length) wkListenFetch(s,s.index+1);
   } catch (error) {
@@ -449,7 +476,7 @@ function wkSpeechNative(event,id,available) {
     }
     s.local = Boolean(available); wkListenOptions(s);
   } else if (id && s.token===id && s.active) {
-    if (event==='start') { s.loading=false; wkListenRender(s); }
+    if (event==='start' && s.loading) { wkListenStarted(s);wkListenMetric(s,'listen_local');s.loading=false; wkListenRender(s); }
     if (event==='done') { s.token=''; wkListenDone(s); }
     if (event==='error') {
       wkListenFail(s,'本机朗读失败，请检查中文语音包或切换音色。');

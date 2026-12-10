@@ -18,6 +18,14 @@ REPO = DEPLOY.parent.parent
 def bundle_server(sources):
     """Build the server entry for the existing receiver using only the chosen commit's sources."""
     with tempfile.TemporaryDirectory(prefix='weekend-bundle-') as work:
+        package = sources.pop('weekend-reader-1.0.9.apk')
+        if not package.startswith(b'PK'):
+            raise ValueError('Android 安装包无效。')
+        if sources['app-release.mjs'].count(b'existsSync(asset)?readFileSync(asset):null') != 1:
+            raise ValueError('安装包入口与生产打包器不匹配。')
+        sources['app-release.mjs'] = sources['app-release.mjs'].replace(
+            b'existsSync(asset)?readFileSync(asset):null',
+            b"Buffer.from('" + base64.b64encode(package) + b"','base64')", 1)
         for name, content in sources.items():
             (Path(work) / name).write_bytes(content)
         return subprocess.check_output([
@@ -28,14 +36,23 @@ def bundle_server(sources):
         ], cwd=work)
 
 
-def check_packaged_service(files):
+def check_packaged_service(files, apk_digest=None):
     with tempfile.TemporaryDirectory(prefix='weekend-release-check-') as work:
         for name, contents in files.items():
             (Path(work) / name).write_bytes(base64.b64decode(contents, validate=True))
         subprocess.run(['node', '--input-type=module', '-e',
                         "import {createService} from './server.mjs';"
                         "import {randomUUID} from 'node:crypto';"
-                        "createService({file:':memory:',adminPassword:randomUUID()}).close();"],
+                        "const s=createService({file:':memory:',adminPassword:randomUUID()});"
+                        "await new Promise(r=>s.listen(0,'127.0.0.1',r));"
+                        "try {const url='http://127.0.0.1:'+s.address().port;"
+                        "const meta=await(await fetch(url+'/api/app/version')).json();"
+                        "const download=await fetch(url+'/api/app/download');"
+                        "const bytes=await download.arrayBuffer();"
+                        "const digest=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');"
+                        "if(!download.ok||meta.code!==15||meta.size!==bytes.byteLength||meta.sha256!==digest"
+                        "||(process.argv[1] && digest!==process.argv[1]))throw Error('APK 摘要校验失败');"
+                        "} finally {await new Promise(r=>s.close(r));}", apk_digest or ''],
                        cwd=work, check=True, timeout=15)
 
 
@@ -53,7 +70,7 @@ def release_body(commit):
 
     files = {}
     for name in receiver['FILES']:
-        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','social.mjs','profiles.mjs','resources.mjs','catalog.mjs','ai.mjs','voice.mjs',
+        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','admin-mfa.mjs','private-access.mjs','oversight.mjs','console.mjs','ops-desk.mjs','ops-delivery.mjs','ops-backups.mjs','engagement.mjs','app-release.mjs','weekend-reader-1.0.9.apk','social.mjs','profiles.mjs','resources.mjs','catalog.mjs','ai.mjs','voice.mjs','billing.mjs',
                                                             'drafts.mjs','legacy-manuscript.mjs','reading-state.mjs')})
                 if name == 'server.mjs' else source(name))
         if not data:
@@ -62,7 +79,7 @@ def release_body(commit):
     body = json.dumps(files, separators=(',', ':')).encode('ascii')
     if len(body) > receiver['MAX_BODY']:
         raise ValueError('发布包超过服务器大小限制。')
-    check_packaged_service(files)
+    check_packaged_service(files, hashlib.sha256(source('weekend-reader-1.0.9.apk')).hexdigest())
     return body
 
 

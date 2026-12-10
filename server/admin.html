@@ -194,6 +194,9 @@ a.btn { display:inline-flex; align-items:center; text-decoration:none }
   #book-rows td:first-child,#book-rows th:first-child{padding-left:14px}
   #book-rows .book-title{min-width:0}
 }
+.nav-group{display:grid;gap:2px}.nav-group>small{color:#bed0c7;letter-spacing:.08em;padding:3px 10px}
+@media(min-width:681px){.rail{max-height:100vh;height:100vh;min-height:0}.rail nav{overflow-y:auto;min-height:0}}
+@media(max-width:680px){.nav-group{display:contents}.nav-group>small{display:none}}
 </style>
 </head>
 <body>
@@ -204,7 +207,7 @@ a.btn { display:inline-flex; align-items:center; text-decoration:none }
     <div class="operator"><span class="avatar" aria-hidden="true">运</span><div>运营管理员<small>管理工作台</small></div></div>
   </div></aside>
   <div class="work">
-    <header class="top"><span>运营后台<span class="slash">/</span><span id="crumb"></span></span><div class="top-actions"><button type="button" id="refresh" data-action="refresh"></button><button type="button" id="logout" data-action="logout">退出登录</button></div></header>
+    <header class="top"><span>运营后台<span class="slash">/</span><span id="crumb"></span></span><div class="top-actions"><button type="button" id="refresh" data-action="refresh"></button><button type="button" data-action="security">账号安全</button><button type="button" id="logout" data-action="logout">退出登录</button></div></header>
     <main><div id="heading" class="heading"></div><div class="notice" id="notice" role="status"></div><div id="page" aria-busy="true"><p class="loading">正在读取运营数据…</p></div>
       <p class="pagefoot" id="foot"></p></main>
   </div>
@@ -217,7 +220,7 @@ const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const number = value => Number(value).toLocaleString('zh-CN');
 const percent = (part, total) => total ? (100 * part / total).toFixed(1) + '%' : '—';
-const labels = {overview:'运营概览',features:'功能使用',users:'用户管理',catalog:'系统书库',books:'用户书库',feedback:'反馈处理',errors:'导入导出异常'};
+const labels = {overview:'运营概览',features:'功能使用',users:'用户管理',catalog:'系统书库',books:'用户书库',feedback:'反馈处理',errors:'导入导出异常',models:'AI 与听书',notices:'公告与回复',audit:'操作日志',cases:'举报处理',health:'运行与存储'};
 const groups = ['账号','书架','导入','阅读','创作','导出','备份与存储','反馈'];
 const states = ['待处理','处理中','已处理'];
 const series = {activeUsers:['活跃用户','人'],actions:['功能使用','次'],newUsers:['新增用户','人'],failedResults:['失败任务','次']};
@@ -260,13 +263,71 @@ let current = 'overview', days = 7, data, loadId = 0, loading = true, loadError 
 let leaving = false, loggingOut = false, sessionCheck = 0, expiryTimer;
 let bookQuery='', bookKind='', bookUser='', bookPage=1, bookLoad=0, bookResults=null, bookError='', booksBusy=false;
 let filters, pageNo, metric = 'activeUsers', selectedDay, featureAction;
+let listResult=null,listError='',listRequest=0,listTimer,viewerRole=null;
+const isDirectory=()=>current==='users'||current==='feedback';
+async function loadDirectory(){
+  if(!isDirectory() || !data)return;
+  const kind=current,request=++listRequest;
+  const q=new URLSearchParams({days,page:pageNo,pageSize:20,q:filters.query.trim(),state:filters.status==='全部'?'':filters.status});
+  for(const k of ['ticketType','ticketOwner','ticketPriority','ticketVersion','ticketDue'])if(filters[k])q.set(k,filters[k]);
+  listResult=null;listError='';
+  const paint=()=>{if($('rows'))$('rows').innerHTML=current==='users'?userRows():reportRows();};
+  paint();
+  try{
+    const result=await api('operations/'+(kind==='users'?'users':'feedback')+'?'+q);
+    if(current!==kind || request!==listRequest)return;
+    listResult=result;pageNo=result.page;
+    for(const [key,values] of Object.entries(result.facets||{})){
+      const field=$(key);
+      if(!field)continue;
+      const chosen=filters[key]||'', options=[...new Set([...values,...(chosen?[chosen]:[])])];
+      field.replaceChildren(new Option(field.options[0].textContent,''),...options.map(v=>new Option(v,v,false,v===chosen)));
+    }
+  }catch(e){if(current===kind && request===listRequest)listError=e.message;}
+  if(current===kind && request===listRequest)paint();
+}
+function directoryRows(render){
+  if(listError)return empty('读取失败',listError)+button('directory-refresh','重试','','btn');
+  if(!listResult)return '<p class="loading" role="status">正在读取列表…</p>';
+  const {items,total,page,pages}=listResult;
+  if(!items.length)return empty('没有符合条件的记录','可调整搜索和筛选条件。');
+  return render(items)+'<div class="panel-foot"><span>共 '+number(total)+' 条记录</span>'+(pages>1?'<div class="controls">'+button('turn','上一页',page-1,'btn',page===1?'disabled':'')+'<span>'+page+' / '+pages+'</span>'+button('turn','下一页',page+1,'btn',page===pages?'disabled':'')+'</div>':'')+'</div>';
+}
+async function readerOptions(selectNode,query,first,selected){
+  if(!selectNode)return;
+  const generation=String(Number(selectNode.dataset.generation||0)+1);
+  selectNode.dataset.generation=generation;
+  try{
+    const result=await api('operations/users?'+new URLSearchParams({days:7,pageSize:20,q:query}));
+    if(!selectNode.isConnected || selectNode.dataset.generation!==generation)return;
+    const opts=[['',first],...result.items.map(u=>[u.id,u.account])];
+    if(selected&&!opts.some(([id])=>id===selected))opts.push([selected,selected]);
+    selectNode.replaceChildren(...opts.map(([id,label])=>new Option(label,id,false,id===selected)));
+  }catch(error){if(selectNode.isConnected)selectNode.title=error.message;}
+}
 function resetFilters() {
   filters = {query:'',group:'全部',status:'全部',kind:'全部'};
   pageNo = 1;
 }
 resetFilters();
+const roleNames={owner:'负责人',support:'客服',analyst:'分析',content:'内容运营',ops:'运维'};
+function visibleViews(){
+  if((data?.role||viewerRole)==='content')return ['catalog'];
+  if((data?.role||viewerRole)==='ops')return ['health'];
+  if((data?.role||viewerRole)==='analyst')return ['overview','features'];
+  if((data?.role||viewerRole)==='support')return ['feedback'];
+  return Object.keys(labels);
+}
 function navigation() {
-  $('nav').innerHTML = Object.entries(labels).map(([key,label])=>button('go',icon(key)+label+(key==='feedback' && data?.kpis.pendingFeedback?'<span class="badge">'+number(data.kpis.pendingFeedback)+'</span>':''),key,'navbtn',key===current?'aria-current="page"':'')).join('');
+  const groups=[['工作台',['overview']],['用户与客服',['users','feedback','cases']],['书库与创作',['catalog','books']],['AI 与听书',['models']],['数据分析',['features','errors']],['系统管理',['notices','health','audit']]];
+  const navButton=(key,label)=>button('go',icon(({models:'features',notices:'feedback',audit:'catalog',cases:'feedback',health:'overview'})[key]||key)+label+(key==='feedback' && data?.kpis.pendingFeedback?'<span class="badge">'+number(data.kpis.pendingFeedback)+'</span>':''),key,'navbtn',key===current?'aria-current="page"':'');
+  const extra=Object.keys(labels).filter(key=>!groups.some(([,keys])=>keys.includes(key)));
+  groups.at(-1)[1].push(...extra);
+  $('nav').innerHTML=groups.map(([title,keys])=>{
+    const available=keys.filter(key=>visibleViews().includes(key));
+    return available.length?'<div class="nav-group"><small>'+html(title)+'</small>'+available.map(key=>navButton(key,labels[key])).join('')+'</div>':'';
+  }).join('');
+
   $('crumb').textContent = labels[current];
   const library=current==='books' || current==='catalog';
   const busy=library?booksBusy:loading;
@@ -278,7 +339,9 @@ function navigation() {
   $('foot').textContent = current==='catalog'?'读者移出藏书后，系统书库仍保留文件。':current==='books'?'每本书显示最近一次同步的版本。书库仅包含导入书籍和创作作品。':data?'统计时区为北京时间。已同步的书籍与书稿可在用户书库中查看。':'';
 }
 function go(view, status='全部', libraryUser='') {
+  if(!visibleViews().includes(view))return;
   current = view;
+  listRequest++;listResult=null;listError='';clearTimeout(listTimer);
   resetFilters();
   filters.status = status;
   $('notice').textContent = '';
@@ -286,9 +349,10 @@ function go(view, status='全部', libraryUser='') {
     bookQuery=''; bookKind=''; bookUser=libraryUser; bookPage=1; bookResults=null; bookError='';
     draw();
     loadBooks();
+    if(view==='books')readerOptions($('book-owner'),'','全部账号',bookUser);
   } else {
     bookLoad++;
-    draw();
+    reload();
   }
 }
 async function api(path, body) {
@@ -392,10 +456,12 @@ async function reload(message='', mutationSaved=false) {
   $('notice').textContent = '';
   draw();
   try {
-    const next = await api('operations?days='+days);
+    const next = await api('overview?days='+days+'&view='+encodeURIComponent(current));
     if (id!==loadId) return;
-    data = next;
-    selectedDay = next.trend.length-1;
+    data = next;viewerRole=next.role;
+    if(!visibleViews().includes(current)){current=visibleViews()[0];if(current==='catalog')loadBooks();}
+    if(isDirectory())loadDirectory();
+    selectedDay = (next.trend?.length||1)-1;
     $('notice').textContent = message;
   } catch (err) {
     if (id!==loadId) return;
@@ -452,18 +518,78 @@ function overview() {
   const chart = panel('每日趋势','<div id="trend">'+overviewChart()+'</div>',picker);
   const queues = '<section class="panel"><div class="minihead"><h2>运营待办</h2></div>'+queue('feedback','待处理反馈','所有待处理工单',k.pendingFeedback,'feedback')+queue('errors','异常任务','周期内的失败记录',k.failedResults,'errors')+'</section>';
   const top = data.features.filter(f=>f.actions>0).sort((a,b)=>b.actions-a.actions).slice(0,5);
-  return metrics+'<div class="overgrid">'+chart+queues+'</div>'+flowPanel()+panel('常用功能',top.length?table(featureCols,top.map(featureRow).join('')):empty('暂无功能使用记录','在线版产生操作后，在此查看使用最多的功能。'),button('go','查看全部功能 ›','features'),'按周期内使用次数排序，最多展示五项。');
+  return metrics+alertPanel()+'<div class="overgrid">'+chart+queues+'</div>'+flowPanel()+panel('常用功能',top.length?table(featureCols,top.map(featureRow).join('')):empty('暂无功能使用记录','在线版产生操作后，在此查看使用最多的功能。'),button('go','查看全部功能 ›','features'),'按周期内使用次数排序，最多展示五项。');
+}
+function alertPanel(){
+  if(!data.control?.alerts)return '';
+  const rules=data.control.alerts.slice().sort((a,b)=>Number(b.active)-Number(a.active));
+  const row=r=>'<tr><td>'+html(r.name)+'</td><td>'+number(r.current)+' / '+number(r.threshold)+'<small>'+html(r.unit)+'</small></td><td>'+html(r.snooze>Date.now()?'暂缓至 '+timestamp(r.snooze):r.active?'待复核':'正常')+'</td><td>'+html(r.handler||'—')+'</td><td>'+button('go','查看',r.view,'txtbtn')+button('alert-rule','处置',r.kind,'txtbtn')+'</td></tr>';
+  const active=rules.filter(r=>r.active).length;
+  const backup=(data.control.backupAlerts||[]).map(v=>'<p>'+button('go',html(v)+' ›','health','txtbtn')+'</p>').join('');
+  const budgetData=data.budget||data.billing;
+  const budget=(budgetData?.daily||[]).filter(r=>budgetData.settings[r.kind]?.dailyBudget>0 && r.spend>=budgetData.settings[r.kind].dailyBudget*.7).map(r=>'<p>'+button('go',html(serviceNames[r.kind])+'已用预算 '+Math.floor(100*r.spend/budgetData.settings[r.kind].dailyBudget)+'% ›','models','txtbtn')+'</p>').join('');
+  const t=data.control.today;
+  const today=t?panel('今日运营','<div class="summary">'+[['active','活跃账号'],['joined','新增账号'],['saves','保存失败']].map(([key,name])=>stat(name,number(t.today[key]),'昨日同时段 '+number(t.yesterday[key]))).join('')+'</div>','','截至 '+timestamp(t.now)):'';
+  return today+backup+budget+panel('告警与处置',active?table(['告警','当前 / 阈值','状态','处理人','操作'],rules.filter(r=>r.active).map(row).join('')):'<p>当前没有达到阈值的告警。</p>','<details><summary>全部规则</summary>'+table(['规则','当前 / 阈值','状态','处理人','操作'],rules.map(row).join(''))+'</details>');
 }
 function featureRows() {
   const list = data.features.filter(f=>(filters.group==='全部'||filters.group===f.group) && (f.label+' '+f.group).includes(filters.query.trim()));
   const rows = [...new Set(list.map(f=>f.group))].map(group=>'<tr class="group-row"><th colspan="5" scope="rowgroup">'+html(group)+'</th></tr>'+list.filter(f=>f.group===group).map(featureRow).join('')).join('');
   return rows?table(featureCols,rows):empty('没有匹配的功能','调整分组或搜索词。');
 }
+function engagementPanels(report=data.engagement,previous=null){
+  if(!report)return '';
+  const {totals:t,retention,versions,funnel:f,writing:w,imports:i,audience:a}=report;
+  const row=(label,value)=>'<tr><td>'+label+'</td><td>'+number(value||0)+'</td></tr>';
+  const behavior=table(['项目','所选周期'],row('阅读前台时长（分钟）',Math.round((t.read_seconds||0)/60))+row('实际朗读时长（分钟）',Math.round((t.listen_seconds||0)/60))+row('云端新合成播放（句）',t.listen_cloud)+row('本机缓存播放（句）',t.listen_cache)+row('离线引擎播放（句）',t.listen_local)+row('收到文字建议（次）',t.ai_result)+row('收到章节自检结果（次）',t.ai_selfcheck)+row('自检报告定位（次）',t.ai_locate)+row('应用到正文（次）',t.ai_apply)+row('从建议栏撤销（次）',t.ai_undo));
+  const cohorts=retention.map(c=>'<tr><td>D'+number(c.days)+'</td><td>'+number(c.eligible)+'</td><td>'+number(c.pending)+'</td><td>'+number(c.returned)+'</td><td>'+(c.eligible?(100*c.returned/c.eligible).toFixed(1)+'%':c.pending?'待观察':'—')+'</td></tr>').join('');
+  const timing=report.listening.map(r=>'<tr><td>'+html(({work_local:'作品 · 离线',work_cloud:'作品 · 云端',shelf_local:'藏书 · 离线',shelf_cloud:'藏书 · 云端'})[r.source])+'</td><td>'+html(({listen_wait:'平均首句等待（毫秒）',listen_cache:'缓存播放句数',listen_error:'故障中断',listen_cloud:'新合成播放句数',listen_local:'离线朗读句数',listen_seconds:'播放秒数'})[r.kind])+'</td><td>'+number(r.kind==='listen_wait'?Math.round(r.amount/r.events):r.amount)+'</td></tr>');
+  const technical=report.failures.map(r=>'<tr><td>'+number(r.version)+'</td><td>'+html(r.code)+'</td><td>'+number(r.count)+'</td></tr>');
+  const compare=previous?table(['指标','本期','上期'],[['打开阅读器的新读者',f.opened,previous.funnel.opened],['新建作品账号数',w.works,previous.writing.works],['阅读前台分钟数',Math.round((t.read_seconds||0)/60),Math.round((previous.totals.read_seconds||0)/60)]].map(([label,value,prior])=>'<tr><td>'+label+'</td><td>'+number(value)+'</td><td>'+number(prior)+'</td></tr>').join('')):'';
+  const filters='<div class="controls"><label>从 <input type="date" id="eng-start" value="'+html(report.period.start)+'"></label><label>到 <input type="date" id="eng-end" value="'+html(report.period.end)+'"></label>'+button('eng-range','查询 / 比较','','btn')+button('eng-day','今日','0','btn')+button('eng-day','昨日','1','btn')+button('eng-export','导出汇总','','btn')+'</div>';
+  return panel('读者分析',filters+compare,'','按发生日归集，支持查询最近 31 天。前一等长周期超出保留范围时，省略前期对比。')+
+    panel('用户分群',table(['账号分群','人数'],row('仅阅读',a.reader)+row('仅写作',a.writer)+row('阅读且写作',a.both)+row('时段内未读写',a.inactive)+row('新注册',a.newUsers)+row('登录成功',a.login)+row('使用文字或生图 AI 至少 5 次',a.frequentAi)+row('期初已注册且整段无活动',a.quiet)),'','前四项按周期内打开阅读器、翻页、创作或编辑章节划分。其余标签可重叠。')+
+    panel('写作与导入路径',table(['顺序步骤（账号级）','账号数'],row('创建作品',w.works)+row('新增章节',w.chapters)+row('编辑并保存',w.saved)+row('后续日期继续编辑',w.continued)+row('导入成功',i.imported)+row('导入后打开阅读器',i.opened)))+
+    panel('阅读、听书与创作',behavior,'','由新版客户端在联网时补报。朗读按实际开始播放的句子计数。')+
+    panel('注册后留存',table(['观察日','已满观察期','待观察','当天回访','留存率'],cohorts),'','注册日期在所选时段内。分母为已满观察期的注册账号，按北京时间计算；迟到记录和账号注销会修正结果。')+
+    panel('新读者阅读漏斗',table(['依次完成的步骤','账号数'],row('注册',f.joined)+row('打开阅读器',f.opened)+row('翻页',f.paged)+row('后续日期回访',f.revisit)),'','每步按账号去重，注册与后续操作都须发生在所选时段。')+
+    (timing.length?panel('朗读来源',table(['来源','指标','结果'],timing.join(''))):'')+
+    (technical.length?panel('读者主动提交的故障',table(['版本码','位置与状态码','反馈数'],technical.join(''))):'')+
+    panel('升级回执','<p>'+number(t.upgrade_seen||0)+' 次</p>','','需要同一设备、同一账号先后上报两个版本。')+panel('客户端版本',versions.length?table(['Android 版本码','活跃账号'],versions.map(v=>row(number(v.version),v.users)).join('')):empty('暂无版本上报','新版客户端联网后显示。'),'','同一账号以时段内最后一次上报的版本为准。');
+}
+function analyticsQuery(){
+  return 'analytics?'+new URLSearchParams({start:$('eng-start').value,end:$('eng-end').value});
+}
+async function analyticsRange(delta){
+  if(delta!=null){
+    const date=new Date(Date.now()+8*3600000-Number(delta)*86400000).toISOString().slice(0,10);
+    $('eng-start').value=$('eng-end').value=date;
+  }
+  const region=$('engagement-region'),query=analyticsQuery();
+  try{
+    const result=await api(query);
+    if(region.isConnected && analyticsQuery()===query)region.innerHTML=engagementPanels(result.current,result.previous);
+  }catch(error){if(region.isConnected)$('notice').textContent=error.message;}
+}
+async function downloadAnalytics(){
+  const query=analyticsQuery(),reason=$('export-purpose').value.trim();
+  try{
+    const d=await api(query,{reason});
+    const lines=[['统计开始','统计结束','类别','指标','数值']];
+    for(const [group,values] of Object.entries({行为:d.totals,阅读:d.funnel,写作:d.writing,导入:d.imports,分群:d.audience}))
+      for(const [key,value] of Object.entries(values))lines.push([d.period.start,d.period.end,group,key,value]);
+    for(const r of d.retention)for(const key of ['eligible','returned'])lines.push([d.period.start,d.period.end,'留存','D'+r.days+'_'+key,r[key]]);
+    for(const r of d.versions)lines.push([d.period.start,d.period.end,'版本',r.version,r.users]);
+    const csv=lines.map(line=>line.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+    const href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');
+    link.href=href;link.download='周末读书-汇总-'+d.period.start+'_'+d.period.end+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(href),10000);modal.close();
+  }catch(error){if(modal.open)modal.querySelector('.dialog-error').textContent=error.message;}
+}
 function featurePage() {
   const n = data.kpis.unattributedResults;
   const warning = n?'<p class="legacy">此时段有 '+number(n)+' 条历史任务结果仅记录次数，无法计入使用人数和用户活动。</p>':'';
   const categories = ['全部',...new Set([...groups,...data.features.map(f=>f.group)])];
-  return warning+panel('功能目录','<div class="groups" aria-label="功能分组">'+categories.map(g=>button('group',html(g),g,'','aria-pressed="'+(filters.group===g)+'"')).join('')+'</div><div id="rows">'+featureRows()+'</div>',searchField('搜索功能或分组'),'人数按功能去重，占比为已知使用人数除以周期活跃人数。选择功能可查看逐日次数。');
+  return warning+'<div id="engagement-region">'+engagementPanels()+'</div>'+panel('功能目录','<div class="groups" aria-label="功能分组">'+categories.map(g=>button('group',html(g),g,'','aria-pressed="'+(filters.group===g)+'"')).join('')+'</div><div id="rows">'+featureRows()+'</div>',searchField('搜索功能或分组'),'人数按功能去重，占比为已知使用人数除以周期活跃人数。选择功能可查看逐日次数。');
 }
 function paginate(list, renderRows) {
   if (!list.length) return empty('没有符合条件的记录','可调整筛选条件或稍后刷新。');
@@ -472,19 +598,18 @@ function paginate(list, renderRows) {
   return renderRows(list.slice((pageNo-1)*size,pageNo*size))+'<div class="panel-foot"><span>共 '+number(list.length)+' 条记录</span>'+(pages>1?'<div class="controls">'+button('turn','上一页',pageNo-1,'btn',pageNo===1?'disabled':'')+'<span>'+pageNo+' / '+pages+'</span>'+button('turn','下一页',pageNo+1,'btn',pageNo===pages?'disabled':'')+'</div>':'')+'</div>';
 }
 function userRows() {
-  const q = filters.query.trim().toLowerCase();
-  const list = data.users.filter(u=>(filters.status==='全部'||filters.status===u.state) && [u.account,u.displayName||u.account,u.id].some(v=>v.toLowerCase().includes(q)));
-  return paginate(list, items=>table(['账号','展示名称','状态','注册日期','最近活跃','周期操作','操作'],items.map(u=>'<tr><td class="account">'+button('user',html(u.account),u.id,'tablelink')+'<small>'+html(u.id)+'</small></td><td>'+html(u.displayName||u.account)+'</td><td>'+tag(u.state)+'</td><td>'+date(u.joined)+'</td><td>'+timestamp(u.active)+'</td><td>'+number(u.actions)+'</td><td><div class="linkrow">'+button('user','详情',u.id)+button('confirm-user',u.state==='正常'?'停用':'启用',u.id)+'</div></td></tr>').join('')));
+  return directoryRows(items=>table(['账号','展示名称','状态','注册日期','最近活跃','周期操作','操作'],items.map(u=>'<tr><td class="account">'+button('user',html(u.account),u.id,'tablelink')+'<small>'+html(u.id)+'</small></td><td>'+html(u.displayName||u.account)+'</td><td>'+tag(u.state)+'</td><td>'+date(u.joined)+'</td><td>'+timestamp(u.active)+'</td><td>'+number(u.actions)+'</td><td><div class="linkrow">'+button('user','详情',u.id)+button('confirm-user',u.state==='正常'?'停用':'启用',u.id)+'</div></td></tr>').join('')));
 }
 function reportRows() {
-  const q = filters.query.trim().toLowerCase();
-  const list = data.reports.filter(r=>(filters.status==='全部'||filters.status===r.state) && [r.account,r.content,r.note||''].some(v=>v.toLowerCase().includes(q)));
-  return paginate(list,items=>table(['反馈内容','账号','类型','提交时间','状态','操作'],items.map(r=>'<tr><td class="message">'+html(r.content)+'</td><td>'+html(r.account)+'</td><td>'+html(r.type)+'</td><td>'+timestamp(r.date)+'</td><td>'+tag(r.state)+'</td><td>'+button('report','查看处理',r.id)+'</td></tr>').join('')));
+  return directoryRows(items=>table(['反馈内容','账号','类型','提交时间','状态','操作'],items.map(r=>'<tr><td class="message">'+html(r.preview)+'</td><td>'+html(r.account)+'</td><td>'+html(r.type)+'</td><td>'+timestamp(r.date)+'</td><td>'+tag(r.state)+'<small>'+html(r.assignee||'未分配')+' · '+html(r.priority||'普通')+(r.state!=='已处理'&&r.due<Date.now()?' · 超时':'')+'</small></td><td>'+button('report','查看处理',r.id)+'</td></tr>').join('')));
 }
 function management() {
   const users = current==='users';
   const statusList = users?['正常','停用']:states;
-  const filter = '<div class="filters">'+searchField(users?'搜索账号、展示名称或编号':'搜索账号、内容或记录')+select(users?'账号状态':'反馈状态','status-filter',[['全部','全部状态'],...statusList.map(s=>[s,s])],filters.status)+'</div>';
+  const choice=(key,label,values)=>select(label,key,[['','全部'+label],...[...new Set(values)].map(s=>[s,s])],filters[key]||'');
+  const tickets=users?'':choice('ticketType','类型',listResult?.facets?.ticketType||[])+choice('ticketPriority','优先级',['普通','优先','紧急'])+
+    choice('ticketOwner','经办人',listResult?.facets?.ticketOwner||[])+choice('ticketVersion','版本',listResult?.facets?.ticketVersion||[])+choice('ticketDue','时限',['已超时']);
+  const filter = '<div class="filters">'+tickets+searchField(users?'搜索账号、展示名称或编号':'搜索账号、内容、记录、工单或问题编号')+select(users?'账号状态':'反馈状态','status-filter',[['全部','全部状态'],...statusList.map(s=>[s,s])],filters.status)+'</div>';
   return panel(users?'账号列表':'反馈工单','<div id="rows">'+(users?userRows():reportRows())+'</div>',filter,users?'显示全部账号，操作次数按所选时段统计。':'按提交时间倒序排列，含所有时段的反馈。');
 }
 function bookSize(bytes) {
@@ -505,7 +630,8 @@ function bookRows() {
     '<li><div><h3>'+html(b.title)+'</h3><small>'+html([b.author,b.format.toUpperCase(),bookSize(b.size)].filter(Boolean).join(' · '))+'</small>'+
     '<small>'+html(b.source==='admin'?'后台导入':'用户上传')+' · '+timestamp(b.created)+'</small></div><div class="catalog-actions">'+
     '<a class="txtbtn" href="/admin/catalog/'+encodeURIComponent(b.id)+'/download" download aria-label="下载《'+html(b.title)+'》">下载</a>'+
-    button('catalog-push','推送给读者',b.id,'btn','aria-label="推送《'+html(b.title)+'》给读者"')+'</div></li>').join('')+'</ul>' :
+    button('desk-rights','版权记录',b.id,'btn')+button('desk-batch','批量推送',b.id,'btn',b.allowed?'':'disabled')+
+    button('catalog-push','推送给读者',b.id,'btn',(b.allowed?'':'disabled ')+'aria-label="推送《'+html(b.title)+'》给读者"')+'</div></li>').join('')+'</ul>' :
     items.map(b=>'<tr><td class="book-title">'+button('book-detail',html(b.title),b.id,'tablelink')+'<small>'+html(b.author||'作者未填写')+'</small></td>'+
     '<td><span class="book-source '+(b.kind==='work'?'work':'')+'">'+sourceName(b.kind)+'</span></td>'+
     '<td>'+button('user',html(b.account),b.userId,'tablelink')+'</td><td>'+html(b.format.toUpperCase())+' · '+bookSize(b.size)+'</td>'+
@@ -518,13 +644,13 @@ function bookRows() {
 function booksPage() {
   if (current==='catalog') {
     const search='<form class="book-filters" id="book-filters"><label>关键词<input type="search" id="book-q" maxlength="180" placeholder="搜索书名或作者" value="'+html(bookQuery)+'"></label><button class="btn" type="submit">查询</button></form>';
-    return panel('馆藏书目',search+'<div id="book-rows">'+bookRows()+'</div>',button('catalog-import','导入图书','','btn primary'));
+    return panel('馆藏书目',search+'<div id="book-rows">'+bookRows()+'</div>',data?.role==='owner'?button('catalog-import','导入图书','','btn primary'):'');
   }
-  const users=(data?.users||[]).map(u=>[u.id,u.account]);
+  const users=[];
   if (bookUser && !users.some(([id])=>id===bookUser)) users.unshift([bookUser,bookUser]);
   const form='<form class="book-filters" id="book-filters"><label>关键词<input type="search" id="book-q" maxlength="180" placeholder="搜索书名、作者或账号" value="'+html(bookQuery)+'"></label>'+
     '<label>书籍来源'+select('书籍来源','book-kind',[['','全部来源'],['import','导入书籍'],['work','创作作品']],bookKind)+'</label>'+
-    '<label>用户账号'+select('用户账号','book-owner',[['','全部账号'],...users],bookUser)+'</label>'+
+    '<label>查找账号<input type="search" id="book-owner-query" placeholder="账号或编号"></label><label>用户账号'+select('用户账号','book-owner',[['','全部账号'],...users],bookUser)+'</label>'+
     '<button class="btn primary" type="submit">查询</button></form>';
   return panel('已同步书目',form+'<div id="book-rows">'+bookRows()+'</div>');
 }
@@ -559,9 +685,21 @@ function bookDialog(id) {
   const facts=[['所属账号',b.account],['来源',sourceName(b.kind)],['同步时间',timestamp(b.created)],['文件大小',bookSize(b.size)],
     ['文件内容',storage],['文件名',b.filename]];
   const summary='<dl class="details">'+facts.map(([k,v])=>'<div><dt>'+k+'</dt><dd class="book-file">'+html(v)+'</dd></div>').join('')+'</dl>';
-  const excerpt=b.preview?'<p class="book-preview">'+html(b.preview)+'</p>':'<p class="dim">此文件没有正文预览，可下载查看全文。</p>';
-  openModal(b.title,'<p class="dim">'+html(b.author||'作者未填写')+'</p>'+summary+'<h3>正文预览</h3>'+excerpt+
-    '<div class="actions">'+button('close','关闭','','btn')+'<a class="btn primary" href="/admin/books/'+encodeURIComponent(b.id)+'/download" download>下载 '+html(b.format.toUpperCase())+'</a></div>');
+  openModal(b.title,summary+'<h3>私人原件</h3><div id="private-controls"></div>');
+  const controls=$('private-controls');
+  privateTicketOptions(b,controls,1);
+}
+async function privateTicketOptions(b,controls,page){
+  controls.textContent='正在读取该账号的未结工单…';
+  try{
+    const result=await api('operations/feedback?'+new URLSearchParams({owner:b.userId,state:'open',pageSize:30,page}));
+    if(!controls.isConnected)return;
+    const tickets=result.items;
+  const form=tickets.length?'<label for="private-ticket">关联工单</label>'+select('关联工单','private-ticket',tickets.map(t=>[t.id,timestamp(t.date)+' · '+t.type]),tickets[0].id)+'<label for="private-reason">查阅原因</label><input id="private-reason" maxlength="300"><p class="dialog-error" role="alert"></p>'+button('private-access','申请 15 分钟访问',b.id,'btn'):'<p class="dim">该读者当前没有可关联的工单。</p>';
+    controls.innerHTML=form+(result.pages>1?'<div class="actions">'+[result.page>1?result.page-1:0,result.page<result.pages?result.page+1:0].filter(Boolean).map(n=>button('private-ticket-page','第 '+n+' 页',n,'btn')).join('')+'</div>':'');
+    controls.querySelectorAll('[data-action=private-ticket-page]').forEach(btn=>btn.addEventListener('click',()=>privateTicketOptions(b,controls,Number(btn.dataset.value))));
+  }catch(error){if(controls.isConnected)controls.textContent=error.message;}
+
 }
 function openCatalogImport() {
   openModal('导入图书','<form id="catalog-import" class="catalog-form">'+
@@ -638,7 +776,9 @@ function openCatalogPush(id) {
     const user=users.find(u=>u.id===form.querySelector('[name=recipient]:checked')?.value);
     if (!user) return;
     await submitCatalog(form,'正在推送…',async()=>{
-      const payload=dismissedId?{userId:user.id,redeliver:dismissedId}:{userId:user.id};
+      const reason=form.querySelector('[name=redeliverReason]')?.value.trim();
+      if(dismissedId && !reason)throw Error('请填写重新推送原因。');
+      const payload=dismissedId?{userId:user.id,redeliver:dismissedId,reason}:{userId:user.id};
       let r;
       try {r=await api('catalog/'+encodeURIComponent(book.id)+'/push',payload);}
       catch(error) {
@@ -647,6 +787,7 @@ function openCatalogPush(id) {
       }
       if (r.dismissed) {
         dismissedId=r.dismissedId;
+        if(!form.querySelector('[name=redeliverReason]'))status.insertAdjacentHTML('beforebegin','<label>重新推送原因<input name="redeliverReason" maxlength="300"></label>');
         status.textContent=user.account+' 已移除《'+book.title+'》。再次推送会让这本书重新出现在对方藏书中。';
         return;
       }
@@ -696,6 +837,379 @@ function errorsPage() {
   const typeFilter = select('任务类型','kind-filter',[['全部','全部任务'],['import','导入'],['export','导出']],filters.kind);
   return metrics+panel('失败原因','<div id="rows">'+errorRows()+'</div>',typeFilter,'任务类型筛选同时应用于下方明细。')+panel('最近异常明细','<div id="recent-errors">'+recentErrors()+'</div>','','所选时段和任务类型内，最多显示最近 100 条失败记录。选择账号可查看用户详情。');
 }
+const serviceNames={text:'AI 写作与章节自检',image:'AI 生图',speech:'云端听书'};
+const billingTasks={polish:'润色',proofread:'校对',selfcheck:'章节自检',generate:'创作',cover:'封面',character:'人物'};
+const billingStates={success:'成功',failed:'失败',cancelled:'取消',running:'执行中',interrupted:'中断',rejected:'本地拒绝',timeout:'超时',parse_failed:'解析失败'};
+function billingMoney(n){return n==null?'未计价':'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:6});}
+function billingTask(row){
+  return billingTasks[row.task] || data.models.speech.voices?.find(v=>v.id===row.task)?.name || row.task;
+}
+function billingExtraPanels(b){
+  const history=b.history.map(r=>'<tr><td>'+html(r.day)+'</td><td>'+serviceNames[r.kind]+'</td><td>'+billingMoney(r.estimate)+'</td><td>'+(r.amount==null?'待录入':billingMoney(r.amount))+'</td><td>'+(r.amount!=null && r.estimate!=null?billingMoney(r.amount-r.estimate):'—')+'</td><td>'+number(r.unknown||0)+'</td></tr>').join('');
+  const versions=b.versions.map(v=>'<tr><td>'+number(v.id)+'</td><td>'+timestamp(new Date(v.at).toISOString())+'</td><td>'+html(serviceNames[v.target]||v.target)+'</td><td><details><summary>'+html(v.reason)+'</summary><pre>'+html(JSON.stringify(v.previous,null,2))+'</pre><pre>'+html(JSON.stringify(v.settings,null,2))+'</pre></details></td><td>'+(v.latest?button('billing-rollback','回退',v.id,'btn'):'历史版本')+'</td></tr>').join('');
+  const review=b.review.map(r=>'<tr><td>'+button('user',html(r.owner),r.owner,'tablelink')+'</td><td>'+timestamp(r.joined)+'</td><td>'+number(r.calls)+'</td><td>'+percent(r.failures,r.calls)+'</td><td>'+number(r.rejected)+'</td></tr>').join('');
+  return panel('每日对账',history?table(['北京时间','服务','已计价估算','供应商账单','账单减估算','无法计价笔数'],history):empty('暂无账单或已完成调用'),button('billing-invoice','录入账单','','btn'),'开始采集于 '+timestamp(new Date(b.since).toISOString())+'。更早的请求无明细。')+
+    panel('规则与价格版本',versions?table(['版本','生效时间','对象','原因与调整前后配置','操作'],versions):empty('目前使用服务初始配置'))+
+    panel('待复核账号',review?table(['账号编号','注册时间','今日请求','异常占比','本地拒绝'],review):empty('暂无符合条件的账号'),'','今日至少 10 笔请求且异常占半数，或本地拒绝达到 10 笔。');
+}
+function billingInvoice(){
+  openModal('登记供应商日账单',billingField('day','账单日期（北京时间）',new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date()),'date')+
+    select('服务','billing-kind',Object.entries(serviceNames),'text')+billingField('amount','实际金额（元）','')+billingField('reason','账单依据或修正原因','','text')+
+    '<p class="dialog-error" role="alert"></p>'+button('billing-invoice-save','保存账单','','btn primary'));
+}
+const callColumns=[['from','最早日期','date'],['to','最晚日期','date'],['owner','账号编号','text'],['id','请求号','number'],['task','任务代码或音色 ID','text'],['model','模型 ID','text'],['minMs','最低耗时（毫秒）','number']];
+async function billingCalls(page=1){
+  const q=new URLSearchParams();
+  for(const [name] of callColumns){const field=$('billing-'+name);if(field?.value)q.set(name,field.value);}
+  if($('billing-status')?.value)q.set('status',$('billing-status').value);
+  q.set('page',String(page));
+  const holder=$('billing-call-rows'); if(!holder)return;
+  holder.textContent='正在查询…';
+  try{
+    const r=await api('billing/calls?'+q);
+    if(!holder.isConnected)return;
+    const rows=r.items.map(x=>'<tr><td>'+number(x.id)+'</td><td>'+timestamp(new Date(x.at).toISOString())+'</td><td>'+html(x.owner||'已注销')+'</td><td>'+html(billingTask(x))+'<small>'+html(x.task)+'</small></td><td>'+html(x.model)+'</td><td>'+html(billingStates[x.status])+'</td><td>'+html(x.duration??'—')+'</td><td>'+html(x.price_version??'初始')+'</td><td>'+billingMoney(x.estimate)+'</td></tr>').join('');
+    holder.innerHTML=(rows?table(['请求号','时间','账号编号','任务 / 音色','模型','结果','毫秒','价格版本','估算费用'],rows):empty('没有符合条件的记录'))+
+      '<div class="actions">'+(page>1?button('billing-query','上一页',page-1,'btn'):'')+' 共 '+number(r.total)+' 笔 '+(page*50<r.total?button('billing-query','下一页',page+1,'btn'):'')+'</div>';
+  }catch(error){holder.textContent=error.message;}
+}
+function billingSearch(){
+  openModal('筛选调用明细',callColumns.map(([k,label,type])=>billingField(k,label,'',type)).join('')+
+    select('请求结果','billing-status',[['','全部结果'],...Object.entries(billingStates)],'')+button('billing-query','查询',1,'btn')+'<div id="billing-call-rows"></div>');
+  billingCalls();
+}
+function loadBillingImpact(scope,target){
+  const row=$('billing-impact');
+  if(!row)return;
+  api('billing/impact?'+new URLSearchParams({scope,target})).then(r=>{
+    if(row.isConnected)row.textContent='涉及 '+number(r.count)+' 个账号，今日合计预扣 '+Object.keys(serviceNames).map(kind=>number(r.used.find(v=>v.kind===kind)?.used||0)).join(' / ')+'（文字 / 图片 / 语音）。';
+  }).catch(error=>{if(row.isConnected)row.textContent=error.message;});
+}
+function billingPanels(){
+  const b=data.billing;
+  if(!b)return '';
+  const metricRows=b.aggregate.map(r=>'<tr><td>'+html(billingTask(r))+'<small>'+html(r.model)+'</small></td><td>'+number(r.calls)+'</td><td>'+number(r.successes)+' / '+number(r.failures)+' / '+number(r.cancelled)+' / '+number(r.timeouts)+' / '+number(r.rejected)+' / '+number(r.pending)+'<small>上游成功率 '+percent(r.successes,r.calls-r.rejected)+'</small></td><td>'+(r.latency==null?'—':number(r.latency)+' ms')+'</td><td>'+(r.kind==='text'?html(r.input??'—')+' / '+html(r.output??'—'):html(r.quantity??'—'))+'</td><td>'+billingMoney(r.estimate)+'<small>未计价 '+number(r.unknown)+' 笔</small></td></tr>').join('');
+  const budgets=Object.entries(serviceNames).map(([kind,label])=>{
+    const r=b.daily.find(x=>x.kind===kind), limit=b.settings[kind]?.dailyBudget;
+    const state=limit==null?'未设置预算':r?.spend!=null && r.spend>=limit?'已达到预算':r?.spend>=0.9*limit?'已达 90%':r?.spend>=0.7*limit?'已达 70%':r?.unknown?'存在未计价调用':'预算内';
+    return '<tr><td>'+label+'</td><td>'+billingMoney(r?r.spend:0)+'</td><td>'+(limit==null?'—':billingMoney(limit))+'</td><td>'+state+'</td><td>'+number(r?.unknown||0)+'</td></tr>';
+  }).join('');
+  const limits=v=>Object.keys(serviceNames).map(k=>html(v[k]??'继承')).join(' / ');
+  const groupRows=b.groups.map(g=>'<tr><td>'+html(g.name)+'</td><td>'+limits(g.limits)+'</td><td>'+button('billing-group','编辑',g.name,'btn')+'</td></tr>').join('');
+  const members=b.members.map(m=>'<tr><td>'+html(m.account || m.owner)+'</td><td>'+html(m.team || '默认')+'</td><td>'+limits(m.limits)+'</td><td>'+button('billing-member','编辑',m.owner,'btn')+'</td></tr>').join('');
+  const recent=b.recent.map(r=>'<tr><td>'+timestamp(new Date(r.at).toISOString())+'</td><td>'+html(billingTask(r))+'</td><td>'+html(billingStates[r.status])+'</td><td>'+html(r.duration??'—')+'</td><td>'+html(r.http_status??'—')+'</td></tr>').join('');
+  return panel('今日预算',table(['服务','已计价金额','提醒阈值','状态','未计价笔数'],budgets),'','按调用时设置的价格估算，缺少用量或价格的调用单列。')+
+    panel('模型任务',metricRows?table(['任务及模型','请求','成功 / 失败 / 取消 / 超时 / 拒绝 / 在途','平均耗时','输入 / 输出 Token 或张数、字符','估算费用'],metricRows):empty('时段内暂无模型调用'))+
+    panel('分组配额',groupRows?table(['分组','文字 / 图片 / 语音','操作'],groupRows):empty('暂无自定义分组'),button('billing-group','新建分组','','btn'))+
+    panel('账号配额',members?table(['账号','所属分组','文字 / 图片 / 语音','操作'],members):empty('账号使用服务默认额度'),button('billing-member','设置账号','','btn'),'个人额度优先，其次使用分组额度。所有调用共用全站上限。')+
+    panel('最近调用',recent?table(['时间','任务','结果','耗时（毫秒）','错误状态码'],recent):empty('暂无调用记录'),button('billing-search','筛选明细','','btn'),'显示所选时段最近 50 次请求。')+billingExtraPanels(b);
+}
+function billingField(key,label,value,type='number',placeholder=''){
+  return '<label for="billing-'+key+'">'+html(label)+'</label><input id="billing-'+key+'" type="'+type+'" '+(type==='number'?'min="0" step="any"':'')+' value="'+html(value)+'" placeholder="'+html(placeholder)+'">';
+}
+function billingEditor(action,target) {
+  const b=data.billing;
+  let title,fields='';
+  if(action==='config'){
+    title='设置'+serviceNames[target];
+    const cfg=data.models[target],saved=b.settings[target]||{};
+    if(target!=='speech')fields+=billingField('model','模型 ID 或推理接入点',cfg.model,'text');
+    else fields+='<label for="billing-voices">可用音色（每行填音色 ID、空格、显示名称）</label><textarea id="billing-voices" rows="5">'+html(cfg.voices.map(v=>v.id+' '+v.name).join('\n'))+'</textarea>';
+    fields+=billingField('user','单账号每日额度',cfg.user)+billingField('site','全站每日额度',cfg.site);
+    if(target==='text')fields+=billingField('inputRate','输入价格（元 / 百万 Token）',saved.inputRate)+billingField('outputRate','输出价格（元 / 百万 Token）',saved.outputRate);
+    else fields+=billingField('unitRate',target==='image'?'图片价格（元 / 张）':'朗读价格（元 / 万计费字符）',saved.unitRate);
+    fields+=billingField('dailyBudget','每日预算提醒（元）',saved.dailyBudget);
+  }else{
+    const member=b.members.find(m=>m.owner===target), group=b.groups.find(g=>g.name===target);
+    const limits=action==='group'?group?.limits:member?.limits;
+    title=action==='group'?'分组配额':'账号配额';
+    if(action==='group'){
+      fields+=billingField('target','分组名称',target,'text');
+    }else{
+      fields+=billingField('reader-query','查找账号','','search','账号、昵称或编号')+'<label>账号</label>'+select('账号','billing-target',[['','请选择账号'],...(target?[[target,member?.account||target]]:[])],target);
+      fields+='<label>所属分组</label>'+select('所属分组','billing-team',[['','默认'],...b.groups.map(g=>[g.name,g.name])],member?.team||'');
+    }
+    for(const [kind,label] of Object.entries(serviceNames))fields+=billingField(kind,label+'每日额度',limits?.[kind],'number','继承上级额度');
+    const until=(action==='group'?group:member)?.until;
+    fields+=billingField('until','配额截止时间（本机时区，可留空）',until?new Date(until-new Date(until).getTimezoneOffset()*60000).toISOString().slice(0,16):'','datetime-local');
+  }
+  openModal(title,fields+'<p class="hint" id="billing-impact"></p>'+billingField('reason','调整原因','','text')+'<p class="dialog-error" role="alert"></p>'+button('billing-save','保存',action==='config'?target:action,'btn primary'));
+  loadBillingImpact(action,target);
+  if(action==='group' && target)$('billing-target').readOnly=true;
+  if(action==='member')readerOptions($('billing-target'),'','请选择账号',target);
+  if(action==='member')$('billing-target').addEventListener('change',e=>billingEditor('member',e.target.value));
+}
+function billingSubmit(which) {
+  const value={};
+  const num=key=>{const field=$('billing-'+key); if(field && field.value!=='')value[key]=Number(field.value);};
+  const action=Object.hasOwn(serviceNames,which)?'config':which;
+  const request={action,value,reason:$('billing-reason').value.trim()};
+  if(action==='config'){
+    request.kind=which;
+    for(const field of ['inputRate','outputRate','unitRate','dailyBudget','user','site'])num(field);
+    if(which==='speech')value.voices=$('billing-voices').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(line=>{const [id,...name]=line.split(/\s+/);return {id,name:name.join(' ')};});
+    else if($('billing-model').value.trim())value.model=$('billing-model').value.trim();
+  }else{
+    request.target=$('billing-target').value.trim();
+    request.until=$('billing-until').value?new Date($('billing-until').value).getTime():null;
+    if(action==='member')request.team=$('billing-team').value;
+    for(const kind of Object.keys(serviceNames))num(kind);
+  }
+  save('billing',request,'设置已生效。');
+}
+document.addEventListener('click',event=>{
+  const btn=event.target.closest('button[data-action^="billing-"]');
+  if(!btn || btn.disabled)return;
+  const action=btn.dataset.action.slice(8);
+  if(action==='invoice')billingInvoice();
+  else if(action==='invoice-save'){
+    const amount=$('billing-amount').value;
+    if(!amount){modal.querySelector('.dialog-error').textContent='请填写账单金额。';return;}
+    save('billing',{action:'invoice',target:$('billing-day').value,kind:$('billing-kind').value,value:Number(amount),reason:$('billing-reason').value},'已登记账单。');
+  }else if(action==='rollback')openModal('回退规则版本 '+html(btn.dataset.value),billingField('reason','回退原因','','text')+'<p class="dialog-error"></p>'+button('billing-revert','确认回退',btn.dataset.value,'btn primary'));
+  else if(action==='revert')save('billing',{action:'rollback',value:Number(btn.dataset.value),reason:$('billing-reason').value},'规则已回退。');
+  else if(action==='search')billingSearch();
+  else if(action==='query')billingCalls(Number(btn.dataset.value)||1);
+  else if(action==='save')billingSubmit(btn.dataset.value);
+  else billingEditor(action,btn.dataset.value);
+});
+function modelPage(){
+  const {control,models}=data;
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
+  const rows=Object.entries(serviceNames).map(([kind,label])=>{
+    const cfg=models[kind], paused=control.switches[kind];
+    const used=control.usage.find(r=>r.day===today && r.kind===kind)?.used||0;
+    const start=new Date(today+'T00:00:00+08:00').getTime();
+    const eta=used && cfg.site>used ? start+(Date.now()-start)*cfg.site/used : null;
+    const forecast=used>=cfg.site?'已达上限':eta && eta<start+86400000?timestamp(new Date(eta).toISOString()):'暂无当日用尽预测';
+    const level=used>=cfg.site?'上限':used>=cfg.site*.9?'90% 告警':used>=cfg.site*.7?'70% 提醒':'正常';
+    const limited=data.billing?.limited.find(r=>r.kind===kind)?.n||0;
+    const source=data.billing?.settings[kind] || {};
+    const action=(data.billing?button('billing-config','设置',kind,'btn'):'')+button('manage-service',paused?'恢复':'暂停',kind,'btn');
+    return '<tr><td>'+label+'<small>'+html(cfg.model)+'</small></td><td>'+
+      (paused?'已暂停':cfg.configured?'已配置':'缺少凭据')+'</td><td>'+number(used)+' / '+number(cfg.site)+
+      '<small>剩余 '+number(Math.max(0,cfg.site-used))+' · '+level+' · '+number(limited)+' 人受限</small></td><td>'+number(cfg.user)+'<small>账号 / 全站来源 '+(source.user!=null?'后台':'服务配置')+' / '+(source.site!=null?'后台':'服务配置')+'</small></td><td>'+forecast+'</td><td>'+action+'</td></tr>';
+  });
+  const usage=control.usage.map(r=>'<tr><td>'+html(r.day)+'</td><td>'+serviceNames[r.kind]+'</td><td>'+number(r.used)+'</td></tr>');
+  return panel('今日服务',table(['服务与模型','配置状态','已预扣 / 全站上限','单账号上限','消耗速度预测','操作'],rows.join('')),button('manage-service',control.switches.selfcheck?'恢复章节自检':'暂停章节自检','selfcheck','btn'),'语音按计费字符，文字与图片按请求数。')+
+    panel('用量历史',usage.length?table(['日期','功能','预扣用量'],usage.join('')):empty('暂无用量','有调用后展示。'),'','统计按北京时间，费用以供应商账单为准。')+billingPanels();
+}
+function noticePage(){
+  const list=data.control.notices.map(n=>{
+    const now=Date.now(),state=n.withdrawn?'已撤回':Date.parse(n.starts)>now?'定时发送':Date.parse(n.ends)<=now?'已到期':'已发布';
+    const target=(n.owner||n.team||'全部读者')+(n.min_version?' · 版本码 ≥ '+n.min_version:'')+(n.max_version!=null && n.max_version<2147483647?' · 版本码 ≤ '+n.max_version:'');
+    return '<tr><td>'+html(n.title)+'<small>'+html(n.category||'服务通知')+'</small></td><td>'+html(target)+'</td><td>'+timestamp(n.starts||n.created)+'</td><td>'+number(n.seen||0)+' / '+number(n.reads||0)+'</td><td>'+state+' '+(n.withdrawn?'':button('withdraw','撤回',n.id,'txtbtn'))+'</td></tr>';
+  });
+  const rollout=data.control.rollout;
+  const ledger=rollout?'<dl>'+Object.entries({'版本':rollout.version,'版本码':rollout.code,'分发渠道':rollout.channel,'包名':rollout.packageName,'最低 / 目标 SDK':(rollout.minSdk||'—')+' / '+(rollout.targetSdk||'—'),'签名 SHA-256':rollout.certificateSha256,'文件 SHA-256':rollout.sha256,'下载地址':rollout.url,'发布日期':rollout.published,'更新说明':rollout.changes}).map(([k,v])=>'<dt>'+k+'</dt><dd style="overflow-wrap:anywhere">'+html(v||'—')+'</dd>').join('')+'</dl>':'';
+  const version=rollout?panel('Android 版本发布','<p>'+html(rollout.version)+' · '+number(rollout.percent)+'% 账号可检查到更新 · '+number(rollout.testers.length)+' 个测试账号'+(rollout.starts?' · '+timestamp(rollout.starts)+' 起':'')+'</p><details><summary>查看版本台账</summary>'+ledger+(rollout.ledger?.length?table(['渠道','版本','发布日期'],rollout.ledger.map(r=>'<tr><td>'+html(r.channel)+'</td><td>'+html(r.version)+' ('+number(r.code)+')</td><td>'+html(r.published)+'</td></tr>').join('')):'')+'</details>'+
+    (rollout.history.length?table(['调整时间','比例','测试名单','操作'],rollout.history.map(r=>'<tr><td>'+timestamp(r.at)+'</td><td>'+number(r.percent)+'%</td><td>'+number(r.testers.length)+' 人</td><td>'+button('rollout','沿用此配置',r.id,'txtbtn')+'</td></tr>').join('')):''),button('rollout','调整灰度','','btn')):'';
+  return version+panel('通知',list.length?table(['标题','收件范围','开始时间','展示 / 已读','状态'],list.join('')):empty('暂无通知','可发布公告或给指定读者回复。'),button('notice','发布公告','','btn primary'));
+}
+function casePage(){
+  const rows=data.control.cases.map(r=>'<tr><td>'+timestamp(r.created)+'</td><td>'+html(r.name)+'</td><td>'+html(r.reason)+'</td><td>'+
+    html(r.sender||r.sender_id)+'<small>'+timestamp(r.sent_at)+'</small>'+'消息 #'+number(r.message)+'</td><td>'+(r.resolved?'已处理':button('case-evidence','调阅',r.message,'txtbtn','data-owner="'+html(r.owner)+'"')+button('resolve-case','处理',r.message,'btn','data-owner="'+html(r.owner)+'"'))+'</td></tr>');
+  const requests=(data.control.requestCases||[]).map(r=>{
+    const attr='data-owner="'+html(r.owner)+'"';
+    return '<tr><td>'+timestamp(r.created)+'</td><td>'+html(r.name)+'</td><td>'+(r.resolved?'已结案':button('request-evidence','调阅申请',r.request,'txtbtn',attr)+button('request-resolve','处理',r.request,'btn',attr))+'</td></tr>';
+  });
+  return panel('好友申请举报',requests.length?table(['举报时间','举报人','处理'],requests.join('')):'暂无申请举报')+panel('读者提交的消息',rows.length?table(['时间','举报人','原因','被举报消息','状态'],rows.join('')):empty('暂无举报','读者可在好友信息页选择消息并提交。'));
+}
+function healthPage(){
+  queueMicrotask(()=>loadDeskHealth($('desk-health')));
+  return '<div id="desk-health" aria-live="polite"><p class="loading">正在检查存储与备份…</p></div>';
+}
+async function loadDeskHealth(region){
+  if(!region?.isConnected)return;
+  try{
+    const d=await api('desk/health');
+    if(!region.isConnected)return;
+    const stats=stat('磁盘可用',d.disk?bookSize(d.disk.free):'—',d.disk?'总计 '+bookSize(d.disk.total):'内存数据库')+
+      stat('本机快照',timestamp(d.latestSnapshot),'每日生成，保留最近三份')+
+      stat('隔离演练',timestamp(d.latestDrill),'每周从快照恢复至独立目录')+
+      stat('异地备份','未配置','');
+    const parts=d.resources.map(r=>[({import:'导入书籍',work:'作品归档',file:'聊天附件'})[r.kind]||r.kind,r.count,r.bytes]);
+    parts.push(['云稿快照',d.drafts.count,d.drafts.bytes],['历史章节',d.history.count,d.history.bytes],['归档数据（去重）',d.archive.count,d.archive.bytes]);
+    const usage=table(['类型','记录数','大小'],parts.map(([kind,count,bytes])=>'<tr><td>'+html(kind)+'</td><td>'+number(count)+'</td><td>'+bookSize(bytes)+'</td></tr>').join(''));
+    const jobs=d.jobs.map(j=>'<tr><td>'+timestamp(j.started)+'</td><td>'+(j.action==='drill'?'隔离演练':'本机快照')+'</td><td>'+html(j.status)+'</td><td>'+html(j.detail)+'</td></tr>');
+    const busy=d.jobs.some(j=>j.status==='执行中'),disabled=!d.backupEnabled || busy?'disabled':'';
+    region.innerHTML=panel('备份与恢复','<div class="summary">'+stats+'</div>'+d.alerts.map(a=>'<p class="legacy">'+html(a)+'</p>').join(''),
+      button('desk-backup','创建快照','snapshot','btn',disabled)+button('desk-backup','隔离演练','drill','btn',disabled||(!d.latestSnapshot?'disabled':''))+button('desk-cleanup-preview','预演清理','','btn'))+
+      panel('存储分布',usage,'','数据库 '+bookSize(d.database)+' · 无引用数据 '+number(d.orphan.count)+' 项 · 未发送附件 '+number(d.files.count)+' 项 · 云稿回收站 '+number(d.drafts.deleted)+' 本 · EPUB 缓存 '+bookSize(d.drafts.cache))+
+      panel('容量变化',d.growth.length?table(['分类','起始','截止','净变化'],d.growth.map(row=>'<tr><td>'+html(({import:'导入',work:'作品',file:'附件',drafts:'云稿及缓存',history:'章节历史',dedup:'归档去重'})[row.kind]||row.kind)+'</td><td>'+html(row.start)+'</td><td>'+html(row.stop)+'</td><td>'+(row.delta<0?'−':'+')+bookSize(Math.abs(row.delta))+'</td></tr>').join('')):empty('等待两个不同日期的快照'))+
+      panel('任务记录',jobs.length?table(['开始时间','任务','状态','校验结果'],jobs.join('')):empty('暂无任务记录'));
+    if(busy)setTimeout(()=>loadDeskHealth(region),3000);
+  }catch(e){if(region.isConnected)region.innerHTML=empty('检查失败',e.message);}
+}
+let deskContext;
+function deskActions(label){
+  return '<p class="dialog-error" role="alert"></p><div class="actions">'+button('close','取消','','btn')+button('desk-save',label,'','btn primary')+'</div>';
+}
+function deskInput(id,label,max,value=''){
+  return '<label for="'+id+'">'+label+'</label><input id="'+id+'" maxlength="'+max+'" value="'+html(value)+'">';
+}
+async function openDesk(area,id){
+  const path='desk/'+area+'/'+encodeURIComponent(id);
+  const title={tickets:'处理读者工单',rights:'版权与分发记录',recovery:'恢复云稿副本'}[area];
+  const request=++detailId;
+  openModal(title,'<p class="loading">正在载入…</p>');
+  try{
+    const d=await api(path);
+    if(request!==detailId || !modal.open)return;
+    deskContext={area,id,path,data:d,request:crypto.randomUUID()};
+    if(area==='tickets'){
+      const r=d.item;
+      const info=d.diagnosis?.details||{};
+      const diagnostic=d.diagnosis?'版本码 '+number(d.diagnosis.version)+' · '+(d.diagnosis.online?'联网':'离线')+[info.reference,info.android&&'Android '+info.android,info.webview&&'WebView '+info.webview,info.error,info.lastSync&&'最近同步 '+timestamp(info.lastSync)].filter(Boolean).map(s=>' · '+s).join(''):'未附诊断信息';
+      const replies=d.replies.map(row=>'<p><b>'+(row.side==='staff'?'客服':'读者')+'</b> · '+timestamp(row.created)+'<br>'+html(row.body)+'</p>').join('');
+      const progress=d.events.map(row=>'<p>'+timestamp(row.at)+' · '+html(row.actor)+'<br>'+html(row.body)+'</p>').join('');
+      openModal(title,'<p class="dim">工单 '+html(id)+'</p>'+(r.state!=='已处理'?button('ticket-user','账号排障',r.user_id,'btn','data-ticket="'+html(r.id)+'"'):'')+'<p>'+html(r.account)+' · '+html(r.category)+' · '+timestamp(r.created)+'</p><p>'+html(r.content)+'</p><small>'+html(diagnostic)+'</small>'+replies+(progress?'<details><summary>内部处理轨迹</summary>'+progress+'</details>':'')+
+        '<label for="report-state">处理状态</label>'+select('处理状态','report-state',states.map(s=>[s,s]),r.state)+
+        '<label for="desk-assignee">经办人</label>'+select('经办人','desk-assignee',[['','未分配'],...d.operators.map(s=>[s,s])],r.assignee)+
+        '<label for="desk-priority">优先级</label>'+select('优先级','desk-priority',['普通','优先','紧急'].map(s=>[s,s]),r.priority)+
+        '<p>首次响应 '+(r.firstResponseAt?timestamp(r.firstResponseAt):'待回复，截止 '+timestamp(r.firstResponseDue))+' · 处理期限 '+timestamp(r.due)+'</p><label for="report-note">内部记录</label><textarea id="report-note" maxlength="300">'+html(r.note)+'</textarea>'+
+        '<details><summary>关联问题与回访</summary>'+deskInput('desk-incident','关联故障或重复问题编号',80,d.notes.incident||'')+
+        deskInput('desk-group-update','向同一问题的全部工单追加内部进度',300)+
+        '<label for="desk-outcome">处理结果</label>'+select('处理结果','desk-outcome',['','已修复','待用户确认','无法复现','建议采纳','合并重复'].map(s=>[s,s||'待定']),d.notes.outcome||'')+
+        deskInput('desk-fix','修复版本',64,d.notes.fix||'')+'<label for="desk-followup">回访日期</label><input type="date" id="desk-followup" value="'+html(d.notes.followup||'')+'"></details>'+
+        '<label for="desk-reply">回复读者</label><textarea id="desk-reply" maxlength="1500"></textarea>'+deskActions('保存处理结果'));
+    }else if(area==='rights'){
+      const v=d.versions[0]||{};
+      const editions=d.versions.map(row=>'<tr><td>'+number(row.version)+'</td><td>'+html(row.edition)+'</td><td>'+html(row.status)+'</td><td>'+html(row.holder)+'</td><td>'+html(row.basis)+'</td><td>'+timestamp(row.expiry)+'</td><td>'+html(row.actor)+'</td></tr>').join('');
+      const batches=d.batches.map(row=>'<tr><td>'+timestamp(row.at)+'</td><td>'+html(row.actor)+'</td><td>'+html(row.result.status||'完成')+'</td><td>'+number(row.result.sent)+'</td><td>'+button('desk-batch-action','查看','detail','txtbtn','data-request="'+html(row.id)+'" data-book="'+html(id)+'"')+'</td></tr>').join('');
+      const editable=data?.role==='owner';
+      const form=editable?'<label for="desk-status">授权状态</label>'+select('授权状态','desk-status',['待核验','已授权','已下架'].map(s=>[s,s]),d.status)+
+        deskInput('desk-title','书名',180,d.record.title)+deskInput('desk-author','作者',180,d.record.author)+deskInput('desk-category','分类',80,d.details.category||'')+deskInput('desk-description','简介',500,d.details.description||'')+
+        '<label for="desk-scope">许可账号（留空为全部账号）</label><textarea id="desk-scope">'+html(d.scope.join('\n'))+'</textarea>'+
+        deskInput('desk-edition','书籍版本',100,v.edition||'初版')+deskInput('desk-holder','权利人',100,v.holder||'')+
+        '<label for="desk-expiry">授权截止日（北京时间，含当日）</label><input type="date" id="desk-expiry" value="'+(v.expiry?date(v.expiry-1):'')+'">'+
+        '<label for="desk-basis">授权依据或变更原因</label><textarea id="desk-basis" maxlength="500">'+html(d.basis)+'</textarea>'+deskActions('保存版权记录'):'';
+      openModal(title,(d.cover.image?'<img alt="书目封面" width="72" src="'+html(d.cover.image)+'">':'')+'<h3>'+html(d.record.title)+'</h3><p>'+html(d.record.author)+' · '+html(d.record.format.toUpperCase())+' · '+bookSize(d.record.size)+'</p><p>'+html(d.record.digest)+'</p><p>文件核验 '+timestamp(d.record.verified)+'</p><p>'+html(d.expired?'授权已到期':d.status)+' · '+html(d.origins.join('、'))+'</p>'+form+
+        (editions?'<h3>版本记录</h3>'+table(['记录','版本','状态','权利人','依据','截止','经办人'],editions):'')+
+        (batches?'<h3>最近分发</h3>'+table(['时间','经办人','状态','已创建','明细'],batches):''));
+    }else{
+      const versions=[['','当前云稿'],...d.history.map((h,i)=>[String(i),h.title+' · 历史版本 '+h.version+' · '+timestamp(h.saved)])];
+      openModal(title,'<h3>'+html(d.item.title)+'</h3><p>选定的内容将另存为读者书架中的新作品。</p>'+
+        '<p>最近保存 '+timestamp(d.item.created)+' · 第 '+number(d.item.version)+' 版 · '+number(d.counts.chapters)+' 章 · 回收 '+number(d.counts.trash)+' 章</p>'+
+        (d.recent.length?'<p>最近上报 '+timestamp(d.recent[0].at)+' · '+html(d.recent[0].code==='ok'?'保存成功':d.recent[0].code)+'</p>':'<p>暂无该稿同步结果上报。</p>')+
+        '<p>请先核对章节历史和回收站。离线修改请保存在原设备。</p><label for="desk-history">恢复内容</label>'+select('恢复内容','desk-history',versions,'')+
+        deskInput('desk-ticket','该读者的有效工单编号',36)+deskInput('desk-reason','恢复原因',300)+deskActions('创建恢复副本'));
+    }
+  }catch(e){if(request===detailId && modal.open)openModal(title,empty('载入失败',e.message));}
+}
+async function deskBatchAction(book,request,action){
+  if(saving)return;
+  saving=true;
+  const active=++detailId;
+  try{
+    const result=await api('desk/distribute/'+encodeURIComponent(book),{request,action});
+    if(active===detailId && !leaving)renderDeskBatch(book,result);
+  }catch(e){const node=modal.querySelector('.dialog-error');if(node)node.textContent=e.message;}
+  finally{saving=false;}
+}
+function renderDeskBatch(book,r){
+  const actions=r.status==='预览'?[['start','开始推送'],['cancel','取消批次']]:r.status==='执行中'?[['pause','暂停'],['cancel','取消剩余']]:
+    r.status==='暂停'?[['resume','继续推送'],['cancel','取消剩余']]:r.failed?[['retry','仅重试失败项']]:[];
+  const buttons=[...actions,['detail','刷新结果']].map(([value,title])=>button('desk-batch-action',title,value,'btn','data-book="'+html(book)+'" data-request="'+html(r.request)+'"')).join('');
+  const recipients=r.items.map(t=>'<tr><td>'+html(t.reader)+'</td><td>'+html(t.state)+'</td><td>'+html(t.detail)+'</td></tr>').join('');
+  openModal('分发批次 · '+r.status,'<p>目标 '+number(r.items.length)+' · 待执行 '+number(r.pending)+' · 已创建 '+number(r.sent)+' · 跳过 '+number(r.skipped)+' · 失败 '+number(r.failed)+'</p>'+
+    buttons+'<p class="dialog-error"></p>'+table(['账号','结果','原因'],recipients));
+}
+
+function openDeskBatch(id){
+  const book=bookResults.items.find(b=>b.id===id);
+  deskContext={area:'distribute',id,path:'desk/distribute/'+id,request:crypto.randomUUID()};
+  openModal('批量推送 · '+book.title,'<label for="desk-targets">接收账号（每行一个，最多 100 个）</label><textarea id="desk-targets" maxlength="8000"></textarea>'+
+    button('desk-testers','填入我的测试组','load','btn')+button('desk-testers','将名单保存为测试组','save','btn')+
+    deskInput('desk-reason','分发原因',300)+deskActions('预览接收名单'));
+}
+async function saveDesk(){
+  if(saving || !deskContext)return;
+  const {area,path,data:d,request}=deskContext;
+  let body;
+  if(area==='tickets'){
+    body={base:d.item.revision,incident:$('desk-incident').value,groupUpdate:$('desk-group-update').value,outcome:$('desk-outcome').value,fix:$('desk-fix').value,followup:$('desk-followup').value,state:$('report-state').value,note:$('report-note').value.trim(),priority:$('desk-priority').value,assignee:$('desk-assignee').value,reply:$('desk-reply').value.trim()};
+  }else if(area==='rights'){
+    const end=$('desk-expiry').value;
+    body={base:d.version,title:$('desk-title').value,author:$('desk-author').value,scope:$('desk-scope').value.split(/[\s,，]+/).filter(Boolean),category:$('desk-category').value,description:$('desk-description').value,status:$('desk-status').value,edition:$('desk-edition').value,holder:$('desk-holder').value,basis:$('desk-basis').value,expiry:end?Date.parse(end+'T00:00:00+08:00')+86400000:null};
+  }else if(area==='distribute'){
+    body={action:'preview',request,recipients:$('desk-targets').value.split(/[\s,，]+/).filter(Boolean),reason:$('desk-reason').value};
+  }else if(area==='recovery'){
+    const index=$('desk-history').value,h=index===''?null:d.history[Number(index)];
+    body={request,base:d.item.version,chapter:h?.chapter||null,version:h?.version||null,ticket:$('desk-ticket').value.trim(),reason:$('desk-reason').value.trim()};
+  }else if(area==='cleanup')body={action:'cleanup',token:d.token,reason:$('desk-reason').value.trim()};
+  else if(area==='health')body={action:deskContext.action};
+  saving=true;
+  const buttons=[...modal.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+  try{
+    const result=await api(path,body);
+    if(leaving)return;
+    if(area==='distribute'){renderDeskBatch(deskContext.id,result);return;}
+    modal.close();
+    const message=area==='cleanup'?'临时存储已清理，释放归档 '+bookSize(result.released)+'。':area==='recovery'?'已创建恢复副本。':area==='health'?'任务已启动。':'已保存。';
+    if(current==='catalog'){await loadBooks();$('notice').textContent=message;}
+    else await reload(message,true);
+  }catch(e){const node=modal.querySelector('.dialog-error');if(node)node.textContent=e.message;}
+  finally{buttons.forEach(b=>b.disabled=false);saving=false;}
+}
+
+async function securityPage(){
+  try{
+    const state=await api('security');
+    const rows=state.sessions.map(s=>'<tr><td>'+html(s.device)+'</td><td>'+timestamp(s.expires)+'</td><td>'+(s.current?'本机':button('security-step','结束会话','end-session/'+s.id,'txtbtn'))+'</td></tr>').join('');
+    openModal('账号安全','<p>'+html(state.name)+' · 二次验证'+(state.mfa?'已启用':'未启用')+'</p><label for="sec-password">当前密码</label><input type="password" id="sec-password" autocomplete="current-password"><div id="sec-setup">'+(state.mfa?'<label for="sec-code">动态码或恢复码</label><input id="sec-code" autocomplete="one-time-code">'+button('security-step','停用二次验证','disable','btn'):button('security-step','绑定身份验证器','begin','btn'))+'</div><p class="dialog-error" role="alert"></p><h3>登录设备</h3>'+table(['设备','到期时间','操作'],rows)+'<h3>最近登录</h3>'+table(['时间','事件'],state.recent.map(r=>'<tr><td>'+timestamp(r.at)+'</td><td>'+html(r.action)+'</td></tr>').join('')));
+  }catch(error){$('notice').textContent=error.message;}
+}
+async function securityAction(value){
+  const [action,id]=value.split('/');
+  const password=$('sec-password').value;
+  try{
+    const result=await api('security',{action,password,code:id||$('sec-code')?.value.trim()||''});
+    if(action==='begin'){
+      $('sec-setup').innerHTML='<label>在身份验证器中手动添加此密钥（基于时间）</label><code>'+html(result.secret)+'</code><label for="sec-code">6 位动态码</label><input id="sec-code" inputmode="numeric" maxlength="6">'+button('security-step','确认绑定','confirm','btn primary');
+    }else if(action==='confirm'){
+      openModal('保存备用恢复码','<p>每组可使用一次。请将恢复码保存在安全的位置。</p><pre>'+result.codes.map(html).join('\n')+'</pre>'+button('close','已保存','','btn'));
+    }else await securityPage();
+  }catch(error){if(modal.open)modal.querySelector('.dialog-error').textContent=error.message;}
+}
+function auditPage(){
+  const operators=data.control.operators.map(o=>'<tr><td>'+html(o.name)+'</td><td>'+html(roleNames[o.role]||o.role)+'</td><td>'+button('operator-remove','撤销权限',o.name)+'</td></tr>');
+  const accounts=panel('操作员',operators.length?table(['账号','角色','操作'],operators.join('')):empty('暂无操作员','按岗位设置访问权限。'),button('operator','设置操作员','','btn'));
+  const rows=data.control.audit.map(r=>'<tr><td>'+timestamp(r.at)+'</td><td>'+html(r.actor)+'</td><td>'+html(r.action)+'</td><td>'+html(r.subject)+'</td><td>'+html(r.reason)+'</td></tr>');
+  return accounts+panel('最近操作',rows.length?table(['时间','操作人','操作','对象','说明'],rows.join('')):empty('暂无操作记录','新操作将在这里显示。'));
+}
+let pendingControl=null;
+function controlDialog(action,subject,value,title){
+  pendingControl={action,subject,value,...(action==='notice'?{token:crypto.randomUUID()}:{})};
+  const notice=action==='notice';
+  const heading=notice?'<label for="control-title">通知标题</label><input id="control-title" maxlength="80"><details><summary>投放时间与版本范围</summary><label for="notice-start">开始时间（本机时区）</label><input type="datetime-local" id="notice-start"><label for="notice-end">结束时间（选填）</label><input type="datetime-local" id="notice-end"><label for="notice-min">最低版本码</label><input type="number" id="notice-min" min="0"><label for="notice-max">最高版本码</label><input type="number" id="notice-max" min="0">'+select('通知类型','notice-category',['服务公告','更新提醒','反馈回复','账号安全','书籍通知'].map(n=>[n,n]),'服务公告')+select('读者组','notice-team',[['','全部'],...(data.billing?.groups||[]).map(g=>[g.name,g.name])],'')+'</details>':'';
+  const recovery=action==='service' && value?billingField('resume','预计恢复时间（本机时区，可留空）','','datetime-local'):'';
+  openModal(title,heading+recovery+'<label for="control-reason">'+(notice?'发送内容':action==='grant'&&value?'分发授权依据':'操作原因')+'</label><textarea id="control-reason" maxlength="500"></textarea><p class="dialog-error" role="alert"></p><div class="actions">'+button('close','取消','','btn')+button('control-submit','确认','','btn primary')+'</div>');
+}
+async function submitControl(){
+  const change={...pendingControl,reason:$('control-reason').value.trim()};
+  if(change.action==='service' && $('billing-resume')?.value)change.until=new Date($('billing-resume').value).getTime();
+  if(change.action==='restrict')change.value={kind:$('limit-kind').value,days:Number($('limit-days').value)};
+  const instant=id=>$(id).value?new Date($(id).value).toISOString():null;
+  if(change.action==='rollout')change.value={code:data.control.rollout.code,percent:$('rollout-rate').value===''?null:Number($('rollout-rate').value),starts:instant('rollout-start'),testers:$('rollout-testers').value.trim().split(/[，,\s]+/).filter(Boolean)};
+  if(change.action==='notice'){
+    change.value=$('control-title').value.trim();
+    change.delivery={category:$('notice-category').value,team:$('notice-team').value,starts:instant('notice-start'),ends:instant('notice-end'),minVersion:Number($('notice-min').value||0),maxVersion:Number($('notice-max').value||2147483647)};
+  }
+  if(!change.reason || change.action==='notice'&&!change.value){modal.querySelector('.dialog-error').textContent='请补全内容。';return;}
+  if(change.action==='notice'){
+    try{
+      const {recipients}=await api('notice-preview',{subject:change.subject,delivery:change.delivery});
+      if(!modal.open || pendingControl.token!==change.token)return;
+      pendingControl=change;
+      openModal('预览通知','<h3>'+html(change.value)+'</h3><p style="white-space:pre-wrap">'+html(change.reason)+'</p><p>'+html(change.delivery.category)+' · 预计覆盖 '+number(recipients)+' 个当前账号</p><p class="hint">按最近一次上报的客户端版本估算。实际展示与已读人数见通知列表。</p><p class="dialog-error"></p>'+button('close','取消','','btn')+button('notice-confirm','发布','','btn primary'));
+    }catch(e){if(modal.open)modal.querySelector('.dialog-error').textContent=e.message;}
+    return;
+  }
+  await save('control',change,'已保存。');
+  if(current==='catalog' && !modal.open)await loadBooks();
+}
+
 function draw() {
   navigation();
   if (current==='books' || current==='catalog') {
@@ -706,7 +1220,7 @@ function draw() {
   $('page').setAttribute('aria-busy',String(loading));
   if (loading) $('page').innerHTML = '<p class="loading">正在读取运营数据…</p>';
   else if (loadError) $('page').innerHTML = '<section class="panel">'+empty('运营数据读取失败',loadError)+'<div class="blank">'+button('refresh','重新读取','','btn')+'</div></section>';
-  else $('page').innerHTML = ({overview,features:featurePage,users:management,feedback:management,errors:errorsPage})[current]();
+  else $('page').innerHTML = ({overview,features:featurePage,users:management,feedback:management,errors:errorsPage,models:modelPage,notices:noticePage,audit:auditPage,cases:casePage,health:healthPage})[current]();
 }
 const modal = $('modal');
 function openModal(title, body) {
@@ -729,27 +1243,37 @@ function userDetails(detail) {
   const used = features.filter(f=>f.actions).sort((a,b)=>b.actions-a.actions);
   const distribution = used.length ? table(['功能分组','功能','使用次数'],used.map(f=>'<tr><td>'+html(f.group)+'</td><td>'+html(f.label)+'</td><td>'+number(f.actions)+'</td></tr>').join('')) : empty('此时段暂无功能使用记录');
   const activity = recent.length ? table(['发生时间','功能','结果'],recent.map(r=>'<tr><td>'+eventTime.format(new Date(r.at))+'</td><td>'+html(r.label)+'</td><td>'+html(r.result)+'</td></tr>').join('')) : empty('此时段暂无可归属的用户活动');
-  return '<p class="dim">'+html(user.id)+'<br>'+detail.period.start+' 至 '+detail.period.end+'</p>'+summary+button('user-books','查看该账号的书库',user.id,'btn')+'<h3>使用过的功能</h3>'+distribution+'<h3>最近活动</h3><p class="hint">按发生时间倒序，最多显示最近 100 条记录。</p>'+activity;
+  const diag=detail.diagnosis;
+  const limits=diag?.restrictions.map(r=>'<p>'+html(serviceNames[r.kind]||r.kind)+' · '+timestamp(new Date(r.until).toISOString())+' · '+html(r.reason)+'</p>').join('')||'当前无单项限制';
+  const works=diag?.drafts.map(d=>'<tr><td>'+html(d.title)+'</td><td>'+number(d.version)+'</td><td>'+number(d.history)+'</td><td>'+timestamp(d.created)+'</td><td>'+(d.deleted?'回收站':'在架')+'</td><td>'+button('desk-recovery','恢复副本',d.id)+'</td></tr>').join('');
+  const deviceRows=(diag?.sessions||[]).map(session=>'<tr><td>'+html(session.id.slice(0,8))+'</td><td>'+timestamp(session.expires)+'</td><td>'+button('end-reader-session','结束',session.id,'txtbtn','data-owner="'+html(user.id)+'"')+'</td></tr>');
+  const callRows=(diag?.calls||[]).map(call=>'<tr><td>#'+number(call.id)+'</td><td>'+timestamp(call.at)+'</td><td>'+html(call.kind)+'</td><td>'+html(call.status)+(call.http_status?' · '+number(call.http_status):'')+'</td></tr>');
+  const scoped=diag?panel('有效会话',deviceRows.length?table(['会话编号','到期时间','操作'],deviceRows.join('')):'暂无有效会话')+panel('最近模型请求',callRows.length?table(['请求号','时间','服务','结果'],callRows.join('')):'暂无请求'):'';
+  const diagnostics=diag?'<h3>云端保存</h3><p>文件 '+number(diag.resources.files)+' 个 · '+bookSize(diag.resources.bytes)+'</p>'+(works?table(['作品','版本','历史记录','最近保存','状态','操作'],works):'暂无云稿')+'<h3>功能限制</h3>'+limits+button('restrict','调整限制',user.id,'btn'):'';
+  return '<p class="dim">'+html(user.id)+'<br>'+detail.period.start+' 至 '+detail.period.end+'</p>'+summary+diagnostics+scoped+button('user-books','查看该账号的书库',user.id,'btn')+button('notice','发消息',user.id,'btn')+'<h3>使用过的功能</h3>'+distribution+'<h3>最近活动</h3><p class="hint">按发生时间倒序，最多显示最近 100 条记录。</p>'+activity;
 }
-async function showUser(id) {
+async function showUser(id,ticket) {
   const request = ++detailId;
   openModal('用户详情','<p class="loading">正在读取用户活动…</p>');
   try {
-    const detail = await api('operations/users/'+encodeURIComponent(id)+'?days='+days);
-    if (request===detailId && modal.open) openModal(detail.user.account,userDetails(detail));
+    const detail = await api('operations/users/'+encodeURIComponent(id)+'?days='+days+(ticket?'&ticket='+encodeURIComponent(ticket):''));
+    if(request!==detailId || !modal.open)return;
+    if(detail.support){
+      const d=detail.diagnosis;
+      const restrictions=d.restrictions.map(r=>html(serviceNames[r.kind]||r.kind)+' · '+timestamp(r.until)).join('<br>') || '无单项限制';
+      const calls=d.calls.map(c=>'<tr><td>#'+number(c.id)+'</td><td>'+timestamp(c.at)+'</td><td>'+html(serviceNames[c.kind]||c.kind)+'</td><td>'+html(billingStates[c.status]||c.status)+'</td></tr>').join('');
+      openModal(detail.user.account,'<p>'+html(detail.user.id)+' · '+html(detail.user.state)+'</p><p>云端文件 '+number(d.resources.files)+' 个 · 云稿 '+number(d.draftCount)+' 部</p><h3>当前功能限制</h3><p>'+restrictions+'</p><h3>最近模型请求</h3>'+(calls?table(['请求号','时间','服务','结果'],calls):empty('暂无调用记录'))+button('report','返回工单',ticket,'btn'));
+    }else openModal(detail.user.account,userDetails(detail));
   } catch (err) {
     if (request===detailId && modal.open) openModal('用户详情',empty('用户活动读取失败',err.message)+button('user','重新读取',id,'btn'));
   }
 }
 function confirmUser(id) {
-  const user = data.users.find(u=>u.id===id);
+  const user=listResult?.items.find(u=>u.id===id);if(!user)return;
   const verb = user.state==='正常'?'停用':'启用';
-  openModal(verb+'账号','<p>确认'+verb+'账号 <b>'+html(user.account)+'</b>？</p><p class="hint">'+(verb==='停用'?'现有登录会话将失效，该账号将无法登录。':'该账号可以重新登录。')+'</p><p class="dialog-error" role="alert"></p><div class="actions">'+button('close','取消','','btn')+button('save-user','确认'+verb,id,'btn primary')+'</div>');
+  openModal(verb+'账号','<p>确认'+verb+'账号 <b>'+html(user.account)+'</b>？</p><p class="hint">'+(verb==='停用'?'现有登录会话将失效，该账号将无法登录。':'该账号可以重新登录。')+'</p><label for="user-state-reason">操作原因</label><input id="user-state-reason" maxlength="300"><p class="dialog-error" role="alert"></p><div class="actions">'+button('close','取消','','btn')+button('save-user','确认'+verb,id,'btn primary')+'</div>');
 }
-function reportDialog(id) {
-  const r = data.reports.find(x=>x.id===id);
-  openModal('处理反馈','<p class="dim">'+html(r.account)+'　·　'+html(r.type)+'　·　'+timestamp(r.date)+'</p><h3>读者反馈</h3><p>'+html(r.content)+'</p><label for="report-state">处理状态</label>'+select('处理状态','report-state',states.map(s=>[s,s]),r.state)+'<label for="report-note">处理记录</label><textarea id="report-note" maxlength="300" placeholder="记录核实情况或处理结果">'+html(r.note)+'</textarea><p class="dialog-error" role="alert"></p><div class="actions">'+button('close','取消','','btn')+button('save-report','保存处理结果',r.id,'btn primary')+'</div>');
-}
+
 async function save(path,body,message) {
   if (saving) return;
   saving = true;
@@ -769,6 +1293,7 @@ async function save(path,body,message) {
   await reload(message,true);
 }
 function updateRows() {
+  if(isDirectory()){loadDirectory();return;}
   const fn = {features:featureRows,users:userRows,feedback:reportRows,errors:errorRows}[current];
   if (fn && $('rows')) $('rows').innerHTML = fn();
   if (current==='errors' && $('recent-errors')) $('recent-errors').innerHTML = recentErrors();
@@ -777,15 +1302,17 @@ document.addEventListener('submit',event=>{
   if (event.target.id==='book-filters') {event.preventDefault();applyBookFilters();}
 });
 document.addEventListener('input',event=>{
+  if(event.target.id==='book-owner-query')readerOptions($('book-owner'),event.target.value,'全部账号',bookUser);
+  if(event.target.id==='billing-reader-query')readerOptions($('billing-target'),event.target.value,'请选择账号',$('billing-target').value);
   if (event.target.id==='search') {
     filters.query = event.target.value;
-    pageNo = 1;
-    updateRows();
+    pageNo=1;
+    if(isDirectory()){listRequest++;clearTimeout(listTimer);listTimer=setTimeout(loadDirectory,180);}else updateRows();
   }
 });
 document.addEventListener('change',event=>{
   if (event.target.id==='book-owner' || event.target.id==='book-kind') { applyBookFilters(); return; }
-  const key = {'status-filter':'status','kind-filter':'kind'}[event.target.id];
+  const key = {'status-filter':'status','kind-filter':'kind',ticketType:'ticketType',ticketPriority:'ticketPriority',ticketOwner:'ticketOwner',ticketDue:'ticketDue',ticketVersion:'ticketVersion'}[event.target.id];
   if (key) {
     filters[key] = event.target.value;
     pageNo = 1;
@@ -797,10 +1324,72 @@ document.addEventListener('click',event=>{
   if (!target || target.disabled) return;
   const {action,value,scope} = target.dataset;
   switch (action) {
+    case 'request-resolve':controlDialog('request-case',target.dataset.owner,value,'回复申请举报处理结果');break;
+    case 'request-evidence':openModal('调阅好友申请','<label for="request-reason">调阅原因</label><input id="request-reason" maxlength="300"><p class="dialog-error"></p>'+button('request-view','查看',value,'btn','data-owner="'+html(target.dataset.owner)+'"'));break;
+    case 'request-view':(async()=>{
+      try{
+        const r=await api('oversight',{action:'request-evidence',owner:target.dataset.owner,request:value,reason:$('request-reason').value});
+        if(modal.open)openModal('被举报的好友申请','<p>'+html(r.name)+' · '+timestamp(r.sent)+'</p><p>举报原因 · '+html(r.reason)+'</p>'+button('close','关闭','','btn'));
+      }catch(e){if(modal.open)modal.querySelector('.dialog-error').textContent=e.message;}
+    })();break;
+    case 'case-evidence':{
+      const owner=target.dataset.owner,msg=Number(value);
+      openModal('调阅所举报的消息','<label for="ev-reason">调阅原因</label><input id="ev-reason" maxlength="300"><p class="dialog-error"></p>'+button('evidence-load','查看证据',msg,'btn','data-owner="'+html(owner)+'"'));break;}
+    case 'evidence-load':(async()=>{
+      const owner=target.dataset.owner,msg=Number(value),reason=$('ev-reason').value.trim();
+      try{const evidence=await api('oversight',{action:'evidence',owner,message:msg,reason});
+        openModal('消息 #'+msg,'<p>'+html(evidence.body||evidence.filename||'附件')+'</p><p>'+timestamp(evidence.sent_at)+'</p>'+(evidence.attachment?'<label for="hold-period">此条分享的下载权限</label>'+select('暂停期限','hold-period',[['1','暂停 1 天'],['7','暂停 7 天'],['30','暂停 30 天'],['0','恢复下载']],'7')+'<label for="hold-reason">处置原因</label><input id="hold-reason" maxlength="300"><p class="dialog-error"></p>'+button('hold-save','保存',msg,'btn','data-owner="'+html(owner)+'"'):''));
+      }catch(error){if(modal.open)modal.querySelector('.dialog-error').textContent=error.message;}
+    })();break;
+    case 'hold-save':save('oversight',{action:'hold',owner:target.dataset.owner,message:Number(value),reason:$('hold-reason').value.trim(),days:Number($('hold-period').value)},'分享权限已更新。');break;
+    case 'alert-rule':{
+      const r=data.control.alerts.find(row=>row.kind===value);
+      openModal(r.name,'<label for="rule-n">告警阈值 · '+html(r.unit)+'</label><input type="number" min="1" id="rule-n" value="'+r.threshold+'"><label for="rule-hours">提醒</label>'+select('提醒','rule-hours',[['0','启用'],['1','暂缓 1 小时'],['4','暂缓 4 小时'],['24','暂缓 24 小时']],'0')+'<label for="rule-note">处理记录</label><input id="rule-note" maxlength="300"><p class="dialog-error"></p>'+button('rule-save','保存',value,'btn'));break;}
+    case 'rule-save':save('oversight',{action:'rule',kind:value,threshold:Number($('rule-n').value),hours:Number($('rule-hours').value),note:$('rule-note').value.trim()},'告警规则已保存。');break;
+    case 'end-reader-session':openModal('结束该设备的会话','<label for="end-reason">处置原因</label><input id="end-reason" maxlength="300"><p class="dialog-error"></p>'+button('end-reader-confirm','确认结束',value,'btn','data-owner="'+html(target.dataset.owner)+'"'));break;
+    case 'end-reader-confirm':save('oversight',{action:'revoke',owner:target.dataset.owner,session:value,reason:$('end-reason').value.trim()},'指定会话已结束。');break;
+    case 'security':securityPage();break;
+    case 'security-step':securityAction(value);break;
+    case 'private-access': (async()=>{
+      try{await api('books/'+value+'/access',{ticket:$('private-ticket').value,reason:$('private-reason').value.trim()});
+        const result=await api('books/'+value+'/preview');
+        $('private-controls').innerHTML='<p class="book-preview">'+html(result.preview||'没有可用摘录')+'</p><a class="btn primary" href="/admin/books/'+encodeURIComponent(value)+'/download" download>下载原件</a>';
+      }catch(error){if(modal.open)modal.querySelector('.dialog-error').textContent=error.message;}
+    })();break;
+    case 'eng-range': analyticsRange();break;
+    case 'eng-day': analyticsRange(value);break;
+    case 'eng-export': openModal('导出汇总','<label for="export-purpose">导出用途</label><input id="export-purpose" maxlength="200"><p class="dialog-error"></p>'+button('eng-download','下载 CSV','','btn primary'));break;
+    case 'eng-download': downloadAnalytics();break;
     case 'logout': signOut(); break;
     case 'go': go(value); break;
     case 'queue': go(value,value==='feedback'?'待处理':'全部'); break;
     case 'refresh': current==='books' || current==='catalog' ? loadBooks() : reload('数据已刷新。'); break;
+    case 'operator':
+      openModal('设置操作员','<label for="op-name">账号</label><input id="op-name" maxlength="24"><label for="op-role">角色</label>'+select('角色','op-role',[['support','客服'],['analyst','分析'],['content','内容运营'],['ops','运维'],['owner','负责人']],'support')+'<label for="op-password">新密码（至少 12 字符）</label><input type="password" id="op-password" autocomplete="new-password"><p>已有同名操作员的凭据将更新。</p><p class="dialog-error"></p>'+button('operator-save','保存账号','','btn primary'));break;
+    case 'operator-save': save('operator',{name:$('op-name').value.trim(),role:$('op-role').value,password:$('op-password').value},'操作员已保存。');break;
+    case 'operator-remove': openModal('撤销 '+value+' 的权限','<p>该操作员的后台会话将结束。</p><p class="dialog-error"></p>'+button('operator-confirm','确认撤销',value,'btn'));break;
+    case 'operator-confirm': save('operator',{name:value,role:'disabled',password:''},'权限已撤销。');break;
+    case 'resolve-case':
+      controlDialog('case',target.dataset.owner,Number(value),'举报处理结果将发送给举报人');break;
+    case 'restrict':
+      controlDialog('restrict',value,null,'调整读者功能权限');
+      $('control-reason').insertAdjacentHTML('beforebegin',select('功能','limit-kind',[['text','文字 AI'],['image','生图'],['speech','云端听书'],['invite','好友申请'],['message','发送消息'],['attachment','发送附件']],'image')+select('期限','limit-days',[['1','1 天'],['7','7 天'],['30','30 天'],['0','解除限制']],'1'));break;
+    case 'notice-confirm':save('control',pendingControl,'通知已保存。');break;
+    case 'notice': controlDialog('notice',value,'',value?'给此读者发消息':'发布全站公告'); break;
+    case 'rollout': {
+      const cfg=data.control.rollout.history.find(r=>r.id===Number(value))||data.control.rollout;
+      controlDialog('rollout','android',null,'调整 Android 灰度');
+      $('control-reason').insertAdjacentHTML('beforebegin','<label for="rollout-rate">开放比例（0–100%）</label><input type="number" min="0" max="100" id="rollout-rate" value="'+cfg.percent+'"><label for="rollout-start">开始时间（本机时区，留空立即生效）</label><input type="datetime-local" id="rollout-start"><label for="rollout-testers">测试账号（用逗号分隔，独立于比例）</label><textarea id="rollout-testers">'+html(cfg.testers.join(', '))+'</textarea>');
+      if(cfg.starts){
+        const d=new Date(cfg.starts);
+        $('rollout-start').value=new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+      }
+      break;
+    }
+    case 'withdraw': controlDialog('withdraw',value,null,'撤回通知'); break;
+
+    case 'manage-service': controlDialog('service',value,!data.control.switches[value],(data.control.switches[value]?'恢复':'暂停')+(serviceNames[value]||'章节自检')); break;
+    case 'control-submit': submitControl();break;
     case 'catalog-import': openCatalogImport(); break;
     case 'catalog-push': openCatalogPush(value); break;
     case 'user-books': if (modal.open) modal.close(); go('books','全部',value); break;
@@ -811,6 +1400,7 @@ document.addEventListener('click',event=>{
       break;
     case 'group': filters.group=value; draw(); break;
     case 'metric': metric=value; draw(); break;
+    case 'directory-refresh':loadDirectory();break;
     case 'turn': pageNo=Number(value); updateRows(); break;
     case 'feature': featureDialog(value); break;
     case 'day': {
@@ -824,15 +1414,38 @@ document.addEventListener('click',event=>{
       break;
     }
     case 'close': modal.close(); break;
+    case 'ticket-user':showUser(value,target.dataset.ticket);break;
     case 'user': showUser(value); break;
     case 'confirm-user': confirmUser(value); break;
-    case 'report': reportDialog(value); break;
+    case 'report': openDesk('tickets',value); break;
+    case 'desk-rights': openDesk('rights',value);break;
+    case 'desk-testers':{
+      const box=$('desk-targets'),path=deskContext.path,saveGroup=value==='save';
+      api(path,saveGroup?{action:'test-group',recipients:box.value.split(/[\s,，]+/).filter(Boolean)}:undefined).then(result=>{
+        if(!box.isConnected)return;
+        if(!saveGroup)box.value=result.items.join('\n');
+        modal.querySelector('.dialog-error').textContent=(saveGroup?'已保存':'已载入')+'测试账号 '+number(result.items.length)+' 个。';
+      }).catch(e=>{if(box.isConnected)modal.querySelector('.dialog-error').textContent=e.message;});break;
+    }
+    case 'desk-batch-action': deskBatchAction(target.dataset.book,target.dataset.request,value);break;
+    case 'desk-batch': openDeskBatch(value);break;
+    case 'desk-recovery': openDesk('recovery',value);break;
+    case 'desk-save': saveDesk();break;
+    case 'desk-cleanup-preview':
+      api('desk/health',{action:'cleanup-preview'}).then(result=>{
+        deskContext={area:'cleanup',path:'desk/health',data:result};
+        openModal('预演清理','<p>超过 24 小时的未发送附件 '+number(result.files)+' 份（'+bookSize(result.logicalBytes)+'），无书目和资源引用的归档 '+number(result.orphanCount)+' 个。已发送、已预留和下载中的文件会保留。</p>'+
+        (result.files+result.orphanCount?deskInput('desk-reason','执行清理原因',300)+deskActions('执行本次清理'):button('close','关闭','','btn')));
+      }).catch(e=>$('notice').textContent=e.message);break;
+    case 'desk-backup':
+      deskContext={area:'health',path:'desk/health',action:value};
+      openModal(value==='drill'?'隔离演练':'创建本机快照','<p>'+(value==='drill'?'从最近成功的本机快照恢复到隔离目录，并校验副本。':'生成一致性快照，校验文件后保留最近三份。')+'</p>'+deskActions('开始执行'));break;
     case 'save-user': {
-      const user = data.users.find(u=>u.id===value);
-      save('users/'+encodeURIComponent(value),{state:user.state==='正常'?'停用':'正常'},user.account+' 的状态已更新。');
+      const user=listResult?.items.find(u=>u.id===value);if(!user)break;
+      save('users/'+encodeURIComponent(value),{state:user.state==='正常'?'停用':'正常',reason:$('user-state-reason').value.trim()},user.account+' 的状态已更新。');
       break;
     }
-    case 'save-report': save('feedback/'+encodeURIComponent(value),{state:$('report-state').value,note:$('report-note').value.trim()},'反馈处理结果已保存。'); break;
+
   }
 });
 $('logout').innerHTML = icon('logout')+'退出登录';

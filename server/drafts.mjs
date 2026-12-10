@@ -203,9 +203,9 @@ export function createDrafts(db){
     return {items:rows,chapterSync:1};
   }
   function transaction(fn){
-    db.exec('BEGIN IMMEDIATE');
-    try{const result=fn();db.exec('COMMIT');return result;}
-    catch(error){db.exec('ROLLBACK');throw error;}
+    db.exec('SAVEPOINT draft_write');
+    try{const result=fn();db.exec('RELEASE draft_write');return result;}
+    catch(error){db.exec('ROLLBACK TO draft_write');db.exec('RELEASE draft_write');throw error;}
   }
   function load(owner,key){
     let value=row(owner,key);

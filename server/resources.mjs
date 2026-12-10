@@ -97,6 +97,23 @@ export function createResources(db, isShared) {
       WHERE h.id IS NULL OR (r.kind='file' AND r.created < ?)`).all(old);
     for (const r of rows) if (!retained(r.id)) drop(r.id,r.digest);
   }
+  function housekeeping(applyToken=null){
+    const cutoff=new Date(Date.now()-86400000).toISOString();
+    const unused=db.prepare(`SELECT id,digest,size FROM archive_resources r WHERE r.kind='file' AND r.created<?
+      AND NOT EXISTS(SELECT 1 FROM social_messages m WHERE m.resource_id=r.id)
+      AND NOT EXISTS(SELECT 1 FROM archive_share_reservations s WHERE s.resource_id=r.id AND s.expires>?)
+      ORDER BY r.id LIMIT 100`).all(cutoff,Date.now()).filter(r=>!reading.has(r.digest) && !retained(r.id));
+    const orphans=db.prepare(`SELECT digest,size FROM archive_blobs b WHERE NOT EXISTS(SELECT 1 FROM archive_resources r WHERE r.digest=b.digest)
+      AND NOT EXISTS(SELECT 1 FROM system_books s WHERE s.digest=b.digest) ORDER BY digest LIMIT 100`).all().filter(b=>!reading.has(b.digest));
+    const token=createHash('sha256').update(JSON.stringify([unused.map(r=>r.id),orphans.map(r=>r.digest)])).digest('hex');
+    const result={files:unused.length,logicalBytes:unused.reduce((sum,r)=>sum+r.size,0),orphanCount:orphans.length,token};
+    if(applyToken===null)return result;
+    check(token===applyToken,409,'候选对象已变化，请重新预演。');
+    const before=get('SELECT coalesce(sum(size),0) bytes FROM archive_blobs').bytes;
+    for(const r of unused)drop(r.id,r.digest);
+    for(const b of orphans)pruneBlob(b.digest);
+    return {...result,released:before-get('SELECT coalesce(sum(size),0) bytes FROM archive_blobs').bytes};
+  }
   async function upload(req, userId, params, recheck) {
     const admin=userId===null;
     if(admin) {
@@ -210,7 +227,7 @@ export function createResources(db, isShared) {
     const from=' FROM ('+source+') r JOIN users u ON u.id=r.owner WHERE '+where.join(' AND ');
     const total=get('SELECT count(*) n'+from,...args).n;
     const pageSize=25, actual=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
-    const items=db.prepare('SELECT '+columns+',u.name account,r.owner AS userId'+from+' ORDER BY r.created DESC,r.id DESC LIMIT ? OFFSET ?').all(...args,pageSize,(actual-1)*pageSize);
+    const items=db.prepare('SELECT '+columns.replace(',r.preview','')+',u.name account,r.owner AS userId'+from+' ORDER BY r.created DESC,r.id DESC LIMIT ? OFFSET ?').all(...args,pageSize,(actual-1)*pageSize);
     return {items,total,page:actual,pageSize};
   }
   function personalShelf(owner,params,pushesOnly=false) {
@@ -235,6 +252,14 @@ export function createResources(db, isShared) {
   function cover(id,userId,canDownload) {
     const row=get("SELECT owner,digest,size FROM archive_resources WHERE id=? AND format='epub'",id);
     check(row && (row.owner===userId || canDownload(userId,id)),404,'文件不存在或无权访问。');
+    return cachedCover(row);
+  }
+  function catalogCover(id){
+    const row=get("SELECT digest,size FROM system_books WHERE id=? AND format='epub' AND (source='admin' OR EXISTS(SELECT 1 FROM desk_catalog_origins o WHERE o.book=system_books.id AND origin='后台导入'))",id)
+      || (catalog.isAuthorized(id) && get("SELECT digest,size FROM system_books WHERE id=? AND format='epub'",id));
+    return row?cachedCover(row):{};
+  }
+  function cachedCover(row){
     if(covers.has(row.digest))return covers.get(row.digest);
     const bytes=Buffer.alloc(row.size);
     let offset=0;
@@ -283,5 +308,5 @@ export function createResources(db, isShared) {
       else { reading.delete(digest); pruneBlob(digest); }
     }
   }
-  return {catalog,upload,shareableResource,prepareShare,list,personalShelf,cover,download,sweep,eraseOwner};
+  return {catalog,catalogCover,housekeeping,upload,shareableResource,prepareShare,list,personalShelf,cover,download,sweep,eraseOwner};
 }

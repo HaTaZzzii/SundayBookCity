@@ -246,6 +246,7 @@ function wkCheckLocate(index) {
   if (!wkTextSelect(s.field,start,start+original.length)) {
     s.notice='未能准确定位，请按引文手动查找。';wkTextRender(s);s.dialog.showModal();return;
   }
+  window.wkMeasure?.('ai_locate');
   const scroller=s.field.closest('.wrDeskScroll');
   const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
   if (scroller) scroller.scrollTop+=rect.top-scroller.getBoundingClientRect().top-scroller.clientHeight/3;
@@ -341,6 +342,7 @@ async function wkTextRun() {
       s.field.addEventListener('input',wkCheckInvalidate,{once:true});
     } else if (s.tab==='proofread') s.issues = wkTextIssues(text,data.issues,s.parts[s.part].start);
     else s.result=data.text;
+    window.wkMeasure?.(s.tab==='selfcheck'?'ai_selfcheck':'ai_result');
   } catch (error) {
     if (wkTextCurrent(s) && s.request===request) s.notice=error.message || '暂时无法取得建议，请重试。';
   } finally {
@@ -376,6 +378,7 @@ function wkTextApply(index) {
     if (ok && after!==before) document.execCommand('undo');
     s.notice='未能准确定位这段正文，请关闭并重新选段。';wkTextRender(s);s.dialog.showModal();return;
   }
+  window.wkMeasure?.('ai_apply');
   const old=before.slice(start,end);
   s.field.wkUndo={start,end:start+replacement.length,original:old,after};
   wkTextBanner(s.field,wrUnsaved?'本机保存失败，请重试':'已应用到正文');
@@ -411,5 +414,5 @@ function wkTextBanner(field, message) {
 function wkTextUndo() {
   const field=document.getElementById('wr-text'), undo=field?.wkUndo;
   if (!undo || wrSurfaceText(field)!==undo.after || !acSessionActive() || wrOwnerKey!==acLocalKey(wrStorageKey)) return;
-  wkTextReplace(field,undo.start,undo.end,undo.original);
+  if(wkTextReplace(field,undo.start,undo.end,undo.original))window.wkMeasure?.('ai_undo');
 }

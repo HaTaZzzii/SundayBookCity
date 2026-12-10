@@ -2,6 +2,13 @@ const test=require('node:test'), assert=require('node:assert/strict');
 const vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
 const os=require('node:os'), {randomUUID,webcrypto}=require('node:crypto');
 const scripts=['write','drafts'].map(name=>new vm.Script(fs.readFileSync(path.join(__dirname,'../app/src/main/assets/'+name+'.js'),'utf8')));
+async function readPermission(base,admin,reader,book){
+  const post=(path,headers,body)=>fetch(base+path,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post('/api/feedback',{authorization:'Bearer '+reader.token},{event:randomUUID().replaceAll('-',''),category:'使用问题',content:'测试工单'})).status,200);
+  const {reports}=await (await fetch(base+'/admin/operations',{headers:admin})).json();
+  const ticket=reports.find(r=>r.userId===reader.id).id;
+  assert.equal((await post('/admin/books/'+book+'/access',admin,{ticket,reason:'验证导出内容'})).status,200);
+}
 function device(base,session,disk=new Map()){
   const requests=[],ctx=vm.createContext({
     acBase:base,acSession:session,current:'home',pages:{},navigator:{onLine:true},crypto:webcrypto,
@@ -46,7 +53,7 @@ test('在线书稿可在全新设备恢复编辑，冲突副本、回收状态�
   await assert.rejects(other.ctx.acApi('drafts/wr-a',undefined,bob),e=>e.status===404);
   const admin={cookie:await adminCookie(root,config.adminPassword)};
   const items=async()=> (await (await fetch(root+'/admin/books?kind=work&user='+alice.id,{headers:admin})).json()).items;
-  const [listed]=await items();assert.equal(listed.preview,'正文一\n第二段');assert.equal(listed.account,'alice_cloud');
+  const [listed]=await items();assert.equal(listed.preview,undefined);await readPermission(root,admin,alice,listed.id);assert.equal(listed.account,'alice_cloud');
   const file=await fetch(root+'/admin/books/'+listed.id+'/download',{headers:admin});
   assert.equal(file.status,200);const bytes=Buffer.from(await file.arrayBuffer());assert.equal(bytes.length,listed.size);
   const {recoverLegacyWork}=await import('../server/legacy-manuscript.mjs');
@@ -163,6 +170,7 @@ test('chapter versions are private and bounded, recovery makes a copy, and EPUBs
   const admin=await c.admin();
   const rows=await (await fetch(c.base+'/admin/books?kind=work',{headers:admin})).json();
   assert.ok(rows.items[0].size>0);assert.equal(cache(),rows.items[0].size);
+  await readPermission(c.base,admin,owner,rows.items[0].id);
   const file=await fetch(c.base+'/admin/books/'+rows.items[0].id+'/download',{headers:admin});
   assert.equal((await file.arrayBuffer()).byteLength,rows.items[0].size);
 });

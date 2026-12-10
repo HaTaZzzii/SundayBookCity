@@ -98,6 +98,7 @@ input::placeholder { color:#718178; opacity:1 }
           <label for="password">密码</label>
           <div class="entry"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required><button type="button" id="reveal" class="reveal" aria-controls="password" aria-label="显示密码">显示</button></div>
         </div>
+        <div class="field"><label for="otp">动态验证码（已绑定时填写）</label><div class="entry"><input id="otp" autocomplete="one-time-code" maxlength="16" placeholder="6 位动态码或备用恢复码"></div></div>
         <p id="error" class="status error" role="alert"></p>
         <button type="submit" id="submit" class="action">登录后台</button>
         <noscript><p>请在浏览器中启用 JavaScript，再登录后台。</p></noscript>
@@ -154,11 +155,11 @@ form.addEventListener('submit', async event => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password: password.value }),
+      body: JSON.stringify({ username, password: password.value, otp:document.getElementById('otp').value.trim() }),
       signal: controller.signal
     });
     if (response.status === 401) {
-      error.textContent = '账号或密码不正确，请核对后再试。';
+      error.textContent = '请核对账号、密码和动态验证码。';
       password.focus();
       password.select();
     } else if (response.status === 429) {

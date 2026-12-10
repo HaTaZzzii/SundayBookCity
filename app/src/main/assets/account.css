@@ -135,3 +135,10 @@
 .pf-editor .ac-dl{margin-top:23px}
 .pf-editor .ac-dl dd{overflow-wrap:anywhere;min-width:0}
 .pf-notice{font-size:14px;line-height:1.6;color:var(--ink);margin:20px 0 8px}
+
+.ac-notice{padding:16px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ac-notice h2{margin:0;font-size:19px}.ac-notice small{color:var(--muted)}.ac-notice p{white-space:pre-wrap;line-height:1.7}
+
+details.ac-notice { border-bottom:1px solid var(--line); padding:14px 0; }
+details.ac-notice summary { cursor:pointer; font-weight:600; line-height:1.6; }
+details.ac-notice small { color:var(--muted); font-weight:400; }
+details.ac-notice p { white-space:pre-wrap; overflow-wrap:anywhere; }

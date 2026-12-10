@@ -53,7 +53,11 @@ test('系统书库支持后台导入、读者搜索、定向推送、移除、�
   assert.deepEqual(accounts.items,[{id:a.id,account:a.name,displayName:'晴天'}]);
   assert.equal((await req('/admin/catalog/users?q='+b.id,cookie)).items[0].id,b.id);
   const push=(id,to,headers=cookie,status)=>req('/admin/catalog/'+id+'/push',headers,{userId:to},status);
+  const authorize=id=>req('/admin/control',cookie,{action:'grant',subject:id,value:true,reason:'测试用分发授权'});
   await push(added.book.id,a.id,auth(a),401);
+  await push(added.book.id,b.id,cookie,403);
+  await authorize(added.book.id);
+  await authorize(txt.book.id);
   await push(added.book.id,randomUUID(),cookie,404);
   assert.deepEqual(await push(added.book.id,b.id),{duplicate:false,dismissed:false});
   assert.deepEqual(await push(added.book.id,b.id),{duplicate:true,dismissed:false});
@@ -70,7 +74,7 @@ test('系统书库支持后台导入、读者搜索、定向推送、移除、�
   const dismiss=(u,status)=>req('/api/library/pushes/'+item.id+'/dismiss',auth(u),{},status);
   await dismiss(c,404);await dismiss(b);await dismiss(b);await read(item.id,b,404);
   assert.deepEqual(await push(added.book.id,b.id),{duplicate:true,dismissed:true,dismissedId:item.id});
-  const redeliver=(owner,oldId,status=200)=>req('/admin/catalog/'+added.book.id+'/push',cookie,{userId:owner,redeliver:oldId},status);
+  const redeliver=(owner,oldId,status=200)=>req('/admin/catalog/'+added.book.id+'/push',cookie,{userId:owner,redeliver:oldId,reason:'读者要求重发'},status);
   await redeliver(c.id,item.id,409); // Confirmation belongs to a different recipient.
   await redeliver(b.id,randomUUID(),409);
   assert.equal((await feed(b)).total,1);
@@ -92,7 +96,7 @@ test('系统书库支持后台导入、读者搜索、定向推送、移除、�
   const result=await req('/admin/catalog?q='+encodeURIComponent('读本'),cookie);
   assert.equal(result.total,1);assert.equal(result.items[0].source,'user');
   const book=result.items[0],url='/admin/catalog/'+book.id+'/download';
-  await req(url,auth(a),undefined,401); assert.equal((await req(url,cookie)).toString(),'书库正文');
+  await req(url,auth(a),undefined,401); await req(url,cookie,undefined,403);
   assert.equal((await req('/admin/catalog',cookie)).total,3);
   // Simulate an imported edition that predates the system catalog.
   await stop();
@@ -100,7 +104,7 @@ test('系统书库支持后台导入、读者搜索、定向推送、移除、�
   db.prepare('DELETE FROM system_books WHERE id=?').run(book.id);
   db.close();await start();
   const migrated=(await req('/admin/catalog?q='+encodeURIComponent('读本'),cookie)).items[0];
-  assert.ok(migrated);await push(migrated.id,c.id);
+  assert.ok(migrated);await push(migrated.id,c.id,cookie,403);await authorize(migrated.id);await push(migrated.id,c.id);
   const newDelivery=(await feed(c)).items[0];
   await req('/api/account/delete',auth(a),{name:a.name,password});
   assert.equal((await req('/admin/catalog/'+migrated.id+'/download',cookie)).toString(),'书库正文');

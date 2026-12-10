@@ -126,7 +126,9 @@ async function acApi(path, body, session = null, {signal,timeoutMs} = {}) {
       method:body === undefined ? 'GET':'POST', headers, body:JSON.stringify(body), signal:controller.signal, cache:'no-store', credentials:'omit', redirect:'error'
     });
     const result = await response.json();
+    if(session===acSession && session && path.startsWith('reading-state') && response.ok)window.wkSyncOk?.();
     if (!response.ok) {
+      if(session===acSession && session)window.wkRecordFault?.(path,response.status);
       if (session && response.status===410 && result.error==='账号已注销。') {
         acEraseSession(session);
         throw Object.assign(new Error(result.error),{status:410});
@@ -301,6 +303,7 @@ function acVisit(id, previous) {
   if (!acBase || !acSessionActive()) return;
   if ((!publicPages.has(id) || id === 'recoveryCode') && !acOpenedAccounts.has(acSession.id) && acUsage('app_open')) {
     acOpenedAccounts.add(acSession.id);
+    window.wkMeasure?.('client_open');
   }
   if (id === 'storage' && id !== previous) acUsage('storage_open');
 }
@@ -312,13 +315,15 @@ function acValidUsage(body) {
 // Limit only the usage backlog, even when the device stays offline for weeks.
 function acTrimUsage(entries) {
   const kept = [];
-  let count = 0, flows = 0;
+  let count = 0, flows = 0, engagement = 0;
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (!entry) continue;
     if (entry.path === 'usage') {
       if (count >= acUsageLimit || !acValidUsage(entry.body)) continue;
       count++;
+    } else if (entry.path === 'engagement') {
+      if (++engagement > acUsageLimit || !(Date.parse(entry.body?.at) >= Date.now()-acUsageMaxAge)) continue;
     } else if (entry.path === 'flows') {
       if (flows >= acUsageLimit || !(Date.parse(entry.body?.at) >= Date.now()-acUsageMaxAge)) continue;
       flows++;
@@ -334,7 +339,7 @@ async function acDrain(key, session) {
     if (pending.length !== entries.length) acStore(key,pending);
     const now = Date.now();
     let wait = Infinity, entry;
-    for (const path of ['feedback','metrics','flows','usage']) {
+    for (const path of ['feedback','metrics','flows','usage','engagement']) {
       const head = pending.find(e => e.path === path);
       if (!head) continue;
       const delay = (acRetry.get(key + '/' + path)?.after || 0) - now;
@@ -352,13 +357,13 @@ async function acDrain(key, session) {
     } catch (error) {
       if (error.status === 401 || error.status === 403) break;
       const permanent = [400,404,409,413,422].includes(error.status);
-      if (!['usage','flows'].includes(entry.path) || !permanent) {
+      if (!['usage','flows','engagement'].includes(entry.path) || !permanent) {
         const delay = error.status === 429 ? 60000 : Math.min(60000,(acRetry.get(channel)?.delay || 1000)*2);
         acRetry.set(channel,{delay, after:Date.now()+delay});
         continue;
       }
     }
-    if (['usage','flows'].includes(entry.path)) acRetry.set(channel,{after:Date.now()+400});
+    if (['usage','flows','engagement'].includes(entry.path)) acRetry.set(channel,{after:Date.now()+400});
     else acRetry.delete(channel);
     // Another operation or a new session can append to this account's queue during the request.
     acStore(key, acRead(key,[]).filter(e => e.path !== entry.path || e.body?.event !== entry.body.event));
@@ -375,7 +380,7 @@ async function acFlush() {
     if (session !== acSession && acSessionActive() && key === acLocalKey('auth.outbox')) acScheduleFlush(0);
   }
 }
-const acFeedbackTypes = ['使用问题','功能建议','其他'];
+const acFeedbackTypes = ['使用问题','账号','导入','取回','书稿丢失','AI','听书','好友','功能建议','限制申诉','其他'];
 function acPickCategory(button) {
   const choices = acFeedbackTypes.map(label=>({label,value:label}));
   wkOpenPicker(button,'反馈类型',choices,button.value,value=>{
@@ -390,7 +395,11 @@ function acSendFeedback(form) {
     if (!content || content.length > 500) throw new Error('请填写 1–500 字的反馈内容。');
     const key = acLocalKey(acBase ? 'auth.outbox' : 'auth.feedback'), entries = acRead(key,[]);
     const event = acRandom(16);
-    if (acBase) entries.push({path:'feedback',body:{event,category,content}});
+    if (acBase) {
+      const body={event,category,content};
+      if(form.elements.diag?.checked)body.diagnostic=JSON.parse(form.elements.diag.dataset.snapshot);
+      entries.push({path:'feedback',body});
+    }
     else entries.push({event,category,content,created:Date.now()});
     acStore(key,entries);
     const session = acSession;
@@ -463,13 +472,42 @@ function acMePage() {
     <section class="ac-services">
       <h2>书房服务</h2>
       ${acRow('user-round','账号信息','account')}
+      ${acBase?acRow('message-square','消息中心','inbox'):''}
       ${acRow('message-square','意见反馈','feedback')}
+      ${acBase?acRow('info','检查更新','release'):''}
       ${acRow('user-round','注销账号','deleteAccount')}
       ${acRow('log-out','退出登录','logout')}
     </section>
   </main>${tabs('me')}`;
 }
+async function acCheckRelease(){
+  const box=document.getElementById('reader-release');
+  try{
+    const latest=await acApi('app/version',undefined,acSession);
+    if(!box.isConnected)return;
+    const available=latest.code>Android.versionCode() && latest.size>0;
+    box.innerHTML=acTitle(available?'发现新版本 '+acEsc(latest.version):'已是最新版本','')+
+      '<p>'+acEsc(latest.changes)+'</p>'+(available?'<button type="button" class="primary" onclick="Android.downloadUpdate()">下载更新</button>':'');
+  }catch(e){if(box.isConnected)box.textContent=e.message;}
+}
+async function acLoadInbox(){
+  const box=document.getElementById('reader-inbox'), session=acSession;
+  if(!box || !session)return;
+  try{
+    const {items}=await acApi('inbox?version='+Android.versionCode(),undefined,session);
+    if(!box.isConnected || session!==acSession)return;
+    box.innerHTML=items.map(n=>'<details class="ac-notice" data-id="'+Number(n.id)+'" ontoggle="wkReadNotice(this)"><summary>'+acEsc(n.title)+' <small>'+(n.read?'已读':'未读')+'</small></summary><small>'+acEsc(new Date(n.created).toLocaleString('zh-CN'))+'</small><p>'+acEsc(n.body)+'</p></details>').join('')||'<p>暂无消息</p>';
+    if(items.length)acApi('inbox/impressions?version='+Android.versionCode(),{ids:items.map(n=>n.id)},session).catch(()=>{});
+  }catch(e){
+    if(!box.isConnected || session!==acSession)return;
+    box.textContent=e.message;
+    const retry=document.createElement('button');
+    retry.className='secondary';retry.textContent='重新读取';retry.onclick=acLoadInbox;box.append(retry);
+  }
+}
 Object.assign(pages,{
+  release:()=>topbar('检查更新','me')+'<main class="pagebody ac-auth" id="reader-release">正在查询…</main>',
+  inbox:()=>topbar('消息中心','me')+'<main class="pagebody ac-auth" id="reader-inbox" aria-live="polite">正在读取消息…</main>',
   splash:()=>'<button class="ac-splash" aria-label="进入周末读书" onclick="go(acSessionActive()?\'home\':\'login\')">'+acBrand('ac-splashmark')+'<span class="ac-splashfoot">轻点进入 '+ic('arrow-right',14)+'</span></button>',
   login:()=>'<main class="pagebody ac-auth ac-login">'+acBrand('ac-loginmark')+acTitle('登录周末读书',(acBase?'登录后，继续读书或写作。':'使用本机账号，继续读书或写作。'))+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账户名',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
   register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'导入图书默认同步至运营后台，可在「云端藏书」的「同步设置」中关闭。自创作品自动保存到云端，换设备可继续写作。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账户名',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
@@ -497,6 +535,6 @@ Object.assign(pages,{
   </main>`,
   logout:()=>topbar('退出登录',acLogoutBack)+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('log-out',26)+'</div>'+acTitle('退出当前账号？',acBase?'已存云端的作品可以在其他设备登录 '+acEsc(acCurrent())+' 后继续编辑。退出前会尝试保存待同步的书稿。':'书架、阅读进度和草稿会保留在这台设备，再次登录同一账号即可继续。')+'<button class="primary ac-full ac-submit" onclick="acLogout(this)">确认退出</button><button class="secondary ac-full ac-follow" onclick="acGo(acLogoutBack)">留在这里</button></main>',
   storage:()=>topbar('本机存储','me')+'<main class="pagebody ac-detail"><div class="ac-storagehead"><span class="ac-storageico">'+ic('hard-drive',27)+'</span><div><h1>本机书库</h1><p>归属账号 '+acEsc(acCurrent())+'</p></div></div><div class="ac-group"><h2>资料管理</h2>'+acRow('book-open','书架藏书','home',acShelfCount()+' 本')+acRow('notebook-pen','我的草稿','studio')+acRow('archive','作品备份','wrBackup')+acRow('trash-2','回收站','trash','','storage')+'</div><p class="ac-note">书和草稿保存在当前设备。换账号会打开各自的书库，清除应用数据会移除本机资料。</p></main>',
-  feedback:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth">'+acTitle('写下你的反馈','遇到问题时，请说明你刚才在哪一页、做了什么操作。')+'<form onsubmit="event.preventDefault();acSendFeedback(this)"><label class="ac-field" for="ac-category">反馈类型</label><button type="button" class="ac-select" name="category" id="ac-category" aria-haspopup="dialog" onclick="acPickCategory(this)" value="'+acFeedbackTypes[0]+'"><span>'+acFeedbackTypes[0]+'</span>'+ic('chevron-down',16)+'</button><label class="ac-field" for="ac-feedback">反馈内容</label><textarea class="ac-textarea" name="feedback" id="ac-feedback" placeholder="请输入反馈内容" maxlength="500" required oninput="acNode(\'count\').textContent=this.value.length+\' / 500\'"></textarea><div class="ac-count" id="ac-count">0 / 500</div>'+acAlert()+'<button class="primary ac-full ac-submit" type="submit">提交反馈</button></form></main>',
+  feedback:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth">'+acTitle('写下你的反馈','遇到问题时，请说明你刚才在哪一页、做了什么操作。')+'<form onsubmit="event.preventDefault();acSendFeedback(this)"><label class="ac-field" for="ac-category">反馈类型</label><button type="button" class="ac-select" name="category" id="ac-category" aria-haspopup="dialog" onclick="acPickCategory(this)" value="'+acFeedbackTypes[0]+'"><span>'+acFeedbackTypes[0]+'</span>'+ic('chevron-down',16)+'</button><label class="ac-field" for="ac-feedback">反馈内容</label><textarea class="ac-textarea" name="feedback" id="ac-feedback" placeholder="请输入反馈内容" maxlength="500" required oninput="acNode(\'count\').textContent=this.value.length+\' / 500\'"></textarea><div class="ac-count" id="ac-count">0 / 500</div>'+(acBase?wkDiagnosticConsent():'')+acAlert()+'<button class="primary ac-full ac-submit" type="submit">提交反馈</button></form>'+(acBase?acRow('message-square','我的反馈与申诉','myTickets'):'')+'</main>',
   feedbackDone:()=>topbar('意见反馈','me')+'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('check',26)+'</div>'+acTitle('已记录反馈',acFeedbackStatus)+'<button class="primary ac-full ac-submit" onclick="acGo(\'me\')">返回我的</button></main>'
 });

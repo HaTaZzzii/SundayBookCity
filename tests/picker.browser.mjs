@@ -39,7 +39,7 @@ async function verify(){
   dialog().querySelector('[data-picker-cancel]').click();
   check(category.value==='使用问题' && note.value && document.activeElement===category,'cancel lost form state');
   category.click();
-  dialog().querySelectorAll('[role=option]')[1].click();
+  [...dialog().querySelectorAll('[role=option]')].find(o=>o.textContent==='功能建议').click();
   dialog().querySelector('[data-picker-confirm]').click();
   check(category.value==='功能建议' && category.textContent==='功能建议' && note.value && current==='feedback','feedback choice');
   await acSendFeedback(form);

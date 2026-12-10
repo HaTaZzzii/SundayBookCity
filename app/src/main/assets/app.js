@@ -41,6 +41,10 @@ function go(id) {
         wrInitEditor();
         if (previous === 'preview') wrRestorePreviewPlace();
     }
+    if(id==='release')acCheckRelease();
+    if(id==='inbox')acLoadInbox();
+    if(id==='myTickets')wkLoadTickets();
+    window.wkReadingPage?.(id);
     window.rdAfterRender?.(id);
     window.arAfterRender?.(id);
     window.soAfterRender?.(id);

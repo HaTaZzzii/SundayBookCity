@@ -63,6 +63,9 @@ test('隔离恢复演练：账号登录、书稿续写、导出 EPUB、原书逐
   const catalog=await call('/admin/books',admin);
   const manuscript=catalog.items.find(row=>row.kind==='work');
   assert.ok(manuscript);
+  await call('/api/feedback',reader,{event:randomUUID().replaceAll('-',''),category:'使用问题',content:'恢复演练授权'});
+  const {reports}=await call('/admin/operations',admin);
+  await call('/admin/books/'+manuscript.id+'/access',admin,{ticket:reports[0].id,reason:'隔离演练'});
   const download=await fetch(base+'/admin/books/'+manuscript.id+'/download',{headers:admin});
   assert.equal(download.status,200);assert.equal(download.headers.get('content-type'),'application/epub+zip');
   const epub=Buffer.from(await download.arrayBuffer());

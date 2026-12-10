@@ -40,13 +40,30 @@ export function createAdminSessions() {
   const sessions = new Map();
   return {
     expiresAt(req) {
-      const expires = sessions.get(requestKey(req));
+      const expires = sessions.get(requestKey(req))?.expires;
       return expires > Date.now() ? expires : 0;
     },
-    start(req) {
+    identity(req) {
+      return sessions.get(requestKey(req))?.name;
+    },
+    revoke(name) {
+      for(const [key,session] of sessions) if(session.name===name)sessions.delete(key);
+    },
+    list(name,req){
+      return Array.from(sessions).filter(([,s])=>s.name===name && s.expires>Date.now())
+        .map(([key,s])=>({id:s.id,expires:s.expires,device:s.device,current:key===requestKey(req)}));
+    },
+    revokeOthers(name,req){
+      for(const [key,s] of sessions)if(s.name===name && key!==requestKey(req))sessions.delete(key);
+    },
+    remove(name,id,req){
+      for(const [key,s] of sessions)if(s.name===name && s.id===id && key!==requestKey(req))return sessions.delete(key);
+      return false;
+    },
+    start(req,name='admin') {
       sessions.delete(requestKey(req));
       const token = randomBytes(32).toString('hex');
-      sessions.set(digest(token), Date.now() + lifetimeSeconds * 1000);
+      sessions.set(digest(token), {name,id:randomBytes(12).toString('hex'),device:(req.headers['user-agent']||'未知设备').slice(0,120),expires:Date.now() + lifetimeSeconds * 1000});
       return cookie(req, token, lifetimeSeconds);
     },
     end(req) {
@@ -54,7 +71,7 @@ export function createAdminSessions() {
       return cookie(req, '', 0);
     },
     prune(now) {
-      for (const [key, expires] of sessions) if (expires <= now) sessions.delete(key);
+      for (const [key, session] of sessions) if (session.expires <= now) sessions.delete(key);
     },
   };
 }

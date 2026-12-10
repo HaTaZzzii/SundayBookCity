@@ -526,6 +526,16 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String loadData(String key) { return records.load(key); }
         @JavascriptInterface public boolean saveData(String key,String value) { return records.save(key,value); }
+        @JavascriptInterface public int versionCode() { return BuildConfig.VERSION_CODE; }
+        @JavascriptInterface public void downloadUpdate() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.aisunna.cn/api/app/download")));
+                } catch (android.content.ActivityNotFoundException e) {
+                    android.widget.Toast.makeText(MainActivity.this,"请使用浏览器打开周末读书下载页",android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         @JavascriptInterface public String apiBase() { return BuildConfig.API_BASE; }
         @JavascriptInterface public void speechInit() {
             runOnUiThread(() -> { if (ready && resumed) speech.init(); });

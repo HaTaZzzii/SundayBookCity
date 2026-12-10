@@ -41,6 +41,10 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   let admin=await credential();
   const meta={kind:'import',key:'import-01',title:'春日手札',author:'河西',filename:'春日手札.txt',revision:100,format:'txt',original:0};
   const bookUrl=r=>'/api/resources/'+r.id+'/download';
+  async function allowPrivate(id,ticket){
+    const res=await fetch(root+'/admin/books/'+id+'/access',{method:'POST',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({ticket,reason:'核对读者报告'})});
+    assert.equal(res.status,200);
+  }
   const adminUrl=r=>'/admin/books/'+r.id+'/download';
   const text=Buffer.from('旧书正文'),bytes=randomBytes(720*1024+7);
   const old=await upload(a,{...meta,encoding:'UTF-8'},text);
@@ -65,6 +69,18 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   const shareBody={clientId:randomUUID(),resourceId:book.id};
   const shared=(await post('social/chats/'+b.id+'/messages',shareBody,a)).message;
   assert.equal((await post('social/chats/'+b.id+'/messages',shareBody,a)).message.id,shared.id);
+  await post('report',{message:shared.id,reason:'测试消息申诉'},b);
+  const moderation=async(body,code=200)=>{
+    const res=await fetch(root+'/admin/oversight',{method:'POST',headers:{...admin,'content-type':'application/json'},body:JSON.stringify(body)});
+    assert.equal(res.status,code);return res.json();
+  };
+  const scoped={owner:b.id,message:shared.id,reason:'复核读者选择的附件'};
+  assert.equal((await moderation({...scoped,action:'evidence'})).attachment,1);
+  await moderation({...scoped,action:'evidence',owner:c.id},404);
+  await moderation({...scoped,action:'hold',days:1});
+  await get(bookUrl(book),headers(b),404);
+  await get(bookUrl(book),headers(a),200);
+  await moderation({...scoped,action:'hold',days:0});
   const report=async()=> (await (await get('/admin/operations?days=7',admin,200)).json()).flows.share;
   assert.deepEqual(await report(),{delivered:1,shelved:0});
   const receipt={event:randomBytes(16).toString('hex'),kind:'shelf',at:new Date().toISOString(),message:shared.id};
@@ -110,7 +126,12 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   const list=await (await get('/admin/books',admin,200)).json();
   assert.equal(list.total,2);
   const filtered=await (await get('/admin/books?kind=work&user='+a.id+'&q='+encodeURIComponent('草木'),admin,200)).json();
-  assert.deepEqual(filtered.items.map(r=>[r.id,r.account,r.preview]),[[revised.id,a.name,upgraded.preview]]);
+  assert.deepEqual(filtered.items.map(r=>[r.id,r.account,r.preview]),[[revised.id,a.name,undefined]]);
+  await get(adminUrl(revised),admin,403);
+  await post('feedback',{event:randomUUID().replaceAll('-',''),category:'使用问题',content:'核对私稿'},a);
+  const ticket=(await (await get('/admin/operations',admin,200)).json()).reports[0].id;
+  await allowPrivate(revised.id,ticket);
+  assert.equal((await (await get('/admin/books/'+revised.id+'/preview',admin,200)).json()).preview,upgraded.preview);
   assert.equal((await (await get('/admin/books?user='+b.id,admin,200)).json()).total,0);
   assert.equal(await (await get(adminUrl(revised),admin,200)).text(),'snapshot-2');
   await upload(null,meta,text,401);
@@ -127,6 +148,7 @@ test('书库原件、编辑快照、普通文件、聊天授权与发布重启',
   await post('drafts/wr-jacket',{base:0,deleted:false,book:manuscript},a);
   const catalog=await (await get('/admin/books?kind=work',admin,200)).json();
   const exported=catalog.items.find(row=>row.title===manuscript.title);
+  await allowPrivate(exported.id,ticket);
   const epub=Buffer.from(await (await get(adminUrl(exported),admin,200)).arrayBuffer());
   const illustrated=await upload(a,{...workMeta,key:'jacket'},epub);
   const coverUrl='/api/resources/'+illustrated.id+'/cover';

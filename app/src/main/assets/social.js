@@ -74,11 +74,14 @@ function soContactRows(){
   const query=soFilter.trim().toLowerCase().replace(/^@/,'');
   const matches=soDirectory.friends.filter(f=>[pfDisplayName(f),f.name].some(value=>value.toLowerCase().includes(query)))
     .sort((a,b)=>pfDisplayName(a).localeCompare(pfDisplayName(b),'zh-CN')||a.name.localeCompare(b.name));
+  const blocked=(soDirectory.blocked||[]).filter(f=>!query || (f.name+' '+pfDisplayName(f)).toLowerCase().includes(query));
+  const blockList=blocked.length?'<h2>已屏蔽</h2>'+blocked.map(f=>'<button class="soPerson" data-id="'+acEsc(f.id)+'" onclick="soUnblock(this)">'+acEsc(pfDisplayName(f))+' · 取消屏蔽</button>').join(''):'';
+  if(!matches.length && blockList)return blockList;
   if(!matches.length)return query?'<p class="soQuiet">没有找到匹配的好友</p>':soNoFriends();
   return '<div class="soContactCount">'+(query?'找到 ':'共 ')+matches.length+' 位好友</div>'+matches.map(f=>
     `<button type="button" class="soPerson soContact" data-peer="${acEsc(f.id)}" onclick="soOpenRow(this)">
       ${pfAvatar(f,'soAvatar')}<span class="soInfo"><strong>${acEsc(pfDisplayName(f))}</strong><small>@${acEsc(f.name)}</small></span>
-      ${ic('message-square',18)}</button>`).join('');
+      ${ic('message-square',18)}</button>`).join('')+blockList;
 }
 function soNoFriends(){
   return `<div class="soEmpty">${ic('user-round',30)}<h3>还没有好友</h3><button class="secondary" onclick="soStartSearch()">添加好友</button></div>`;
@@ -93,7 +96,7 @@ function soPaintDirectory(){
 function soRows(){
   if(!soLoaded)return '<p class="soMuted">正在读取好友列表…</p>';
   const {incoming,outgoing,friends}=soDirectory;
-  const requests=incoming.map(u=>'<article class="soPerson">'+soIdentity(u,'申请加你为好友')+'<button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, false)">拒绝</button><button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意</button></article>');
+  const requests=incoming.map(u=>'<article class="soPerson">'+soIdentity(u,'申请加你为好友')+'<button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soReportRequest(this)">举报</button><button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, false)">拒绝</button><button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意</button></article>');
   for(const u of outgoing)requests.push('<article class="soPerson">'+soIdentity(u)+'<small>等待对方同意</small></article>');
   for(const u of soDirectory.expired||[])requests.push('<article class="soPerson">'+soIdentity(u)+'<small>已过期</small><button class="soPill" data-id="'+acEsc(u.id)+'" onclick="soReapply(this)">重新申请</button></article>');
   const chats=friends.filter(f=>f.lastMessage);
@@ -321,7 +324,7 @@ function soMessage(m){
   const mine=m.senderId===acSession.id,user=mine?pfSelf():soPeer;
   const label=mine?'我':pfDisplayName(user);
   const book=m.resource && /^(epub|txt)$/i.test(m.resource.format);
-  return `<article class="soMessage${mine?' soMine':''}" aria-label="${acEsc(label)}">
+  return `<article data-message-id="${Number(m.id)}" class="soMessage${mine?' soMine':''}" aria-label="${acEsc(label)}">
     ${pfAvatar(user,'soAvatar')}
     <div class="soBubble${book?' soBookCard':''}">${m.text?'<p>'+acEsc(m.text)+'</p>':''}${m.resource?soAttachment(m):''}</div>
   </article>`;
@@ -390,9 +393,38 @@ async function soLoadOlder(button){
   }catch(e){if(generation===soGeneration)soNote(soError(e));}
   finally{button.disabled=false;}
 }
+async function soUnblock(button){
+  button.disabled=true;
+  try{await acApi('social/friends/'+encodeURIComponent(button.dataset.id)+'/unblock',{},acSession);await soLoadDirectory(soGeneration);}
+  catch(error){soNote(soError(error));}
+  finally{button.disabled=false;}
+}
+function soReportPage(){
+  const messages=soFeed.filter(m=>m.senderId!==acSession.id);
+  return topbar('举报消息','friendDetails')+'<main class="soPage"><h2>选择要举报的消息</h2>'+soStatus+
+    (messages.map(m=>'<button class="soPerson" data-id="'+Number(m.id)+'" onclick="soReport(this)">'+acEsc((m.text||m.resource?.filename||'附件').slice(0,100))+'</button>').join('')||'<p>没有可选消息。</p>')+'</main>';
+}
+async function soReport(button){
+  const selected=soFeed.find(m=>Number(m.id)===Number(button.dataset.id));
+  if(!selected)return;
+  const reason=prompt('举报这条消息？\n'+(selected.text||selected.resource?.filename||'附件').slice(0,160)+'\n请填写原因（最多 300 字）。');
+  if(!reason?.trim())return;
+  button.disabled=true;
+  try{await acApi('report',{message:Number(button.dataset.id),reason:reason.trim()},acSession);if(button.isConnected)soNote('已提交，可在消息中心查看处理结果。');}
+  catch(error){if(button.isConnected)soNote(soError(error));}
+  finally{button.disabled=false;}
+}
+async function soBlock(){
+  const peer=soPeer,epoch=soPeerEpoch;
+  if(!confirm('屏蔽 '+pfDisplayName(peer)+' 并解除好友关系？'))return;
+  try{
+    await acApi('social/friends/'+encodeURIComponent(peer.id)+'/block',{},acSession);
+    if(epoch===soPeerEpoch)soClosePeer();
+  }catch(error){if(epoch===soPeerEpoch)soNote(soError(error));}
+}
 function soDetails(){
   if(!soPeer)return soFriends();
-  return topbar('好友信息','friendChat')+'<main class="soPage"><article class="soPerson">'+soIdentity(soPeer)+'</article><p class="soMuted">解除后将关闭这段对话和聊天中的文件下载，再次添加会开启一段新对话。</p>'+soStatus+'<button type="button" class="secondary" id="so-unfriend" onclick="soConfirmRemoval()">解除好友关系</button><div id="so-confirm" hidden><p>确认与 '+soRecipient(soPeer)+' 解除好友关系？</p><button class="secondary" onclick="go(\'friendChat\')">取消</button> <button class="primary" onclick="soRemove(this)">确认解除</button></div></main>';
+  return topbar('好友信息','friendChat')+'<main class="soPage"><article class="soPerson">'+soIdentity(soPeer)+'</article><p class="soMuted">解除后将关闭这段对话和聊天中的文件下载，再次添加会开启一段新对话。</p>'+soStatus+'<button type="button" class="secondary" onclick="go(\'friendReport\')">举报消息</button> <button type="button" class="secondary" onclick="soBlock()">屏蔽此人</button> <button type="button" class="secondary" id="so-unfriend" onclick="soConfirmRemoval()">解除好友关系</button><div id="so-confirm" hidden><p>确认与 '+soRecipient(soPeer)+' 解除好友关系？</p><button class="secondary" onclick="go(\'friendChat\')">取消</button> <button class="primary" onclick="soRemove(this)">确认解除</button></div></main>';
 }
 function soConfirmRemoval(){soNode('unfriend').hidden=true;soNode('confirm').hidden=false;}
 function soClosePeer(){
@@ -519,4 +551,15 @@ window.soAfterRender=function(id){
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(soTimer);else if(['home','studio','me','friends','friendList','friendChat'].includes(current))window.soAfterRender(current);});
 window.addEventListener('online',()=>{if(['home','studio','me','friends','friendList','friendChat'].includes(current))window.soAfterRender(current);});
-Object.assign(pages,{friends:soFriends,friendList:soContacts,friendDetails:soDetails,friendSearch:soSearchPage,friendChat:soChat,friendShare:soShares,friendShareConfirm:soShareConfirm});
+Object.assign(pages,{friends:soFriends,friendList:soContacts,friendDetails:soDetails,friendReport:soReportPage,friendSearch:soSearchPage,friendChat:soChat,friendShare:soShares,friendShareConfirm:soShareConfirm});
+
+async function soReportRequest(button){
+  const request=soDirectory.incoming.find(r=>r.requestId===button.dataset.id);
+  if(!request)return;
+  const reason=prompt('举报来自「'+pfDisplayName(request)+'」的好友申请？仅提交此申请及账号信息。请填写原因（最多 300 字）。');
+  if(!reason?.trim())return;
+  button.disabled=true;
+  try{await acApi('report/request',{request:request.requestId,reason:reason.trim()},acSession);if(button.isConnected)soNote('已提交，可在消息中心查看结果。');}
+  catch(e){if(button.isConnected)soNote(soError(e));}
+  finally{button.disabled=false;}
+}

@@ -34,6 +34,9 @@ function message(row) {
 
 export function createSocial(db, {shareableResource}) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS social_blocks(
+      owner TEXT REFERENCES users(id) ON DELETE CASCADE,peer TEXT REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY(owner,peer));
     CREATE TABLE IF NOT EXISTS social_connections (
       id TEXT PRIMARY KEY,
       low_user TEXT NOT NULL REFERENCES users(id), high_user TEXT NOT NULL REFERENCES users(id),
@@ -53,6 +56,7 @@ export function createSocial(db, {shareableResource}) {
       UNIQUE(sender_id,client_id)
     );
     CREATE INDEX IF NOT EXISTS social_chat_messages ON social_messages(connection_id,message_id);
+    CREATE TABLE IF NOT EXISTS share_holds(message INTEGER PRIMARY KEY REFERENCES social_messages(message_id) ON DELETE CASCADE,until INTEGER NOT NULL,reason TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS social_shared_files ON social_messages(resource_id,connection_id) WHERE resource_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS shared_book_receipts(
       message_id INTEGER PRIMARY KEY REFERENCES social_messages(message_id) ON DELETE CASCADE,
@@ -117,7 +121,8 @@ export function createSocial(db, {shareableResource}) {
         list.push({...reader,requestId:row.request_id});
       }
     }
-    return {friends,incoming,outgoing,expired};
+    const blocked=query('SELECT d.id,d.name,d.displayName FROM reader_directory d JOIN social_blocks b ON d.id=b.peer WHERE b.owner=? ORDER BY d.name').all(me);
+    return blocked.length?{friends,incoming,outgoing,expired,blocked}:{friends,incoming,outgoing,expired};
   }
   function requestFriend(me, body) {
     checkBody(body,['userId']);
@@ -125,6 +130,7 @@ export function createSocial(db, {shareableResource}) {
     requireValue(typeof peer === 'string' && uuid.test(peer) && peer !== me, 400, '请选择其他用户。');
     return transaction(() => {
       requireValue(enabled(peer),404,'未找到此账号。');
+      requireValue(!query('SELECT 1 FROM social_blocks WHERE (owner=? AND peer=?) OR (owner=? AND peer=?)').get(me,peer,peer,me),403,'当前无法添加该好友。');
       // Opposing requests leave the first invitation pending for explicit acceptance.
       // Retire an expired invitation atomically. A stale approval cannot accept its replacement.
       const link=connection(me,peer);
@@ -209,7 +215,7 @@ export function createSocial(db, {shareableResource}) {
   function canDownload(userId,resourceId) {
     return !!query(`SELECT 1 FROM social_messages m JOIN social_connections c ON c.id=m.connection_id
       JOIN users sender ON sender.id=m.sender_id JOIN users recipient ON recipient.id=?
-      WHERE m.resource_id=? AND c.status='friend' AND recipient.id IN (c.low_user,c.high_user)
+      WHERE m.resource_id=? AND NOT EXISTS(SELECT 1 FROM share_holds h WHERE h.message=m.message_id AND h.until>unixepoch('subsec')*1000) AND c.status='friend' AND recipient.id IN (c.low_user,c.high_user)
       AND m.sender_id<>recipient.id AND sender.enabled=1 AND recipient.enabled=1 LIMIT 1`).get(userId,resourceId);
   }
   function isResourceReferenced(resourceId) {
@@ -227,6 +233,20 @@ export function createSocial(db, {shareableResource}) {
     if (method==='POST' && route==='requests' && ['accept','decline'].includes(action)) {
       checkBody(body,[]);
       return respond(userId,id,action);
+    }
+    if(method==='POST' && route==='friends' && ['block','unblock'].includes(action)){
+      checkBody(body,[]);
+      if(action==='unblock'){
+        query('DELETE FROM social_blocks WHERE owner=? AND peer=?').run(userId,id);
+        return {ok:true};
+      }
+      return transaction(()=>{
+        requireValue(id!==userId && enabled(id),404,'未找到该账号。');
+        query('INSERT OR IGNORE INTO social_blocks VALUES(?,?)').run(userId,id);
+        const link=connection(userId,id);
+        if(link)query("UPDATE social_connections SET status='removed' WHERE id=?").run(link.id);
+        return {ok:true};
+      });
     }
     if (method==='POST' && route==='friends' && action==='remove') {
       checkBody(body,[]);

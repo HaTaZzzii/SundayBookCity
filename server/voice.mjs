@@ -1,3 +1,4 @@
+import {billingFor} from './billing.mjs';
 import {randomUUID} from 'node:crypto';
 
 // Only server-selected, public TTS 3.0 voices. The client cannot override the
@@ -28,8 +29,8 @@ function budget(value,fallback) {
   const n=Number(value);
   return Number.isSafeInteger(n) && n>0 ? n : 0;
 }
-function fail(status,message) {
-  throw Object.assign(new Error(message),{status});
+function fail(status,message,category) {
+  throw Object.assign(new Error(message),{status,category});
 }
 
 // HTTP chunks and JSONL events have independent boundaries. Audio chunks may
@@ -81,7 +82,7 @@ async function synthesize({voice,text},apiKey,fetchImpl,signal) {
     await response.body?.cancel();
   } catch {
     if (signal.aborted) fail(504,'朗读已中断或超时。');
-    fail(502,'未收到完整的朗读音频，请稍后再试。');
+    fail(502,'未收到完整的朗读音频，请稍后再试。',response?.ok?'parse_failed':'failed');
   }
   if (response.status===429) fail(429,'语音服务繁忙或额度已用完，请稍后再试。');
   if ([401,403,404].includes(response.status)) fail(503,'语音服务暂不可用，请检查音色和服务授权。');
@@ -92,47 +93,68 @@ async function synthesize({voice,text},apiKey,fetchImpl,signal) {
 export function createVoice(db,{env=process.env,fetchImpl=globalThis.fetch}={}) {
   const apiKey=env.DOUBAO_VOICE_API_KEY?.trim();
   const userLimit=budget(env.VOICE_USER_DAILY_CHARS,20000), siteLimit=budget(env.VOICE_SITE_DAILY_CHARS,100000);
-  const voices=apiKey && userLimit && siteLimit ? voiceList(env.DOUBAO_VOICES) : [];
+  const billing=billingFor(db);
+  const defaults={kind:'speech',model:'doubao-seed-tts-3.0',user:userLimit,site:siteLimit,configured:Boolean(apiKey),voices:voiceList(env.DOUBAO_VOICES)};
+  const settings=owner=>billing.config('speech',defaults,owner);
+  const available=cfg=>apiKey && cfg.user && cfg.site ? cfg.voices : [];
   const active=new Set();
   db.exec(`CREATE TABLE IF NOT EXISTS voice_daily_usage (
     day TEXT NOT NULL, scope TEXT NOT NULL, characters INTEGER NOT NULL,
     PRIMARY KEY(day,scope)
   ) WITHOUT ROWID`);
-  const prune=db.prepare('DELETE FROM voice_daily_usage WHERE day<?');
+  const prune=db.prepare("DELETE FROM voice_daily_usage WHERE day<? AND (scope!='site' OR day<date(?,'-365 days'))");
   const erase=db.prepare('DELETE FROM voice_daily_usage WHERE scope=?');
   const reserve=db.prepare(`INSERT INTO voice_daily_usage VALUES (?,?,?)
     ON CONFLICT(day,scope) DO UPDATE SET characters=characters+excluded.characters
     WHERE characters<=?`);
-  function charge(owner,text) {
+  function charge(owner,text,cfg,voice) {
     const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
     let count=0;
     for (const ch of text) count+=/\p{Script=Han}/u.test(ch)?2:1;
     db.exec('BEGIN IMMEDIATE');
     try {
-      prune.run(day);
-      for (const [scope,limit] of [[owner,userLimit],['site',siteLimit]]) {
+      prune.run(day,day);
+      for (const [scope,limit] of [[owner,cfg.user],['site',cfg.site]]) {
         if (count>limit || !reserve.run(day,scope,count,limit-count).changes)
           fail(429,scope==='site'?'今天的全站朗读额度不足。':'今天的账号朗读额度不足。');
       }
+      const call=billing.start(owner,'speech',voice,cfg.model,cfg.priceVersion);
       db.exec('COMMIT');
+      return {call,count};
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   return {
-    voices,
+    get voices(){return available(settings());},
+    voicesFor:owner=>available(settings(owner)),
+    get configuration(){return settings();},
     eraseOwner:owner=>erase.run(owner),
     async speak(owner,body,disconnect) {
-      if (!voices.length) fail(503,'暂未开放云端朗读。');
-      if (!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).length!==2 ||
-          !voices.some(v=>v.id===body.voice) || typeof body.text!=='string' || !body.text.trim() ||
-          body.text.length>300 || !body.text.isWellFormed()) fail(400,'请选择可用音色，每段朗读限 1–300 个字符。');
-      if (active.has(owner)) fail(429,'上一段朗读还在合成中。');
-      if (active.size>=4) fail(429,'当前使用朗读的人数较多，请稍后再试。');
-      if (disconnect.aborted) fail(499,'朗读已取消。');
-      // Reserve before dispatch, including calls later interrupted or timed out.
-      charge(owner,body.text);
+      const cfg=settings(owner), voices=available(cfg);
+      let reservation;
+      try {
+        if (!voices.length) fail(503,'暂未开放云端朗读。');
+        if (!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).length!==2 ||
+            !voices.some(v=>v.id===body.voice) || typeof body.text!=='string' || !body.text.trim() ||
+            body.text.length>300 || !body.text.isWellFormed()) fail(400,'请选择可用音色，每段朗读限 1–300 个字符。');
+        if (active.has(owner)) fail(429,'上一段朗读还在合成中。');
+        if (active.size>=4) fail(429,'当前使用朗读的人数较多，请稍后再试。');
+        if (disconnect.aborted) fail(499,'朗读已取消。');
+        // Reserve before dispatch, including calls later interrupted or timed out.
+        reservation=charge(owner,body.text,cfg,body.voice);
+      } catch(error) {
+        const task=voices.find(v=>v.id===body?.voice)?.id || 'unknown';
+        if(error.status)billing.rejected(owner,'speech',task,cfg.model,error.status);
+        throw error;
+      }
+      const {call,count}=reservation;
       active.add(owner);
       try {
-        return await synthesize(body,apiKey,fetchImpl,AbortSignal.any([disconnect,AbortSignal.timeout(45000)]));
+        const result=await synthesize(body,apiKey,fetchImpl,AbortSignal.any([disconnect,AbortSignal.timeout(45000)]));
+        billing.finish(call,cfg,{status:'success',quantity:count});
+        return result;
+      } catch(error) {
+        billing.finish(call,cfg,{status:disconnect.aborted?'cancelled':error.status===504?'timeout':error.category || 'failed',code:error.status});
+        throw error;
       } finally { active.delete(owner); }
     }
   };
