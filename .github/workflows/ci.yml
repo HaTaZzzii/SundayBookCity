@@ -23,3 +23,9 @@ jobs:
           node-version: '22'
       - name: 运行后台和 App 集成测试
         run: node --test server/*.test.mjs tests/*.test.cjs
+      - name: 校验发布协议与超时处理
+        run: python3 -m unittest discover -s server/deploy -p 'test_*.py'
+      - name: 安装发布打包工具
+        run: npm ci --prefix server --no-audit --no-fund
+      - name: 校验生产发布包（不连接服务器）
+        run: python3 server/deploy/send-release.py --check

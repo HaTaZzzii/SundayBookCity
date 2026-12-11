@@ -22,6 +22,11 @@ FILES = ('server.mjs', 'operations.mjs', 'admin-sessions.mjs', 'database-path.mj
          'migrate-database.mjs', 'admin.html', 'admin-login.html', 'brand-logo.png', 'package.json')
 MAX_BODY = 16 * 1024 * 1024
 UNIT = 'weekend-reader.service'
+RECEIVE_TIMEOUT = 300
+
+
+def receive_timeout(signum, frame):
+    raise TimeoutError(f'接收发布包超过 {RECEIVE_TIMEOUT} 秒，请检查上传带宽后重试；尚未切换版本。')
 
 
 def unique_keys(pairs):
@@ -188,9 +193,14 @@ def main():
     if len(sys.argv) != 1 or os.geteuid() != 0:
         raise ValueError('发布服务需要通过指定的系统入口调用。')
     os.umask(0o022)
-    signal.alarm(90)
-    commit, files = receive(sys.stdin.buffer)
-    signal.alarm(0)
+    signal.signal(signal.SIGALRM, receive_timeout)
+    signal.alarm(RECEIVE_TIMEOUT)
+    print(f'正在接收发布包（最长 {RECEIVE_TIMEOUT} 秒）…', flush=True)
+    try:
+        commit, files = receive(sys.stdin.buffer)
+    finally:
+        signal.alarm(0)
+    print('发布包接收及摘要校验通过：' + commit, flush=True)
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     trusted_directory(ROOT)
     trusted_directory(ROOT / 'releases')

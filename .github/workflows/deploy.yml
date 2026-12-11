@@ -16,7 +16,7 @@ jobs:
     name: 发布到生产服务器
     needs: test
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     concurrency:
       group: weekend-reader-production
       cancel-in-progress: false

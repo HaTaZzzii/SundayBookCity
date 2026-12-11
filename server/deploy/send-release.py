@@ -1,4 +1,5 @@
 """Send the selected GitHub Actions commit to the production release receiver."""
+import argparse
 import base64
 import hashlib
 import json
@@ -9,6 +10,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 
 
 DEPLOY = Path(__file__).resolve().parent
@@ -84,27 +86,38 @@ def release_body(commit):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='只打包和校验，不连接生产服务器')
+    args = parser.parse_args()
     # Remove the secret from the environment inherited by git and ssh.
     key = os.environ.pop('WEEKEND_DEPLOY_KEY', '').strip()
-    if not key:
+    if not key and not args.check:
         raise ValueError('缺少 WEEKEND_DEPLOY_KEY。')
-    commit = os.environ.get('GITHUB_SHA', '')
+    commit = os.environ.get('GITHUB_SHA') or subprocess.check_output(
+        ['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip()
+    print('正在打包并校验提交 ' + commit, flush=True)
     body = release_body(commit)
+    print(f'发布包校验通过：{len(body):,} 字节。', flush=True)
+    if args.check:
+        return
     digest = hashlib.sha256(body).hexdigest()
 
     # NamedTemporaryFile creates a private (0600) identity and unlinks it on exit.
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', prefix='weekend-deploy-') as identity:
         identity.write(key.replace('\r\n', '\n') + '\n')
         identity.flush()
+        print('开始压缩传输；等待服务器校验、备份及健康检查。', flush=True)
+        started = time.monotonic()
         subprocess.run([
-            'ssh', '-F', '/dev/null', '-T', '-i', identity.name,
+            'ssh', '-C', '-F', '/dev/null', '-T', '-i', identity.name,
             '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none',
             '-o', 'PreferredAuthentications=publickey', '-o', 'StrictHostKeyChecking=yes',
             '-o', 'HostKeyAlgorithms=ssh-ed25519', '-o', f'UserKnownHostsFile="{DEPLOY / "known_hosts"}"',
             '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UpdateHostKeys=no',
             '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
             'weekend-deploy@82.156.227.10', f'publish {commit} {digest}',
-        ], input=body, check=True, timeout=660)
+        ], input=body, check=True, timeout=900)
+        print(f'发布完成，传输及服务器处理共耗时 {time.monotonic() - started:.1f} 秒。', flush=True)
 
 
 if __name__ == '__main__':

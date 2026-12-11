@@ -91,6 +91,14 @@ VOICE_SITE_DAILY_CHARS=100000
 
 实际发布时，接收器校验文件和摘要，在切换版本前将 SQLite 一致性快照保存到 `/var/backups/weekend-reader/`。切换后会重启后台并检查登录页和 API。若新版本启动失败，接收器切回原程序并重新检查。数据库恢复是单独的运维操作，涉及表结构的改动仍需确认与旧版的兼容性。
 
+### 发布上传超时的修复
+
+若 Actions 显示 `Alarm clock`、退出码 142，且尚未出现版本切换日志，说明旧接收器在上传期间触发了 90 秒超时。发送端现在启用 SSH 压缩，接收端保留 16 MiB 大小限制和 SHA-256 校验，将接收时限调整为 300 秒，并输出接收阶段错误。SSH 总等待上限为 900 秒，工作流上限为 20 分钟。
+
+更新时先在具备服务器管理员 SSH 权限的 Mac 上运行 `bash server/deploy/install-publisher.sh`，将新版接收器安装到服务器；仅提交仓库不会更新服务器的受限发布入口。随后提交并推送发送脚本和工作流，再从 Actions 手动发布新提交。旧失败任务的 Re-run 仍使用旧提交，不能代替发布修复后的提交。
+
+可先运行 `python3 -m unittest discover -s server/deploy -p 'test_*.py'` 和 `python3 server/deploy/send-release.py --check`。后者只从当前 Git 提交打包、启动临时内存数据库并验证 APK，不使用部署密钥、不连接生产服务器，也不包含未提交修改。CI 会执行这两项检查。
+
 ### 从 GitHub Actions 发布后台
 
 日常推送到 `main` 会运行自动测试。准备上线时，打开仓库的 **Actions → 发布周末读书后台 → Run workflow**，选择 `main` 并确认运行。该工作流先测试本次选定的提交，通过后才上传同一提交中的后台程序。Android 安装包单独发布。
