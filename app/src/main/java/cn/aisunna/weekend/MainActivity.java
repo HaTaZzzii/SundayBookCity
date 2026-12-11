@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
     }
 
     private void setBars(boolean dark) {
-        int color = dark ? Color.rgb(31,46,48) : Color.rgb(250,248,242);
+        int color = dark ? Color.rgb(31,46,48) : Color.rgb(246,247,251);
         frame.setBackgroundColor(color);
         getWindow().setStatusBarColor(color);
         getWindow().setNavigationBarColor(color);

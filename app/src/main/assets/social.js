@@ -55,10 +55,9 @@ function soBadge(){
 const soStatus='<p id="so-notice" class="soNotice" role="status" hidden></p>';
 function soFriends(){
   if(!acBase)return '<main class="soPage"><h1>好友</h1><section class="soEmpty">'+ic('message-square',32)+'<h2>好友需要联网账号</h2><p>在公网测试版登录后，可以按账户名添加好友、聊天和交换书籍。</p></section></main>'+tabs('friends');
-  return `<main class="soPage"><header class="soMainHead"><h1>好友</h1>
-    <div class="soHeadActions"><button type="button" class="soContacts" aria-label="我的好友" onclick="soOpenContacts()">${ic('user-round',21)}</button>
-    <button type="button" class="soAdd" aria-label="添加好友" onclick="soStartSearch()">${ic('plus',23)}</button></div>
-    </header>${soStatus}<div id="so-directory">${soRows()}</div></main>${tabs('friends')}`;
+  return `<main class="soPage"><header class="soMainHead"><div><span class="uiKicker">在文字里相遇</span><h1>好友</h1></div>
+    <div class="soHeadActions"><button type="button" class="soAdd" aria-label="添加好友" onclick="soStartSearch()">${ic('plus',23)}</button></div>
+    </header><div class="soViewTabs"><span aria-current="page">聊天</span><button type="button" class="soContacts" onclick="soOpenContacts()">我的好友 ${ic('chevron-right',14)}</button></div>${soStatus}<div id="so-directory">${soRows()}</div></main>${tabs('friends')}`;
 }
 function soOpenContacts(){
   soFilter='';

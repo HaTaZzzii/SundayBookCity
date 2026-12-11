@@ -455,6 +455,7 @@ function acMePage() {
   const workCount = wrEnsureAccount() ? wrState.books.length : null;
   const shelfCount = acShelfCount();
   return `<main class="pagebody ac-me">
+    <span class="uiKicker">周末读书</span>
     <h1>我的书房</h1>
     <button type="button" class="ac-reader-card" onclick="pfOpenEdit('me')">
       <span class="ac-reader-identity">
@@ -470,7 +471,12 @@ function acMePage() {
       <button type="button" onclick="acGo('studio')"><strong>${workCount ?? '—'}</strong><span>我的作品 ${ic('chevron-right',14)}</span></button>
     </div>
     <section class="ac-services">
-      <h2>书房服务</h2>
+      <h2>我的资料</h2>
+      ${acRow('hard-drive','本机存储','storage')}
+      ${acRow('archive','作品备份','wrBackup')}
+    </section>
+    <section class="ac-services">
+      <h2>账号与服务</h2>
       ${acRow('user-round','账号信息','account')}
       ${acBase?acRow('message-square','消息中心','inbox'):''}
       ${acRow('message-square','意见反馈','feedback')}

@@ -346,7 +346,7 @@ function wrEntry(b) {
 function wrStudio() {
   const b = wrState.books.reduce((last, book) => (!last || book.edited > last.edited ? book : last), null),
     c = b?.chapters.find((c) => c.id === b.lastChapterId) || b?.chapters[0];
-  return `<div class="wrBody wrStudio"><header class="wrStudioHead"><div><div class="wrImprint"><i></i>周末读书</div><h1>创作台</h1></div>${wrBtn('archive-restore', '回收站', "wrOpenTrash('studio')")}</header>
+  return `<div class="wrBody wrStudio"><header class="wrStudioHead"><div><div class="wrImprint"><i></i>周末读书</div><h1>创作手记</h1></div>${wrBtn('archive-restore', '回收站', "wrOpenTrash('studio')")}</header>
   ${b ? `<section class="wrLead"><div class="wrLeadInfo"><div class="wrLeadLabel"><i></i>最近写作</div><h2>${wrEsc(b.title)}</h2><p>${c ? '第' + wrNum(b.chapters.indexOf(c) + 1) + '章 · ' + wrEsc(c.title) : '还没有章节'}</p><button onclick="wrContinue('${b.id}')">继续写作 ${ic('arrow-right', 15)}</button></div>${wrCover(b)}</section>` : ''}
   ${wrAction('新建作品', 'wrNew()', 'plus', 'secondary')}
   <div class="wrSection"><h2>我的作品 <small>${wrState.books.length}</small></h2><button class="wrText" onclick="wrManage=wrManage==='books'?'':'books';go('studio')">${wrManage === 'books' ? '完成' : '管理'}</button></div>

@@ -20,7 +20,7 @@ REPO = DEPLOY.parent.parent
 def bundle_server(sources):
     """Build the server entry for the existing receiver using only the chosen commit's sources."""
     with tempfile.TemporaryDirectory(prefix='weekend-bundle-') as work:
-        package = sources.pop('weekend-reader-1.0.9.apk')
+        package = sources.pop('weekend-reader-1.0.10.apk')
         if not package.startswith(b'PK'):
             raise ValueError('Android 安装包无效。')
         if sources['app-release.mjs'].count(b'existsSync(asset)?readFileSync(asset):null') != 1:
@@ -52,7 +52,7 @@ def check_packaged_service(files, apk_digest=None):
                         "const download=await fetch(url+'/api/app/download');"
                         "const bytes=await download.arrayBuffer();"
                         "const digest=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');"
-                        "if(!download.ok||meta.code!==15||meta.size!==bytes.byteLength||meta.sha256!==digest"
+                        "if(!download.ok||meta.code!==16||meta.size!==bytes.byteLength||meta.sha256!==digest"
                         "||(process.argv[1] && digest!==process.argv[1]))throw Error('APK 摘要校验失败');"
                         "} finally {await new Promise(r=>s.close(r));}", apk_digest or ''],
                        cwd=work, check=True, timeout=15)
@@ -72,7 +72,7 @@ def release_body(commit):
 
     files = {}
     for name in receiver['FILES']:
-        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','admin-mfa.mjs','private-access.mjs','oversight.mjs','console.mjs','ops-desk.mjs','ops-delivery.mjs','ops-backups.mjs','engagement.mjs','app-release.mjs','weekend-reader-1.0.9.apk','social.mjs','profiles.mjs','resources.mjs','catalog.mjs','ai.mjs','voice.mjs','billing.mjs',
+        data = (bundle_server({mod:source(mod) for mod in ('server.mjs','admin-mfa.mjs','private-access.mjs','oversight.mjs','console.mjs','ops-desk.mjs','ops-delivery.mjs','ops-backups.mjs','engagement.mjs','app-release.mjs','weekend-reader-1.0.10.apk','social.mjs','profiles.mjs','resources.mjs','catalog.mjs','ai.mjs','voice.mjs','billing.mjs',
                                                             'drafts.mjs','legacy-manuscript.mjs','reading-state.mjs')})
                 if name == 'server.mjs' else source(name))
         if not data:
@@ -81,7 +81,7 @@ def release_body(commit):
     body = json.dumps(files, separators=(',', ':')).encode('ascii')
     if len(body) > receiver['MAX_BODY']:
         raise ValueError('发布包超过服务器大小限制。')
-    check_packaged_service(files, hashlib.sha256(source('weekend-reader-1.0.9.apk')).hexdigest())
+    check_packaged_service(files, hashlib.sha256(source('weekend-reader-1.0.10.apk')).hexdigest())
     return body
 
 

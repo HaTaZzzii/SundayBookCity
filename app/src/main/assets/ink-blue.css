@@ -1,0 +1,185 @@
+/* Ink Blue Study — presentation only. Keep reader themes, user typography,
+   uploaded covers, native bridges and existing event handlers authoritative. */
+:root{--ink:#202b43;--soft:#e9edf6;--paper:#f6f7fb;--muted:#68758a;--line:#e2e7f0;--ochre:#a88951;--ui-night:#202d4c;--ui-blue:#435bd7;--ui-white:#fff;--ui-gold:#dbbd86;--ui-focus:#7588dc;--sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+html,body,#screen{background:var(--paper);color:var(--ink)}
+body{font-family:var(--sans)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ui-focus);outline-offset:3px}
+.primary{background:var(--ui-night);border-color:var(--ui-night);color:#fff;border-radius:9px}
+.secondary{background:var(--ui-white);border-color:#d5ddea;color:var(--ink);border-radius:9px}
+.primary,.secondary{min-height:46px}
+button:disabled{cursor:default}
+.topbar{background:var(--paper);border-color:var(--line);min-height:56px;gap:5px}
+.topbar strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar .back{color:var(--ink)}
+.tabbar{min-height:72px;padding:7px 9px 10px;background:#fff;border-color:var(--line)}
+.tabbar button{position:relative;color:#7a869c;gap:4px;font-size:11px;min-height:48px}
+.tabbar button.active{color:var(--ui-blue)}
+.tabbar button.active:after{content:"";position:absolute;bottom:-5px;left:calc(50% - 2px);height:4px;width:4px;border-radius:50%;background:var(--ui-blue)}
+.uiKicker{display:block;font-size:11px;font-weight:500;color:var(--muted);margin-bottom:7px;letter-spacing:.04em}
+/* Shelf: continuous dark reading area, light collection surface. */
+.rdHome,.rdPad{--rd-ink:var(--ink);--rd-sea:var(--ui-night);--rd-muted:var(--muted);--rd-edge:var(--line);--rd-paper:var(--paper)}
+.rdHome{padding:0 23px;background:var(--ui-night)}
+.rdHome>.rdShelfHead{background:var(--ui-night);color:white;padding:22px 0 16px;position:relative}
+.rdShelfHead h1{font:650 28px/1.3 var(--sans);letter-spacing:-.025em}
+.rdKicker{color:#aebbd4;font-size:11px;letter-spacing:.04em}
+.rdKicker span{width:14px;height:14px;border:1px solid #aebbd480;border-radius:4px;background:#ffffff10}
+.rdTools{gap:8px}.rdTools .rdIco{width:44px;height:44px;background:#ffffff08;border-color:#ffffff28;color:#e6ecf9}
+.rdTools .rdTint{background:#e9edf9;color:var(--ui-night);border-color:#e9edf9}
+.rdHome .rdFeature{border:0;background:transparent;color:white;box-shadow:none;border-radius:0;padding:8px 5px 25px;min-height:215px;grid-template-columns:minmax(0,1fr) 118px;gap:0 15px;overflow:visible}
+.rdHome .rdBadge{font-size:11px;font-weight:500;letter-spacing:.03em;color:#b9c5dd}
+.rdHome .rdBadge i{background:var(--ui-gold);width:5px;height:5px}
+.rdHome .rdFeature h2{font-size:clamp(22px,6.5vw,28px);color:#fff;margin:14px 0 7px}
+.rdHome .rdFeatureCopy>p{color:#b4c1da;font-size:12px;margin:0 0 20px}
+.rdHome .rdContinue{background:#e9edf9;color:#263554;border-radius:7px;padding:10px 14px;min-height:44px}
+.rdHeroArt{height:150px}.rdHeroArt:before{background:#0c132b;opacity:.4;transform:translateY(68px) rotate(-5deg)}
+.rdHome .rdHeroCover{width:101px!important;transform:rotate(6deg);box-shadow:2px 2px #b5bbca,3px 3px #7b859c,7px 10px 16px #101b3f66}
+.rdHome .rdFeatureFoot{color:#bdc8de;gap:10px;margin-top:13px}
+.rdHome .rdFeatureFoot>i{background:#ffffff20;width:90px}.rdHome .rdFeatureFoot b{background:var(--ui-gold)}
+.rdHome .rdPull{color:#c9d4eb}.rdHome .rdPull svg{color:#c9d4eb}
+.rdLibrary{margin:0 -23px;padding:25px 23px 26px;background:#fafbfe;border-radius:24px 24px 0 0;min-height:45vh}
+.rdLibraryHead h2{font:650 19px/1.4 var(--sans);letter-spacing:0}
+.rdLibraryHead h2 small{color:var(--muted)}
+.rdSortWrap{gap:5px}.rdShelfManage{font-size:12px;color:#63718a;font-weight:500}.rdSort{font-size:11px;color:#63718a}
+.rdChips{gap:10px;margin:8px 0 12px}
+.rdChips button{padding:0 3px;min-width:38px;font-size:12px;border-radius:0;color:#718099}
+.rdChips button:before{background:none;border-radius:0;inset:auto 0 3px;height:2px}
+.rdChips button.on{color:var(--ink)}.rdChips button.on:before{background:var(--ink)}
+.rdChips .rdCloudLink{font-size:11px;color:#536788;gap:4px}
+.rdGrid{gap:22px 15px}.rdTile strong{font:600 13px/1.5 var(--sans);margin:10px 0 3px}.rdTile>span{font-size:11px;color:#758096}
+.rdCover{aspect-ratio:.69;border-radius:2px 6px 6px 2px;box-shadow:3px 5px 9px #1e2d431c}
+.rdOriginalCover{background:#e9ecf2}
+.rdShelfActions{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);gap:12px}
+.rdShelfActions button{background:#fff;border-color:#e0e5ef;border-radius:8px;font-size:12px;color:#435472;min-height:46px}
+.rdHome .rdEmpty{color:var(--muted);min-height:160px}.rdEmpty strong{color:var(--ink);font-family:var(--sans)}
+.rdSearch,.soField{background:#edf0f6;border-color:#dfe5ef;border-radius:10px;color:var(--muted)}
+.rdSearch{padding:12px}.rdSearch input{font-size:15px;color:var(--ink)}
+.rdIntroArt,.rdChoiceIcon,.rdCloudSpine{background:#e9edf6;color:#53688e;border-color:#d5deed}
+.rdList,.rdChoice,.rdTocList,.rdFacts{border-color:var(--line)}
+.rdChoice{padding-block:16px}.rdChoiceText b{color:var(--ink)}
+.rdTocBook h2,.rdCloudInfo strong{font-family:var(--sans);font-size:18px}
+.rdTocList .on{background:#e9edf8}.rdTocList em{color:#5269ae}
+.rdCloudAction{background:#e9edf8;color:#435c93;border-radius:7px}
+.rdFirstBook,.rdTextPreview{background:#edf1f8;border-color:var(--line)}
+.rdSmallNotice,.rdExplain,.rdCloudStatus{color:var(--muted)}
+.rdTextBtn{color:#455d98}
+/* Workbench: manuscript cards and restrained tools. */
+.wrBody{--wr-ink:var(--ink);--wr-sub:var(--muted);--wr-line:var(--line);--wr-green:var(--ui-night);--wr-paper:var(--paper);color:var(--ink)}
+.wrStudio{padding-inline:23px;background:var(--paper)}
+.wrStudio>.wrStudioHead{background:var(--paper);position:relative;padding:23px 0 21px}
+.wrStudioHead h1{font:650 28px/1.3 var(--sans);letter-spacing:-.025em;margin-top:6px}
+.wrImprint{font-size:11px;color:var(--muted);letter-spacing:.04em}.wrImprint i{background:#8796bd}
+.wrStudioHead .wrIcon{background:#e9edf6;border-radius:50%;border:1px solid #dde4ef;color:var(--ui-night);min-width:44px;min-height:44px}
+.wrLead{background:#fff;border:1px solid var(--line);border-radius:14px;color:var(--ink);padding:21px;gap:15px;min-height:175px}
+.wrLeadLabel{color:#617391;font-weight:500;letter-spacing:.02em}.wrLeadLabel i{background:#a5b4db}
+.wrLead h2{color:var(--ink);font-size:25px;font-weight:600;margin:11px 0 7px}
+.wrLead p{color:var(--muted)}
+.wrLeadInfo button{background:var(--ui-night);color:white;border-color:var(--ui-night);border-radius:7px;min-height:44px;margin-top:18px;padding:9px 14px}
+.wrLead>.wrCover{width:81px;box-shadow:4px 6px 9px #26355020}
+.wrStudio>.wrAction{background:#e9edf6;border:1px solid #dce3ef;border-radius:9px;margin-top:15px;color:var(--ui-night)}
+.wrSection{margin-top:26px;margin-bottom:15px}.wrSection h2{font-family:var(--sans);font-size:18px;color:var(--ink)}
+.wrText{color:#637391}.wrBookRow{border:1px solid var(--line);border-radius:12px;background:white;padding:16px;margin:0 0 12px;gap:12px;min-height:124px}
+.wrOpenRow{gap:15px}.wrOpenRow>span>b{font:600 20px/1.45 var(--serif);color:var(--ink)}
+.wrOpenRow small{color:var(--muted);font-size:12px;line-height:1.7;margin-top:8px}
+.wrBookRow>.wrIcon{background:#eff2f9;border-radius:50%;color:#556b99;flex:none}
+.wrCoverSmall{width:60px;min-width:60px;height:85px;box-shadow:2px 4px 8px #26355017}
+.wrCoverSmall>b{font-size:14px}.wrCoverSmall>span{font-size:8px}
+.wrUtility{background:#fff;border:1px solid var(--line);border-radius:10px;padding:15px;margin-top:12px;font-size:13px;color:#536480;min-height:52px}
+.wrUtility>svg:last-child{margin-left:auto}
+.wrForm label{color:var(--ink)}.wrForm input{background:white;border-color:#d6deeb;color:var(--ink);border-radius:9px;min-height:48px}
+.wrChapterRow,.wrTrashRow,.wrFileCard{border-color:var(--line)}
+/* Reader: retain paging measurements and every saved theme/font preference. */
+.rdReading.rdPaper{--page-face:#f8f7f4;background:#f8f7f4;color:#41464e}
+.rdReading.rdPaper .rdPageStage{background:var(--page-face)}
+.rdPaper .rdReadHead{color:#777e8e}
+.rdReadHead{padding-block:7px 10px}.rdReadFoot{padding-bottom:14px}
+.rdPaper .rdReadActions{border-color:#e2e3e8}.rdPaper .rdReadActions button{color:#4e607e}
+.rdPaper .wkListenEntry{background:var(--ui-night);color:white!important;border-radius:8px;gap:7px;margin:5px 0 0 8px}
+.rdPaper .rdMarked svg{color:#a88951}
+.rdReading.rdPaper .wkListener{--lp:#263957;--lp-sub:#65728a;--lp-rule:#d7dfea;--lp-key:#f8f7f4}
+/* Editor: do not replace --we-* values controlled by the user's preferences. */
+.wrDesk{--desk-paper:#f6f7fb;--desk-ink:#202b43;--desk-muted:#6e7b91;--desk-rule:#e0e6f0;--desk-brass:#a5b2d2}
+.wrDeskBar{min-height:58px;border-color:var(--line)}
+.wrDeskBar button:active,.wrDeskLayoutOpen:active{background:#e9edf6}
+.wrDeskPage{padding-top:26px}.wrDeskFolio{font-size:12px}.wrDeskFolio span:first-child{color:#8b7957}.wrDeskFolio span+span{border-color:var(--line)}
+.wrDeskTitle{color:var(--ink);font-size:clamp(25px,6.8vw,32px)}
+.wrDeskTitle::placeholder{color:#8995ab}
+.wrDeskRule{background:var(--line);margin:19px 0 22px}
+.wrDeskPage:focus-within .wrDeskRule{background:linear-gradient(to right,#a4b2dd 0 40px,var(--line) 40px)}
+.wrDeskFoot{background:white;border-color:var(--line);min-height:66px;gap:6px}
+.wrDesk .wkTextOpen{background:var(--ui-night);color:white;border-radius:8px;padding:0 12px;min-height:42px}
+.wrDeskStatus{font-size:11px}.wrDeskLayoutOpen{font-size:12px;padding-inline:6px}
+/* Friends: retain all chat/request controls and share actions. */
+.soPage,.soChat{--social-green:var(--ui-night);--social-muted:var(--muted);--social-line:var(--line);color:var(--ink);background:var(--paper)}
+.soMainHead{margin-bottom:25px;align-items:center}.soPage h1{font:650 28px/1.3 var(--sans)}
+.soPage h2{font:600 17px/1.5 var(--sans)}
+.soHeadActions .soAdd{background:var(--ui-night);color:#fff}.soHeadActions .soContacts{border-color:#d9e0ec;background:#fff;color:var(--ink)}
+.soPerson{padding-block:18px;min-height:78px;gap:13px}.soPerson strong{font-size:14px}.soPerson small,.soMeta time{font-size:11px;color:#728099}
+.soAvatar{background:#e0e5ef;color:#586c93;border-radius:14px;width:45px;height:45px}
+.soPerson:nth-child(3n) .soAvatar{background:#e6ded3;color:#8a745c}
+.soPerson:nth-child(3n+1) .soAvatar{background:#dde4d9;color:#62755f}
+.soTabCount,.soMeta b{background:var(--ui-blue)}
+.soPill{background:#e9edf7;color:#4f6492;border-radius:8px}.soField .soPill,.soComposeRow .soPill{background:var(--ui-night)}
+.soComposer{background:white;border-color:var(--line);padding:10px 12px}.soComposeRow textarea{background:#f5f7fb;border-color:#d9e1ed;color:var(--ink);border-radius:10px}
+.soIcon{border-color:#d3dceb;color:#536581}.soIcon[aria-expanded=true]{background:#e9edf7}
+.soBubble{--bubble:#fff;border-radius:12px;box-shadow:0 1px 4px #263b5f0b}.soMine .soBubble{--bubble:#e1e8fb}
+.soFileActions{border-color:var(--line)}.soFileActions button{color:#4b619c}
+.soTray{border-color:var(--line)}.soTray button{background:#f8f9fc;border-color:#e2e7f0;color:#445678}
+.soTray button span{background:#e4eaf7;color:#5269a0}
+.soEmpty{border-color:var(--line);padding:34px 18px}.soEmpty h2,.soEmpty h3{font-family:var(--sans)}
+/* Profile, authentication and service forms. */
+.ac-auth,.ac-me,.ac-detail{color:var(--ink)}
+.ac-title h1,.ac-me h1,.ac-storagehead h1{font-family:var(--sans);font-size:28px;color:var(--ink);letter-spacing:-.025em}
+.ac-title p,.ac-note,.ac-join{color:var(--muted)}
+.ac-field{color:#44536e}.ac-fieldbox,.ac-select,.ac-textarea{background:#fff;border-color:#d6deeb;color:var(--ink);border-radius:10px}
+.ac-fieldbox:focus-within,.ac-select:focus-visible,.ac-textarea:focus{outline:2px solid var(--ui-focus)}
+.ac-reveal,.ac-forgot button,.ac-join button{color:#4c619c}
+.ac-fieldbox input::placeholder,.ac-textarea::placeholder{color:#7c889d}
+.ac-me{--bookcloth:var(--ui-night);--card-text:#f4f6ff;--card-detail:#bac7e0;--service-rule:var(--line);flex:1;min-height:0;overflow-y:auto;padding:23px 23px 24px}
+.ac-me h1{font:650 28px/1.3 var(--sans);margin-bottom:23px}
+.ac-reader-card{border-radius:16px 16px 0 0;min-height:145px;padding:24px;gap:14px}
+.ac-reader-card:before{display:none}.ac-reader-label{font-size:11px;letter-spacing:.04em}
+.ac-reader-identity strong{font-size:25px}.ac-reader-identity small{font-size:11px;color:#b8c6df}
+.ac-reader-link{font-size:12px;margin-top:10px}.ac-reader-portrait{width:58px;border-radius:17px;outline:1px solid #ffffff30;outline-offset:3px;background:#dce1d5}
+.ac-library-counts{background:var(--ui-night);padding:0 24px 23px;border:0;border-radius:0 0 16px 16px}
+.ac-library-counts button{color:#efe5cf;border-top:1px solid #ffffff16;padding:19px 8px 0 0}
+.ac-library-counts button+button{border-left:0;padding-left:26px}
+.ac-library-counts strong{font-size:28px}.ac-library-counts span{color:#b8c5dd;font-size:11px}
+.ac-me .ac-reader-card:active,.ac-library-counts button:active{background:var(--ui-night)}
+.ac-services{background:white;border:1px solid var(--line);border-radius:13px;padding:6px 17px;margin-top:25px}
+.ac-services h2{font:600 17px/1.5 var(--sans);padding:13px 0 8px}
+.ac-services .ac-row{font-size:14px;min-height:58px;gap:10px}
+.ac-services .ac-row:last-child{border-bottom:0}.ac-services .ac-rowicon{background:transparent;color:#7283a3;width:27px}
+.ac-row{color:var(--ink);border-color:var(--line)}.ac-row small{color:var(--muted)}.ac-row>svg:last-child{color:#98a4ba}
+.ac-profile{background:#e9edf6;color:var(--ink)}.ac-avatar,.ac-successicon,.ac-storageico{background:#e3e9f5;color:#52668f}
+.ac-group h2,.ac-profile small,.ac-storagehead p{color:var(--muted)}.ac-code{background:#e9edf6;color:var(--ink)}
+.ac-dl>div{border-color:var(--line)}
+/* Sheets and AI controls use the same visual system; night/mist picker stays intact. */
+dialog.wkAiSheet,.wrLayoutSheet{background:var(--paper);color:var(--ink);border-color:var(--line);border-radius:22px 22px 0 0;box-shadow:0 -16px 50px #18223a25}
+dialog.wkAiSheet::backdrop,.wrLayoutSheet::backdrop,.soLimit::backdrop{background:#18223a66}
+dialog.wkPicker:not(.wkPickerDark):not(.wkPickerMist){--pick-face:#fafbfe;--pick-ink:#202b43;--pick-muted:#6d7c96;--pick-band:#e9edf7;--pick-rule:#dfe5ef;--pick-accent:#435bd7}
+.wkPicker::backdrop{background:#18223a66}
+.wkTextSheet h2,.wrLayoutSheet h2{font-family:var(--sans);font-size:20px}
+.wkTextSheet button,#wk-text-saved button{color:#4c6194}
+.wkTextTabs{background:#e9edf6}.wkTextTabs button[aria-pressed=true]{background:#fff;color:var(--ui-blue);box-shadow:0 1px 4px #26354e15}
+.wkTextContent blockquote,.wkTextResult{background:#e9edf8;border-color:#95a6d9;color:var(--ink)}
+.wkTextContent .wkTextPrimary{background:var(--ui-night);color:white;min-height:46px}
+.wkTextContent .wkKindTrigger,.wkPromptBox{background:white;border-color:#d7dfed;color:var(--ink)}
+.wkPromptBox:focus-within{border-color:var(--ui-focus);box-shadow:0 0 0 2px #7588dc20}
+.wkPromptBox textarea::placeholder{color:#7c889d}
+.wkTextContent .wkSub,.wkIssues p{color:var(--muted)}
+.wkAiSheet .wkAiCancel{border-color:#cbd6ea;color:#53699a;background:#fff}
+.wkAiLoading{color:var(--ink)}.wkAiLoading small{color:var(--muted)}
+.soLimit{background:var(--paper);color:var(--ink);border-radius:18px}.soLimit h2{font-family:var(--sans)}
+@media(max-width:350px){.rdHome{padding-inline:16px}.rdLibrary{margin-inline:-16px;padding-inline:16px}.rdHome .rdFeature{grid-template-columns:minmax(0,1fr) 86px;gap:10px}.rdHome .rdHeroCover{width:80px!important}.rdHome .rdFeature h2{font-size:23px}.rdGrid{gap:18px 10px}.rdChips{gap:4px}.rdSortWrap{gap:0}.rdSort,.rdShelfManage{font-size:11px}.wrStudio,.ac-me{padding-inline:16px}.wrDeskFoot{flex-wrap:wrap;padding-block:4px}.wrBookRow{padding:12px}.soPerson{gap:8px}}
+@media(min-width:721px){body{background:#e9edf5}}
+@media(prefers-reduced-motion:reduce){.rdHome button,.wrStudio button,.ac-me button,.soPage button{transition:none}}
+
+/* Fill the shelf surface even when there are few books; scrolling stays on rdHome. */
+.rdHome{display:flex;flex-direction:column}
+.rdHome>.rdShelfHead,.rdHome>.rdFeature,.rdHome>.rdPull{flex:none}
+.rdHome>.rdLibrary{flex:1 0 auto}
+.soViewTabs{display:flex;align-items:center;gap:24px;border-bottom:1px solid var(--line);margin-bottom:20px;min-height:46px}
+.soViewTabs>span{align-self:stretch;display:flex;align-items:center;border-bottom:2px solid var(--ui-night);font-size:15px;font-weight:650}
+.soViewTabs .soContacts{display:flex;align-items:center;gap:6px;min-height:46px;color:var(--muted);font-size:14px;border:0;background:none;padding:0}
+.rdPaper .rdReadActions button[onclick*="wkListenOpen"]{background:var(--ui-night);color:white;border-radius:8px;margin-inline:5px}
+.wrDeskStatus{flex:1;min-width:0}
