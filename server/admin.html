@@ -8,8 +8,8 @@
 <style>
 :root {
   color-scheme:light;
-  --ink:#243e3e; --teal:#244b50; --accent:#986633; --quiet:#586a65;
-  --paper:#f8f7f1; --surface:#fffefa; --rule:#d9ded4; --tint:#eaf0e9;
+  --ink:#233b3b; --teal:#17685e; --accent:#997134; --quiet:#627572;
+  --paper:#f3f6f5; --surface:#ffffff; --rule:#dde6e3; --tint:#edf5f1;
   --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
 }
 * { box-sizing:border-box }
@@ -197,6 +197,106 @@ a.btn { display:inline-flex; align-items:center; text-decoration:none }
 .nav-group{display:grid;gap:2px}.nav-group>small{color:#bed0c7;letter-spacing:.08em;padding:3px 10px}
 @media(min-width:681px){.rail{max-height:100vh;height:100vh;min-height:0}.rail nav{overflow-y:auto;min-height:0}}
 @media(max-width:680px){.nav-group{display:contents}.nav-group>small{display:none}}
+
+/* Operations UI: shared controls, compact reading hierarchy and bounded dialogs. */
+h1,h2 { font-family:inherit; letter-spacing:-.025em }
+h1 { font-size:28px; font-weight:650; line-height:1.35 }
+h2 { font-size:18px; font-weight:650; line-height:1.5 }
+h3 { line-height:1.6 }
+.layout { grid-template-columns:224px minmax(0,1fr) }
+aside { background:#183e3b }
+.rail { padding:24px 14px 18px }
+.brand { padding:0 8px 23px }
+.brand-name { font-size:22px }
+nav { gap:17px; margin:22px 0 }
+.nav-group { gap:4px }
+.nav-group>small { font-size:11px; color:#9dbab3; padding:0 12px 5px; letter-spacing:.04em }
+.navbtn { min-height:42px; padding:10px 12px; border-radius:8px; gap:11px; font-size:13px }
+.navbtn[aria-current] { background:#d9eee4; color:#174c43; box-shadow:inset 3px 0 #86c4aa }
+.top { height:64px; background:#ffffffed; padding-inline:32px }
+.top-actions button { border-radius:6px; padding:8px; font-size:12px }
+.top-actions button:hover { background:var(--tint); text-decoration:none }
+main { max-width:1600px; padding:30px 32px 48px }
+.heading { margin-bottom:24px; align-items:center }
+.sub { margin-top:8px; color:var(--quiet); line-height:1.7 }
+.panel { border-radius:12px; box-shadow:0 2px 5px #183e3b04 }
+.sectionhead { padding:20px 24px 18px }
+.book-filters { padding:0 24px 20px; gap:12px }
+.book-filters label { gap:7px; font-weight:500 }
+.book-filters label:first-child { max-width:440px }
+input,select,textarea { min-height:40px; padding:9px 12px; border:1px solid #cbd9d4; border-radius:8px; background:white; line-height:1.5; transition:border-color .15s,box-shadow .15s }
+input:hover,select:hover,textarea:hover { border-color:#91afa3 }
+input:focus,select:focus,textarea:focus { border-color:var(--teal); box-shadow:0 0 0 3px #17685e15; outline:none }
+input::placeholder,textarea::placeholder { color:#7c8b87 }
+input[type=checkbox],input[type=radio] { min-height:0; width:17px; height:17px; accent-color:var(--teal) }
+input[type=file] { background:#f5f9f7; border-style:dashed; padding:14px }
+input::file-selector-button { border:0; border-radius:6px; background:#e1eee8; color:#205b50; padding:8px 12px; margin-right:12px; cursor:pointer }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:40px; padding:8px 15px; border-radius:8px; border-color:#cedbd6; font-weight:550; line-height:1.5; transition:background .15s,border-color .15s,box-shadow .15s }
+.btn:hover:not(:disabled) { background:#edf5f1; border-color:#8cac9f }
+.btn.primary { background:var(--teal); border-color:var(--teal); box-shadow:0 2px 3px #174c4314 }
+.btn.primary:hover:not(:disabled) { background:#11574f; border-color:#11574f }
+button:disabled,.btn.primary:disabled { opacity:1; background:#f3f5f4; color:#8a9691; border-color:#e3e9e6; cursor:not-allowed; box-shadow:none }
+:focus-visible { outline:3px solid #4b9d88; outline-offset:3px }
+.txtbtn,.tablelink { border-radius:5px; text-decoration:none }
+.txtbtn:hover,.tablelink:hover { color:#104e44; background:#edf5f1 }
+th { background:#f4f7f6; color:#61736d; font-weight:550; height:43px }
+td { padding-block:16px; border-color:#edf1ef }
+tbody tr:hover { background:#f7faf8 }
+.book-title .tablelink { font:600 14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.book-title small { margin-top:5px }
+.book-source { background:#eaf4ef; color:#28634f; padding:4px 8px; border-radius:5px }
+.catalog-list li { grid-template-columns:minmax(0,1fr) auto; gap:24px; padding:20px 24px; border-color:#e9efec }
+.catalog-list li:hover { background:#f8fbf9 }
+.catalog-book { display:flex; gap:14px; align-items:center; min-width:0 }
+.book-spine { width:42px; height:56px; flex:none; display:grid; place-items:center; background:#e6f0ea; color:#417563; border:1px solid #d0e1d6; border-left:4px solid #8ab49c; border-radius:3px 7px 7px 3px }
+.book-spine svg { width:21px; height:21px }
+.catalog-copy { min-width:0 }
+.catalog-list h3 { font:600 14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.catalog-list small { font-size:12px; margin-top:5px }
+.catalog-actions { gap:7px; flex-wrap:wrap; justify-content:flex-end; max-width:350px }
+.catalog-actions a,.catalog-actions button { min-height:36px; font-size:12px; padding:7px 10px; white-space:nowrap }
+.catalog-actions .txtbtn { color:#526d62 }
+.availability { display:inline-block; margin-right:8px; font-size:11px; color:#61716b; background:#edf1ef; padding:1px 6px; border-radius:4px }
+.availability.ready { color:#20664d; background:#e3f2e8 }
+.summary { background:white; border-color:var(--rule); border-radius:12px }
+.stat strong { font-family:inherit; font-size:34px; letter-spacing:-.04em }
+.stat-name { color:var(--quiet); font-weight:500 }
+.panel-foot { padding:14px 24px; background:#fafcfb }
+.notice:not(:empty) { padding:12px 16px; background:#e7f4ec; border:1px solid #c9e1d2; border-radius:8px }
+dialog { width:760px; max-width:calc(100vw - 32px); max-height:calc(100dvh - 64px); padding:0; border:1px solid #dce7e1; border-radius:16px; box-shadow:0 28px 100px #122e3b38 }
+dialog::backdrop { background:#122b365c; backdrop-filter:blur(3px) }
+#modal[open] { display:flex; flex-direction:column; overflow:hidden }
+dialog .sectionhead { flex:none; display:flex; flex-wrap:nowrap; align-items:flex-start; gap:20px; padding:20px 24px; border-bottom:1px solid var(--rule); background:#fff }
+dialog #dialog-title { min-width:0; overflow-wrap:anywhere; font-size:19px; line-height:1.55; padding-top:3px }
+.close { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:8px; background:#f0f4f2; padding:0; font-size:24px; line-height:1 }
+.close:hover { color:#204b40; background:#e1ebe6 }
+.dialog-body { scroll-padding-block:16px 88px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:24px; scrollbar-gutter:stable }
+dialog label { font-size:13px; font-weight:550; margin:17px 0 7px }
+dialog input:not([type=radio]):not([type=checkbox]),dialog select,dialog textarea { width:100%; min-width:0 }
+dialog textarea { height:92px; display:block }
+dialog .actions { position:sticky; bottom:-24px; z-index:1; padding:16px 0; margin:24px 0 -24px; background:#fff; border-top:1px solid var(--rule); gap:10px }
+dialog .actions .btn { min-width:96px }
+dialog h3 { font-size:14px; margin:22px 0 12px }
+.details { background:#f5f8f6; border:1px solid #e2ebe5; border-radius:10px; gap:20px 24px; padding:20px; margin:0 0 24px }
+.details dt { margin-bottom:5px }
+.details dd { font-size:13px; line-height:1.7 }
+.book-summary { display:flex; gap:16px; padding:18px; background:#f0f6f2; border:1px solid #dfeae2; border-radius:10px; margin-bottom:22px }
+.book-summary img { width:54px; max-height:78px; object-fit:cover; border-radius:4px; align-self:flex-start }
+.book-summary>div { min-width:0 }
+.book-summary h3 { margin:0 0 7px; font-size:15px; line-height:1.65 }
+.book-summary p { color:var(--quiet); font-size:12px; margin-top:5px }
+.file-verification { margin-top:12px; color:var(--quiet); font-size:12px }
+.file-verification summary { cursor:pointer }
+.file-verification code { display:block; overflow-wrap:anywhere; margin-top:8px }
+.form-section { border:0; border-top:1px solid var(--rule); margin:24px 0 0; padding:12px 0 0; min-width:0 }
+.form-section legend { font-size:14px; font-weight:650; padding:0 12px 0 0 }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px }
+.form-field { min-width:0 }
+.form-field.wide { grid-column:1/-1 }
+.form-field .hint { margin-top:6px }
+@media(max-width:1100px) { .layout { grid-template-columns:190px minmax(0,1fr) } main { padding-inline:24px } .catalog-list li { grid-template-columns:1fr; gap:12px } .catalog-actions { max-width:none; padding-left:56px; justify-content:flex-start } }
+@media(max-width:680px) { .layout { display:block } .rail { padding:14px } nav { margin:12px 0 0; gap:5px } .navbtn { min-height:36px; padding:7px 10px } .brand { padding:0 } .top { height:auto; min-height:54px; padding:8px 14px; flex-wrap:wrap } .top-actions { gap:4px } main { padding:22px 14px } h1 { font-size:24px } .sectionhead { padding:16px } .book-filters { padding:0 16px 16px } .catalog-list li { padding:16px } .catalog-actions { flex-direction:row; padding-left:0; gap:7px } .catalog-actions .btn { flex:1 } dialog { max-height:calc(100dvh - 24px); max-width:calc(100vw - 20px); border-radius:12px } dialog .sectionhead { padding:16px; gap:12px } dialog #dialog-title { font-size:17px } .dialog-body { padding:16px } dialog .actions { bottom:-16px; margin-bottom:-16px } .form-grid { grid-template-columns:1fr } .details { gap:16px; padding:16px } .book-summary { padding:14px } }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; scroll-behavior:auto!important } }
 </style>
 </head>
 <body>
@@ -627,11 +727,11 @@ function bookRows() {
   if (!items.length) return bookQuery||bookKind||bookUser
     ? empty('没有匹配的图书','请调整搜索条件。') : catalog ? empty('系统书库暂无图书','可以导入 EPUB 或 TXT 文件。') : empty('暂无已同步的图书','在线账号同步书籍后会出现在这里。');
   const rows=catalog ? '<ul class="catalog-list">'+items.map(b=>
-    '<li><div><h3>'+html(b.title)+'</h3><small>'+html([b.author,b.format.toUpperCase(),bookSize(b.size)].filter(Boolean).join(' · '))+'</small>'+
-    '<small>'+html(b.source==='admin'?'后台导入':'用户上传')+' · '+timestamp(b.created)+'</small></div><div class="catalog-actions">'+
+    '<li><div class="catalog-book"><span class="book-spine" aria-hidden="true">'+icon('books')+'</span><div class="catalog-copy"><h3 title="'+html(b.title)+'">'+html(b.title)+'</h3><small>'+html([b.author,b.format.toUpperCase(),bookSize(b.size)].filter(Boolean).join(' · '))+'</small>'+
+    '<small><span class="availability '+(b.allowed?'ready':'')+'">'+(b.allowed?'可推送':'暂不可推送')+'</span>'+html(b.source==='admin'?'后台导入':'用户上传')+' · '+timestamp(b.created)+'</small></div></div><div class="catalog-actions">'+
     '<a class="txtbtn" href="/admin/catalog/'+encodeURIComponent(b.id)+'/download" download aria-label="下载《'+html(b.title)+'》">下载</a>'+
     button('desk-rights','版权记录',b.id,'btn')+button('desk-batch','批量推送',b.id,'btn',b.allowed?'':'disabled')+
-    button('catalog-push','推送给读者',b.id,'btn',(b.allowed?'':'disabled ')+'aria-label="推送《'+html(b.title)+'》给读者"')+'</div></li>').join('')+'</ul>' :
+    button('catalog-push','推送给读者',b.id,'btn primary',(b.allowed?'':'disabled ')+'aria-label="推送《'+html(b.title)+'》给读者"')+'</div></li>').join('')+'</ul>' :
     items.map(b=>'<tr><td class="book-title">'+button('book-detail',html(b.title),b.id,'tablelink')+'<small>'+html(b.author||'作者未填写')+'</small></td>'+
     '<td><span class="book-source '+(b.kind==='work'?'work':'')+'">'+sourceName(b.kind)+'</span></td>'+
     '<td>'+button('user',html(b.account),b.userId,'tablelink')+'</td><td>'+html(b.format.toUpperCase())+' · '+bookSize(b.size)+'</td>'+
@@ -685,7 +785,7 @@ function bookDialog(id) {
   const facts=[['所属账号',b.account],['来源',sourceName(b.kind)],['同步时间',timestamp(b.created)],['文件大小',bookSize(b.size)],
     ['文件内容',storage],['文件名',b.filename]];
   const summary='<dl class="details">'+facts.map(([k,v])=>'<div><dt>'+k+'</dt><dd class="book-file">'+html(v)+'</dd></div>').join('')+'</dl>';
-  openModal(b.title,summary+'<h3>私人原件</h3><div id="private-controls"></div>');
+  openModal('书籍详情','<div class="book-summary"><div><h3>'+html(b.title)+'</h3><p>'+html(b.author||'作者未填写')+'</p></div></div>'+summary+'<h3>私人原件</h3><div id="private-controls"></div>');
   const controls=$('private-controls');
   privateTicketOptions(b,controls,1);
 }
@@ -1078,15 +1178,20 @@ async function openDesk(area,id){
       const editions=d.versions.map(row=>'<tr><td>'+number(row.version)+'</td><td>'+html(row.edition)+'</td><td>'+html(row.status)+'</td><td>'+html(row.holder)+'</td><td>'+html(row.basis)+'</td><td>'+timestamp(row.expiry)+'</td><td>'+html(row.actor)+'</td></tr>').join('');
       const batches=d.batches.map(row=>'<tr><td>'+timestamp(row.at)+'</td><td>'+html(row.actor)+'</td><td>'+html(row.result.status||'完成')+'</td><td>'+number(row.result.sent)+'</td><td>'+button('desk-batch-action','查看','detail','txtbtn','data-request="'+html(row.id)+'" data-book="'+html(id)+'"')+'</td></tr>').join('');
       const editable=data?.role==='owner';
-      const form=editable?'<label for="desk-status">授权状态</label>'+select('授权状态','desk-status',['待核验','已授权','已下架'].map(s=>[s,s]),d.status)+
-        deskInput('desk-title','书名',180,d.record.title)+deskInput('desk-author','作者',180,d.record.author)+deskInput('desk-category','分类',80,d.details.category||'')+deskInput('desk-description','简介',500,d.details.description||'')+
-        '<label for="desk-scope">许可账号（留空为全部账号）</label><textarea id="desk-scope">'+html(d.scope.join('\n'))+'</textarea>'+
-        deskInput('desk-edition','书籍版本',100,v.edition||'初版')+deskInput('desk-holder','权利人',100,v.holder||'')+
-        '<label for="desk-expiry">授权截止日（北京时间，含当日）</label><input type="date" id="desk-expiry" value="'+(v.expiry?date(v.expiry-1):'')+'">'+
-        '<label for="desk-basis">授权依据或变更原因</label><textarea id="desk-basis" maxlength="500">'+html(d.basis)+'</textarea>'+deskActions('保存版权记录'):'';
-      openModal(title,(d.cover.image?'<img alt="书目封面" width="72" src="'+html(d.cover.image)+'">':'')+'<h3>'+html(d.record.title)+'</h3><p>'+html(d.record.author)+' · '+html(d.record.format.toUpperCase())+' · '+bookSize(d.record.size)+'</p><p>'+html(d.record.digest)+'</p><p>文件核验 '+timestamp(d.record.verified)+'</p><p>'+html(d.expired?'授权已到期':d.status)+' · '+html(d.origins.join('、'))+'</p>'+form+
-        (editions?'<h3>版本记录</h3>'+table(['记录','版本','状态','权利人','依据','截止','经办人'],editions):'')+
-        (batches?'<h3>最近分发</h3>'+table(['时间','经办人','状态','已创建','明细'],batches):''));
+      const field=(content,wide=false)=>'<div class="form-field'+(wide?' wide':'')+'">'+content+'</div>';
+      const form=editable?'<fieldset class="form-section"><legend>书目资料</legend><div class="form-grid">'+
+        field(deskInput('desk-title','书名',180,d.record.title),true)+field(deskInput('desk-author','作者',180,d.record.author))+
+        field(deskInput('desk-category','分类',80,d.details.category||''))+
+        field('<label for="desk-description">简介</label><textarea id="desk-description" maxlength="500">'+html(d.details.description||'')+'</textarea>',true)+
+        '</div></fieldset><fieldset class="form-section"><legend>授权与分发</legend><div class="form-grid">'+
+        field('<label for="desk-status">授权状态</label>'+select('授权状态','desk-status',['待核验','已授权','已下架'].map(s=>[s,s]),d.status))+
+        field(deskInput('desk-edition','书籍版本',100,v.edition||'初版'))+field(deskInput('desk-holder','权利人',100,v.holder||''))+
+        field('<label for="desk-expiry">授权截止日</label><input type="date" id="desk-expiry" value="'+(v.expiry?date(v.expiry-1):'')+'"><p class="hint">北京时间，含当日</p>')+
+        field('<label for="desk-scope">许可账号</label><textarea id="desk-scope" placeholder="每行填写一个账号">'+html(d.scope.join('\n'))+'</textarea><p class="hint">留空为全部账号</p>',true)+
+        field('<label for="desk-basis">授权依据或变更原因</label><textarea id="desk-basis" maxlength="500">'+html(d.basis)+'</textarea>',true)+'</div></fieldset>':'';
+      openModal(title,'<div class="book-summary">'+(d.cover.image?'<img alt="书目封面" src="'+html(d.cover.image)+'">':'')+'<div><h3>'+html(d.record.title)+'</h3><p>'+html(d.record.author)+' · '+html(d.record.format.toUpperCase())+' · '+bookSize(d.record.size)+'</p><p>'+html(d.expired?'授权已到期':d.status)+' · '+html(d.origins.join('、'))+'</p><details class="file-verification"><summary>文件校验信息</summary><code>'+html(d.record.digest)+'</code><p>文件核验 '+timestamp(d.record.verified)+'</p></details></div></div>'+form+
+        (editions?'<details class="form-section"><summary>版本记录（'+d.versions.length+'）</summary>'+table(['记录','版本','状态','权利人','依据','截止','经办人'],editions)+'</details>':'')+
+        (batches?'<details class="form-section"><summary>最近分发（'+d.batches.length+'）</summary>'+table(['时间','经办人','状态','已创建','明细'],batches)+'</details>':'')+(editable?deskActions('保存版权记录'):''));
     }else{
       const versions=[['','当前云稿'],...d.history.map((h,i)=>[String(i),h.title+' · 历史版本 '+h.version+' · '+timestamp(h.saved)])];
       openModal(title,'<h3>'+html(d.item.title)+'</h3><p>选定的内容将另存为读者书架中的新作品。</p>'+
@@ -1224,7 +1329,7 @@ function draw() {
 }
 const modal = $('modal');
 function openModal(title, body) {
-  modal.innerHTML = '<div class="sectionhead"><h2 id="dialog-title">'+html(title)+'</h2>'+button('close','×','','close','aria-label="关闭弹窗"')+'</div>'+body;
+  modal.innerHTML = '<div class="sectionhead"><h2 id="dialog-title">'+html(title)+'</h2>'+button('close','×','','close','aria-label="关闭弹窗"')+'</div><div class="dialog-body">'+body+'</div>';
   if (!modal.open) modal.showModal();
 }
 modal.addEventListener('close',()=>{ detailId++; modal.innerHTML=''; });
