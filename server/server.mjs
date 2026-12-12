@@ -263,12 +263,19 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         const supportTicket=id=>get(`SELECT f.id,f.user_id,f.state FROM feedback f LEFT JOIN desk_tickets d ON f.id=d.id
           WHERE f.id=? AND (d.assignee IS NULL OR d.assignee='' OR d.assignee=?)`,id,actor);
         const authorizedBook=path.match(/^\/admin\/(?:desk\/(?:rights|distribute)|catalog)\/([a-f0-9-]{36})(?:\/(?:download|push))?$/);
-        const contentAllowed=role==='content' && (method==='GET' && ['/admin/catalog','/admin/catalog/users'].includes(path) ||
+        const contentAllowed=role==='content' && (path==='/admin/editions' && ['GET','POST'].includes(method) || method==='GET' && ['/admin/catalog','/admin/catalog/users'].includes(path) ||
           authorizedBook && ['GET','POST'].includes(method) && resources.catalog.isAuthorized(authorizedBook[1]) &&
           (method==='GET' || !path.includes('/rights/')));
         const roleAllowed=role==='analyst' && path==='/admin/analytics' && ['GET','POST'].includes(method) || aggregateView || role==='support' && (method==='GET' && path==='/admin/operations/feedback' || scopedTicket || ticketRoute || method==='POST' && /^\/admin\/feedback\/[a-f0-9-]{36}$/.test(path)) ||
           role==='content' && contentAllowed || role==='ops' && path==='/admin/desk/health' && ['GET','POST'].includes(method);
         expect(role==='owner' || role && roleAllowed,403,'当前角色无权执行此操作。');
+        if(path==='/admin/editions'){
+          if(method==='GET')return send(res,200,{role,...engagement.editionList(url.searchParams)});
+          expect(method==='POST',405,'请求方式无效。');
+          const change=await json(req,8192);
+          expect(adminSessions.expiresAt(req),401,'请重新登录。');
+          return send(res,200,tx(()=>engagement.changeEdition(change,actor,consoleOps.audit)));
+        }
         if(path==='/admin/analytics' && ['GET','POST'].includes(method)){
           const period={start:url.searchParams.get('start'),end:url.searchParams.get('end')};
           if(method==='POST'){
@@ -517,6 +524,10 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
         return send(res,200,{ok:true});
       }
       const clientVersion=Number(url.searchParams.get('version') || 0);
+      if(path==='/api/editions'){
+        expect(method==='GET',405,'选读只支持读取。');
+        return send(res,200,{items:engagement.activeEditions()});
+      }
       if(path==='/api/inbox' && method==='GET')return send(res,200,{items:engagement.inbox(session.id,clientVersion)});
       if(path==='/api/inbox/impressions' && method==='POST'){
         rateLimit('impressions:'+session.id,30);

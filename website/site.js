@@ -60,3 +60,16 @@ if (typeof viewer.showModal === 'function') {
   });
   viewer.addEventListener('close', () => { document.body.style.overflow = ''; });
 }
+
+const qr=document.querySelector('.qr');
+const qrView=document.getElementById('qr-view');
+if(typeof qrView.showModal==='function'){
+  qr.hidden=false;
+  qr.addEventListener('click',()=>qrView.showModal());
+  qrView.querySelector('button').addEventListener('click',()=>qrView.close());
+  qrView.addEventListener('click',event=>{
+    if(event.target!==qrView)return;
+    const r=qrView.getBoundingClientRect();
+    if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)qrView.close();
+  });
+}

@@ -1,6 +1,6 @@
 // One current value per reading position or bookmark. A deleted bookmark keeps
 // its timestamp so an older offline device cannot bring it back on reconnect.
-const validBook = /^(?:[a-f0-9]{64}|wr__wr-[a-zA-Z0-9-]{1,120}|sample-mountain)$/;
+const validBook = /^(?:[a-f0-9]{64}|wr__wr-[a-zA-Z0-9-]{1,120}|sample-(?:mountain|ferry|clock))$/;
 const markKey = /^m:\d{1,10}:\d{1,10}(?::\d{1,10})?$/;
 const chapterKey=/^c:wr-[a-zA-Z0-9-]{1,120}:\d{1,10}$/;
 const integer = (value, max=2147483647) => Number.isSafeInteger(value) && value >= 0 && value <= max;

@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
             BuildConfig.API_BASE : "https://appassets.androidplatform.net");
     private static final String START = ASSET_ORIGIN + "/assets/index.html";
     private static final int BOOK = 11, BACKUP = 12, EXPORT = 13, COVER = 14, SHARED_PICK = 15, SHARED_SAVE = 16, AVATAR = 17;
+    private static final int READING_OPEN = 18, READING_SAVE = 19;
     private static final int BACKUP_LIMIT = 32 * 1024 * 1024;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService transfers = Executors.newSingleThreadExecutor();
@@ -55,6 +56,7 @@ public final class MainActivity extends Activity {
     private boolean readingImmersive;
     private String pickerContext;
     private String exportOwner;
+    private File readingBuffer;
     private boolean restorePicker;
     private LocalData records;
     private boolean ready;
@@ -69,13 +71,14 @@ public final class MainActivity extends Activity {
         if (activeRequest != EXPORT) exportBuffer.delete();
         pickerContext = saved == null ? null : saved.getString("picker");
         exportOwner = saved == null ? null : saved.getString("exportOwner");
+        if (activeRequest == READING_SAVE) readingBuffer = readingBufferFor(exportOwner);
         restorePicker = pickerContext != null && activeRequest != 0;
         records = new LocalData(getFilesDir());
         archive = new ArchiveTransfer(records,getCacheDir());
         frame = new FrameLayout(this);
         web = new WebView(this);
         speech = new OfflineSpeech(getApplicationContext(), this::speechEvent, this::pauseReadingAloud);
-        web.setBackgroundColor(Color.rgb(250,248,242));
+        web.setBackgroundColor(Color.rgb(245,247,252));
         frame.addView(web);
         setContentView(frame);
         setBars(false);
@@ -147,7 +150,7 @@ public final class MainActivity extends Activity {
     }
 
     private void setBars(boolean dark) {
-        int color = dark ? Color.rgb(31,46,48) : Color.rgb(246,247,251);
+        int color = dark ? Color.rgb(20,29,48) : Color.rgb(245,247,252);
         frame.setBackgroundColor(color);
         getWindow().setStatusBarColor(color);
         getWindow().setNavigationBarColor(color);
@@ -257,12 +260,17 @@ public final class MainActivity extends Activity {
             String context = pickerContext;
             int request = activeRequest;
             boolean restore = restorePicker;
+            String requestOwner = exportOwner;
             restorePicker = false;
             pickerContext = null;
             exportOwner = null;
             activeRequest = 0;
             if (restore && context != null) {
                 deliver("if (resumePicker(" + context + ")) {" + js + "}");
+            } else if (readingRequest(request) && requestOwner != null) {
+                // A session can change while the provider downloads the selected document.
+                deliver("if (acSessionActive() && acLocalKey('reader-notes-v1')===" +
+                        JSONObject.quote(requestOwner) + ") {" + js + "}");
             } else if (imageRequest(request) && context != null) {
                 // Account switching can finish while a cloud-backed image is being decoded.
                 String owner = imageOwner(context,request);
@@ -282,6 +290,7 @@ public final class MainActivity extends Activity {
                 return archiveResult(job,null,message);
             } catch(Exception ignored){return "void 0";}
         }
+        if (readingRequest(request)) return readingResult(request, null, message);
         if (request == COVER) return "coverPicked(''," + quoted + ")";
         if (request == AVATAR) return "avatarPicked(''," + quoted + ")";
         String call = request == EXPORT ? "documentSaved(false," + quoted + ")" :
@@ -300,6 +309,44 @@ public final class MainActivity extends Activity {
     }
     private void startPicker(int request, String mime, String title) {
         if (reserve(request)) launchPicker(request,mime,title);
+    }
+    // Never reuse a manuscript export or a different reader's pending file.
+    private File readingBufferFor(String owner) {
+        return new File(getCacheDir(), "pending-reading-" + LocalData.digest(owner == null ? "" : owner));
+    }
+    private File documentBuffer(int request) {
+        return request == READING_SAVE ? readingBuffer : exportBuffer;
+    }
+    private static boolean readingRequest(int request) {
+        return request == READING_OPEN || request == READING_SAVE;
+    }
+    private static boolean savingDocument(int request) {
+        return request == EXPORT || request == READING_SAVE;
+    }
+    private static String readingKind(int request) {
+        return request == READING_SAVE ? "save" : "open";
+    }
+    private static String readingResult(int request, String value, String error) {
+        return "window.wkReadingBackupResult?.('" + readingKind(request) + "'," +
+                (value == null ? "null" : JSONObject.quote(value)) + "," +
+                JSONObject.quote(error == null ? "" : error) + ")";
+    }
+    private boolean readingOwnerActive(String owner) {
+        try {
+            boolean online = !BuildConfig.API_BASE.isEmpty();
+            JSONObject session = new JSONObject(records.load("auth.session." + (online ? "remote" : "device")));
+            String scope = online ? "remote." + session.getString("id") : "device." + session.getString("name");
+            return BuildConfig.API_BASE.equals(session.getString("base")) &&
+                    (!online || session.getLong("expires") > System.currentTimeMillis()) &&
+                    ("reader-notes-v1:" + scope).equals(owner);
+        } catch (Exception invalid) { return false; }
+    }
+    private boolean readingPickerValid(int request) {
+        try {
+            JSONObject data = new JSONObject(pickerContext).getJSONObject("readingBackup");
+            return readingKind(request).equals(data.getString("kind")) &&
+                    data.getString("owner").equals(exportOwner) && readingOwnerActive(exportOwner);
+        } catch (Exception invalid) { return false; }
     }
     private static boolean imageRequest(int request) { return request == COVER || request == AVATAR; }
     private static String imageOwner(String context,int request) {
@@ -325,7 +372,7 @@ public final class MainActivity extends Activity {
         }
     }
     private void launchPicker(int request, String mime, String title) {
-        String kind = request == AVATAR ? "avatar" : request == COVER ? "cover" : "document";
+        String kind = readingRequest(request) ? "readingBackup" : request == AVATAR ? "avatar" : request == COVER ? "cover" : "document";
         web.evaluateJavascript("capturePicker('" + kind + "')", context -> {
             pickerContext = context != null && context.startsWith("{") ? context : null;
             try {
@@ -337,13 +384,19 @@ public final class MainActivity extends Activity {
                     }
                     launchGallery(request);
                 } else {
-                    boolean save = request == EXPORT || request == SHARED_SAVE;
+                    if (readingRequest(request) && !readingPickerValid(request)) {
+                        if (request == READING_SAVE) readingBuffer.delete();
+                        failed(request, "请重新登录原账号并选择文件。");
+                        return;
+                    }
+                    boolean save = savingDocument(request) || request == SHARED_SAVE;
                     Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
                     if (save) intent.putExtra(Intent.EXTRA_TITLE,title);
                     startActivityForResult(intent,request);
                 }
             } catch (RuntimeException failure) {
+                if (savingDocument(request)) documentBuffer(request).delete();
                 failed(request,imageRequest(request) ? "无法打开手机相册。" : "无法打开系统文件选择器。");
             }
         });
@@ -377,13 +430,17 @@ public final class MainActivity extends Activity {
         if(request==SHARED_PICK || request==SHARED_SAVE){
             handleSharedResult(request,result,data);return;
         }
-        if (request != BOOK && request != BACKUP && request != EXPORT && !imageRequest(request)) return;
+        if (request != BOOK && request != BACKUP && request != EXPORT && !imageRequest(request) && !readingRequest(request)) return;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null) {
-            if (request == EXPORT) exportBuffer.delete();
+            if (savingDocument(request)) documentBuffer(request).delete();
             failed(request,""); return;
         }
-        if (!"content".equals(uri.getScheme())) { failed(request,"所选位置无法访问。"); return; }
+        if (!"content".equals(uri.getScheme())) {
+            if (savingDocument(request)) documentBuffer(request).delete();
+            failed(request,"所选位置无法访问。");
+            return;
+        }
         // On recreation the account module has not yet selected its library. Use
         // the same scoped directory that initiated the document picker.
         BookImporter target = books;
@@ -392,22 +449,35 @@ public final class MainActivity extends Activity {
             catch (Exception invalid) { failed(request,"请重新选择图书。"); return; }
         }
         final BookImporter bookTarget = target;
+        final File buffer = documentBuffer(request);
         io.execute(() -> {
             try {
-                if (request == EXPORT) {
-                    if (!exportBelongsToSession()) throw new IOException("账号已切换或登录已过期，请重新导出。");
-                    try (InputStream input = new FileInputStream(exportBuffer);
+                if (readingRequest(request) && !readingPickerValid(request))
+                    throw new IOException("账号已切换或登录已过期，请重新选择文件。");
+                if (savingDocument(request)) {
+                    if (request == EXPORT && !exportBelongsToSession())
+                        throw new IOException("账号已切换或登录已过期，请重新导出。");
+                    if (request == READING_SAVE && (buffer.length() == 0 || buffer.length() > ReadingBackup.LIMIT))
+                        throw new IOException("临时备份已失效，请重新导出。");
+                    try (InputStream input = new FileInputStream(buffer);
                          OutputStream output = getContentResolver().openOutputStream(uri,"wt")) {
                         if (output == null) throw new IOException("无法写入所选文件夹。");
                         copy(input,output,Long.MAX_VALUE);
                     }
-                    result("documentSaved(true," + JSONObject.quote(documentName(uri)) + ")");
+                    if (request == READING_SAVE) result(readingResult(request, documentName(uri), ""));
+                    else result("documentSaved(true," + JSONObject.quote(documentName(uri)) + ")");
                 } else try (InputStream input = getContentResolver().openInputStream(uri)) {
                     if (input == null) throw new IOException("所选文件无法打开。");
                     if (imageRequest(request)) {
                         String image = CoverImage.read(input,getCacheDir(),request == AVATAR ?
                                 CoverImage.Target.AVATAR : CoverImage.Target.MANUSCRIPT);
                         result((request == AVATAR ? "avatarPicked(" : "coverPicked(") + JSONObject.quote(image) + ",'')");
+                        return;
+                    }
+                    if (request == READING_OPEN) {
+                        String text = ReadingBackup.read(input);
+                        if (!readingPickerValid(request)) throw new IOException("请重新登录原账号并选择文件。");
+                        result(readingResult(request, text, ""));
                         return;
                     }
                     if (request == BOOK) result("bookPicked(" + bookTarget.prepare(input,bookName(uri)).toString() + ")");
@@ -420,7 +490,7 @@ public final class MainActivity extends Activity {
             } catch (Exception failure) {
                 failed(request, failure instanceof IOException && failure.getMessage() != null ?
                     failure.getMessage() : "文件处理失败，请重新选择。");
-            } finally { if (request == EXPORT) exportBuffer.delete(); }
+            } finally { if (savingDocument(request)) buffer.delete(); }
         });
     }
 
@@ -515,6 +585,7 @@ public final class MainActivity extends Activity {
                     BookImporter target=key.equals(libraryKey)?books:new BookImporter(dir);
                     if (target!=null) target.eraseAccount();
                     records.eraseAccount(scope);
+                    java.nio.file.Files.deleteIfExists(readingBufferFor("reader-notes-v1:" + scope).toPath());
                     SpeechCache.clear(MainActivity.this);
                     if (scope.startsWith("remote.")) archive.eraseCache(scope.substring(7));
                     return true;
@@ -527,6 +598,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String loadData(String key) { return records.load(key); }
         @JavascriptInterface public boolean saveData(String key,String value) { return records.save(key,value); }
         @JavascriptInterface public int versionCode() { return BuildConfig.VERSION_CODE; }
+        @JavascriptInterface public String versionName() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void downloadUpdate() {
             runOnUiThread(() -> {
                 try {
@@ -591,6 +663,39 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void pickBook() { runOnUiThread(() -> startPicker(BOOK,"*/*","")); }
         @JavascriptInterface public void pickBackup() { runOnUiThread(() -> startPicker(BACKUP,"*/*","")); }
+        @JavascriptInterface public void pickReadingBackup(String owner) {
+            runOnUiThread(() -> {
+                if (!reserve(READING_OPEN)) return;
+                exportOwner = owner;
+                // Some document providers label JSON as text/plain or application/octet-stream.
+                launchPicker(READING_OPEN, "*/*", "");
+            });
+        }
+        @JavascriptInterface public void saveReadingBackup(String name, String text, String owner) {
+            runOnUiThread(() -> {
+                if (!reserve(READING_SAVE)) return;
+                exportOwner = owner;
+                readingBuffer = readingBufferFor(owner);
+                io.execute(() -> {
+                    try {
+                        if (!readingOwnerActive(owner)) throw new IOException("请重新登录原账号并导出。");
+                        try (FileOutputStream out = new FileOutputStream(readingBuffer)) {
+                            ReadingBackup.write(text, out);
+                            out.getFD().sync();
+                        }
+                    } catch (Exception failure) {
+                        readingBuffer.delete();
+                        failed(READING_SAVE, failure instanceof IOException && failure.getMessage() != null ?
+                                failure.getMessage() : "无法准备读书资料备份。");
+                        return;
+                    }
+                    String title = ArchiveTransfer.filename(name == null ? "周末读书-读书资料.json" : name);
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) launchPicker(READING_SAVE, "application/json", title);
+                    });
+                });
+            });
+        }
         @JavascriptInterface public void pickCover() { runOnUiThread(() -> startPicker(COVER,"image/*","")); }
         @JavascriptInterface public void pickAvatar() { runOnUiThread(() -> startPicker(AVATAR,"image/*","")); }
         @JavascriptInterface public void createDocument(String name,String mime,String text,String owner) {

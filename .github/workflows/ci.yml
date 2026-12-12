@@ -23,6 +23,8 @@ jobs:
           node-version: '22'
       - name: 运行后台和 App 集成测试
         run: node --test server/*.test.mjs tests/*.test.cjs
+      - name: 校验官网试读与 APP 正文一致
+        run: node scripts/build-trial.mjs --check
       - name: 校验发布协议与超时处理
         run: python3 -m unittest discover -s server/deploy -p 'test_*.py'
       - name: 安装发布打包工具

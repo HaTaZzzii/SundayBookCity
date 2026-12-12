@@ -181,7 +181,7 @@ async function arPullPushes(run){
       }
       if(rows.length>=total || !data.items.length)break;
     }
-    if(rows.length!==total || ['reader','nightReader','toc','bookmarks','readSettings','bookSearch'].includes(current))return;
+    if(rows.length!==total || ['reader','nightReader','toc','bookmarks','readSettings','bookSearch','notebook','noteEdit'].includes(current))return;
     const state=rdState();
     const previous=state.pushes||[],removed=state.dismissPushes||[];
     const pushes=rows.filter(r=>!removed.includes(r.id));

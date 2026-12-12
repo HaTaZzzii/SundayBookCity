@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Keep the full book and sun inside the centered 66 dp safe zone. -->
+    <group android:translateX="14" android:translateY="14" android:scaleX="0.8" android:scaleY="0.8">
+        <path android:fillColor="#FFD181" android:pathData="M24 25a9 9 0 1 1 18 0a9 9 0 1 1 -18 0"/>
+        <path android:fillColor="#61EDCF" android:pathData="M51 61Q48 32 69 17Q72 15 72 18V41Q59 46 51 61Z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M15 40Q15 37 18 37C38 40 47.5 53 47.5 73V82Q36 74 18 72Q15 72 15 68Z M52.5 76Q52.5 51 82 44Q85 43 85 46L85 68Q85 72 82 72Q64 74 52.5 82Z"/>
+    </group>
+</vector>

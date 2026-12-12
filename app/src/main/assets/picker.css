@@ -1,10 +1,10 @@
 dialog.wkPicker {
   --pick-face:var(--paper);
   --pick-ink:var(--ink);
-  --pick-muted:#61746d;
-  --pick-band:#e5efe8;
-  --pick-rule:#dbe2da;
-  --pick-accent:#ad7a42;
+  --pick-muted:var(--muted);
+  --pick-band:var(--soft);
+  --pick-rule:var(--line);
+  --pick-accent:var(--action);
   --pick-row:clamp(46px,3rem,64px);
   --pick-edge:calc(2 * var(--pick-row));
   position:fixed;
@@ -27,8 +27,8 @@ dialog.wkPickerMist {
 }
 dialog.wkPickerDark {
   color-scheme:dark;
-  --pick-face:#243432;--pick-ink:#e3eee4;--pick-muted:#a7bdb1;
-  --pick-band:#374e49;--pick-rule:#3c504a;--pick-accent:#deb479;
+  --pick-face:#141d30;--pick-ink:#ecf2ff;--pick-muted:#b2bfd8;
+  --pick-band:#273854;--pick-rule:#3c4b6a;--pick-accent:#56e0bd;
 }
 .wkPicker::backdrop {background:rgb(20 34 31 / 38%)}
 .wkPickerBody {

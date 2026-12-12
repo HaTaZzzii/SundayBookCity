@@ -3,7 +3,7 @@
 // All drafts and conversation views belong to the current signed-in session.
 const soEmptyList=()=>({friends:[],incoming:[],outgoing:[]});
 let soDirectory=soEmptyList(), soLoaded=false, soShareChoice=null, soPeer=null, soFeed=[], soOlder=false;
-let soFilter='',soChatBack='friends';
+let soView='all', soFilter='',soChatBack='friends';
 let soPeerEpoch=0, soGeneration=0, soTimer=0, soReadThrough=0, soReading=false, soLastFetched=null;
 let soDirectorySerial=0;
 let soDrafts=new Map(), soRequestBusy=false, soQuery='', soResult, soSearchSerial=0;
@@ -12,7 +12,7 @@ const soPath=()=> 'social/chats/'+encodeURIComponent(soPeer.id);
 const soError=e=>e?.message||'暂时无法连接，请重试。';
 
 function soSwitchUser(){
-  soFilter='';soChatBack='friends';
+  soView='all';soFilter='';soChatBack='friends';
   soResetCovers();
   clearTimeout(soTimer);
   soGeneration++; soPeerEpoch++; soSearchSerial++;
@@ -55,9 +55,48 @@ function soBadge(){
 const soStatus='<p id="so-notice" class="soNotice" role="status" hidden></p>';
 function soFriends(){
   if(!acBase)return '<main class="soPage"><h1>好友</h1><section class="soEmpty">'+ic('message-square',32)+'<h2>好友需要联网账号</h2><p>在公网测试版登录后，可以按账户名添加好友、聊天和交换书籍。</p></section></main>'+tabs('friends');
-  return `<main class="soPage"><header class="soMainHead"><div><span class="uiKicker">在文字里相遇</span><h1>好友</h1></div>
-    <div class="soHeadActions"><button type="button" class="soAdd" aria-label="添加好友" onclick="soStartSearch()">${ic('plus',23)}</button></div>
-    </header><div class="soViewTabs"><span aria-current="page">聊天</span><button type="button" class="soContacts" onclick="soOpenContacts()">我的好友 ${ic('chevron-right',14)}</button></div>${soStatus}<div id="so-directory">${soRows()}</div></main>${tabs('friends')}`;
+  return `<main class="soPage soInbox"><header class="soMainHead"><h1>好友</h1>
+    <button type="button" class="soContacts" onclick="soOpenContacts()">${ic('user-round',18)}我的好友</button>
+    <button type="button" class="soAdd" aria-label="添加好友" onclick="soStartSearch()">${ic('plus',22)}</button></header>
+    ${soStatus}<div id="so-directory">${soRows()}</div></main>${tabs('friends')}`;
+}
+function soSelectView(view) {
+  soView = view;
+  soPaintDirectory();
+  soNode('directory')?.querySelector?.('[aria-pressed=true]')?.focus({preventScroll:true});
+}
+function soDraftPreview(id) {
+  const draft = soDrafts.get(id);
+  if (!draft || draft.busy) return '';
+  return draft.text.trim() || draft.file?.title || draft.file?.filename || '';
+}
+function soLastLine(m) {
+  if (m?.text) return m.text;
+  if (!m?.resource) return '';
+  return /^(epub|txt)$/i.test(m.resource.format) ? '[书籍] '+soBookTitle(m.resource) : '[文件] '+(m.resource.title||m.resource.filename);
+}
+function soConversationList(friends) {
+  const all = friends.filter(f=>f.lastMessage || soDraftPreview(f.id));
+  const views = {
+    all:['聊天',all],
+    unread:['未读',all.filter(f=>f.unread)],
+    drafts:['草稿',all.filter(f=>soDraftPreview(f.id))]
+  };
+  const filters = Object.entries(views).map(([key,[name,rows]])=>
+    `<button aria-pressed="${soView===key}" type="button" onclick="soSelectView('${key}')">${name}${rows.length ? `<small>${rows.length}</small>` : ''}</button>`
+  ).join('');
+  const rows = views[soView][1].map(f=>{
+    const m=f.lastMessage, draft=soDraftPreview(f.id);
+    return `<button class="soPerson soFriend" data-peer="${acEsc(f.id)}" onclick="soOpenRow(this)">
+      ${pfAvatar(f,'soAvatar')}<span class="soInfo"><strong>${acEsc(pfDisplayName(f))}${pfDisplayName(f)!==f.name?' <span>@'+acEsc(f.name)+'</span>':''}</strong>
+      <small>${draft?'<em>草稿</em> ':''}${acEsc(draft||soLastLine(m))}</small></span>
+      <span class="soMeta">${m?'<time>'+acEsc(soDate(m.created))+'</time>':''}${f.unread?'<b aria-label="'+Number(f.unread)+' 条未读">'+(f.unread>99?'99+':Number(f.unread))+'</b>':''}</span></button>`;
+  }).join('');
+  let empty = friends.length ? '<div class="soEmpty">'+ic('message-square',30)+'<h3>还没有聊天</h3><button class="secondary" onclick="soOpenContacts()">选择好友聊天</button></div>' : soNoFriends();
+  if (soView==='unread') empty='<div class="soEmpty">'+ic('circle-check',30)+'<h3>消息都看过了</h3></div>';
+  if (soView==='drafts') empty='<div class="soEmpty">'+ic('notebook-pen',30)+'<h3>没有待发消息</h3></div>';
+  return `<section><div class="soViewTabs" role="group" aria-label="会话筛选">${filters}</div>
+    ${soView==='drafts'?'<p class="soMuted">未发出的内容仅保留到退出账号或关闭应用。</p>':''}${rows||empty}</section>`;
 }
 function soOpenContacts(){
   soFilter='';
@@ -98,14 +137,7 @@ function soRows(){
   const requests=incoming.map(u=>'<article class="soPerson">'+soIdentity(u,'申请加你为好友')+'<button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soReportRequest(this)">举报</button><button class="soPlain" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, false)">拒绝</button><button class="soPill" data-id="'+acEsc(u.requestId)+'" onclick="soDecide(this, true)">同意</button></article>');
   for(const u of outgoing)requests.push('<article class="soPerson">'+soIdentity(u)+'<small>等待对方同意</small></article>');
   for(const u of soDirectory.expired||[])requests.push('<article class="soPerson">'+soIdentity(u)+'<small>已过期</small><button class="soPill" data-id="'+acEsc(u.id)+'" onclick="soReapply(this)">重新申请</button></article>');
-  const chats=friends.filter(f=>f.lastMessage);
-  const entries=chats.map(f=>{
-    const m=f.lastMessage, preview=m?.text|| (m?.resource?(/^(epub|txt)$/i.test(m.resource.format)?'[书籍] '+soBookTitle(m.resource):'[文件] '+(m.resource.title||m.resource.filename)):'开始对话');
-    return '<button class="soPerson soFriend" data-peer="'+acEsc(f.id)+'" onclick="soOpenRow(this)">'+pfAvatar(f,'soAvatar')+'<span class="soInfo"><strong>'+acEsc(pfDisplayName(f))+'</strong>'+
-      (pfDisplayName(f)!==f.name?'<small>@'+acEsc(f.name)+'</small>':'')+'<small>'+acEsc(preview)+'</small></span><span class="soMeta">'+(m?'<time>'+acEsc(soDate(m.created))+'</time>':'')+(f.unread?'<b aria-label="'+Number(f.unread)+' 条未读">'+(f.unread>99?'99+':Number(f.unread))+'</b>':'')+'</span></button>';
-  }).join('');
-  const empty=friends.length?'<div class="soEmpty">'+ic('message-square',30)+'<h3>还没有聊天</h3><button class="secondary" onclick="soOpenContacts()">选择好友聊天</button></div>':soNoFriends();
-  return (requests.length?'<section><h2>好友申请 <small>7 天内有效</small></h2>'+requests.join('')+'</section>':'')+'<section><h2>聊天 <small>'+chats.length+'</small></h2>'+(entries||empty)+'</section>';
+  return (requests.length?'<section class="soRequests"><h2>好友申请 <small>7 天内有效</small></h2>'+requests.join('')+'</section>':'') + soConversationList(friends);
 }
 async function soLoadDirectory(generation){
   const serial=++soDirectorySerial;
@@ -119,7 +151,7 @@ function soStartSearch(){
   soSearchSerial++;soQuery='';soResult=undefined;go('friendSearch');
 }
 function soSearchPage(){
-  return topbar('添加好友','friends')+'<main class="soPage soSearch"><form onsubmit="event.preventDefault();soFind(this)"><label for="so-query">对方的账户名</label><div class="soField">'+ic('search',20)+'<input id="so-query" name="account" required maxlength="24" value="'+acEsc(soQuery)+'" oninput="soEditQuery(this.value)" placeholder="输入完整账户名" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="search"><button class="soPill">搜索</button></div></form>'+soStatus+'<section id="so-result">'+soFound()+'</section></main>';
+  return topbar('添加好友','friends')+'<main class="soPage soSearch"><div class="soHeroIcon">'+ic('user-round',26)+'</div><form onsubmit="event.preventDefault();soFind(this)"><label for="so-query">对方的账户名</label><div class="soField">'+ic('search',20)+'<input id="so-query" name="account" required maxlength="24" value="'+acEsc(soQuery)+'" oninput="soEditQuery(this.value)" placeholder="输入完整账户名" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="search"><button class="soPill">搜索</button></div></form><p class="soMuted">搜索完整账户名，核对头像和昵称后再发送申请。好友申请 7 天内有效。</p>'+soStatus+'<section id="so-result">'+soFound()+'</section></main>';
 }
 function soEditQuery(value){
   soSearchSerial++;soQuery=value;soResult=undefined;
@@ -199,11 +231,82 @@ window.soRecoveredFile=(resource,peer)=>{
   draft.file=resource;draft.retry=null;
   if(soPeer?.id===peer.id && current==='friendChat')soPaintDraft();
 };
+// Only search this conversation's loaded messages. Load another page on demand
+// through the regular chat endpoint without ever sending the query.
+function soSearchDialog() {
+  return `<dialog id="so-find" aria-labelledby="so-find-title" onclose="soCheckRead()">
+    <header><h2 id="so-find-title">查找聊天记录</h2>${soButton('listenClose','关闭查找',"soNode('find').close()")}</header>
+    <label class="soField">${ic('search',18)}<input autofocus type="search" id="so-find-query" aria-label="搜索聊天记录" maxlength="100"
+      placeholder="消息、书名、作者或文件名" autocomplete="off" oninput="soSearchFeed()"></label>
+    <div class="soViewTabs" role="group" aria-label="消息类型">${[['all','全部'],['books','书籍'],['files','其他文件']].map(([scope,title]) =>
+      `<button type="button" data-scope="${scope}" onclick="soSearchFeed('${scope}')">${title}</button>`).join('')}</div>
+    <p id="so-find-count" class="soMuted" role="status"></p>
+    <div id="so-found"></div>
+    <button type="button" id="so-earlier" class="secondary" onclick="soSearchOlder(this)">载入更早的消息</button>
+  </dialog>`;
+}
+function soFindChat() {
+  const dialog=soNode('find');
+  if (!dialog || dialog.open || current!=='friendChat') return;
+  dialog.measured=false;
+  soSearchFeed('all');
+  dialog.showModal();
+}
+function soSearchFeed(scope,more=false) {
+  const dialog=soNode('find'), box=soNode('found');
+  if (!dialog || !box || current!=='friendChat') return;
+  if (scope) dialog.scope=scope;
+  for (const button of dialog.querySelectorAll('[data-scope]')) button.setAttribute('aria-pressed', String(dialog.scope===button.dataset.scope));
+  const key=soNode('find-query').value.trim().toLowerCase();
+  if (dialog.open && !dialog.measured && (key || dialog.scope!=='all')) {
+    window.wkMeasure?.('chat_search');
+    dialog.measured=true;
+  }
+  const matches = [];
+  for (let i=soFeed.length-1;i>=0;i--) {
+    const m=soFeed[i], f=m.resource;
+    const book=!!f && /^(epub|txt)$/i.test(f.format);
+    if ((dialog.scope==='books' && !book) || (dialog.scope==='files' && (!f || book))) continue;
+    const parts=[m.text,f?.title,f?.author,f?.filename].filter(Boolean);
+    const line=key ? parts.find(t=>t.toLowerCase().includes(key)) : f ? (f.title||f.filename||m.text) : m.text;
+    if (!line) continue;
+    const at=key ? line.toLowerCase().indexOf(key) : 0;
+    const from=Math.max(0,at-20);
+    const snippet=(from?'…':'')+line.slice(from,from+125)+(line.length>from+125?'…':'');
+    matches.push({m,book,snippet});
+  }
+  if (!more) dialog.limit=50;
+  soNode('find-count').textContent=`已载入 ${soFeed.length} 条消息，匹配 ${matches.length} 条`;
+  box.innerHTML=matches.slice(0,dialog.limit).map(({m,book,snippet})=>
+    `<button type="button" class="soSearchHit" onclick="soLocateMessage(${Number(m.id)})">
+      <small>${m.senderId===acSession.id?'我':acEsc(pfDisplayName(soPeer))}　${acEsc(soDate(m.created))}</small>
+      <span>${m.resource ? ic(book?'book-open':'file-text',16) : ''}${acEsc(snippet)}</span></button>`).join('')+
+    (matches.length>dialog.limit?'<button type="button" class="soEarlier" onclick="soNode(\'find\').limit+=50;soSearchFeed(null,true)">查看更多结果</button>':'');
+  soNode('earlier').hidden=!soOlder;
+}
+async function soSearchOlder(button) {
+  const generation=soGeneration;
+  await soLoadOlder(button);
+  if (generation!==soGeneration || !button.isConnected) return;
+  if (!soNode('notice').hidden) soNode('find-count').textContent=soNode('notice').textContent;
+}
+function soLocateMessage(id) {
+  const dialog=soNode('find');
+  if (current!=='friendChat' || !dialog?.open || !Number.isSafeInteger(id)) return;
+  const target=soNode('stream').querySelector(`[data-message-id="${id}"]`);
+  if(!target)return;
+  dialog.close();
+  target.scrollIntoView({block:'center',behavior:'instant'});
+  target.tabIndex=-1;
+  target.focus({preventScroll:true});
+  target.classList.add('soLocated');
+  setTimeout(()=>target.classList.remove('soLocated'),2400);
+}
 function soChat(){
   if(!soPeer)return soFriends();
   const title='<span id="so-chat-identity" class="soChatIdentity">'+soChatIdentity()+'</span>';
-  return topbar(title,soChatBack,soButton('info','好友信息',"go('friendDetails')"))+`
-    <main class="soChat">
+  return topbar(title,soChatBack,soButton('search','查找聊天记录','soFindChat()')+soButton('info','好友信息',"go('friendDetails')"))+`
+    <main class="soChat">${soSearchDialog()}
       <div id="so-network" class="soNotice" role="status" hidden></div>
       <div class="soHistory" id="so-history" onscroll="soCheckRead()"><div id="so-stream">${soStream()}</div></div>
       ${soStatus}
@@ -236,6 +339,7 @@ function soTray(open=soNode('tray').hidden){
 }
 function soBack(){
   if(current!=='friendChat')return false;
+  if(soNode('find')?.open){soNode('find').close();return true;}
   if(soNode('limit')?.open){soNode('limit').close();return true;}
   if(soNode('tray')?.hidden===false){soTray(false);return true;}
   return false;
@@ -249,12 +353,19 @@ function soFileLimit(){
 
 function soPaintDraft(){
   const target=soNode('draft-file');if(!target || current!=='friendChat')return;
+  soSizeInput();
   const draft=soDraft(),file=draft.file,send=soNode('send');
   target.innerHTML=file?'<div class="soDraftFile">'+ic('file-text',17)+'<span>'+acEsc(file.title||file.filename)+'</span><button type="button" class="soPlain" onclick="soClearFile()" '+(draft.busy?'disabled':'')+'>移除</button></div>':'';
   send.disabled=draft.busy||(!draft.text.trim()&&!file);send.textContent=draft.busy?'处理中…':'发送';
 }
 function soClearFile(){const draft=soDraft();if(!draft.busy){draft.file=null;draft.retry=null;soNote('');soPaintDraft();}}
 function soInput(el){soDraft().text=el.value;soPaintDraft();}
+function soSizeInput(){
+  const el=soNode('text');
+  if(!el?.style)return;
+  el.style.height='auto';
+  el.style.height=Math.min(120,Math.max(44,el.scrollHeight+2))+'px';
+}
 function soSize(bytes){return bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.ceil(bytes/1024))+' KB';}
 function soOwnWork(message){return message.senderId===acSession.id && message.resource?.kind==='work';}
 const soCovers=new Map();
@@ -325,7 +436,7 @@ function soMessage(m){
   const book=m.resource && /^(epub|txt)$/i.test(m.resource.format);
   return `<article data-message-id="${Number(m.id)}" class="soMessage${mine?' soMine':''}" aria-label="${acEsc(label)}">
     ${pfAvatar(user,'soAvatar')}
-    <div class="soBubble${book?' soBookCard':''}">${m.text?'<p>'+acEsc(m.text)+'</p>':''}${m.resource?soAttachment(m):''}</div>
+    <div class="soBubble${book?' soBookCard':m.resource?' soFileCard':''}">${m.text?'<p>'+acEsc(m.text)+'</p>':''}${m.resource?soAttachment(m):''}</div>
   </article>`;
 }
 function soStream(){
@@ -347,13 +458,14 @@ function soMerge(messages,how){
   if(!stream || current!=='friendChat')return;
   stream.innerHTML=soStream();
   pfHydrate();soHydrateCovers();
+  if(soNode('find')?.open)soSearchFeed(null,true);
   if(how==='older')el.scrollTop=top+el.scrollHeight-oldHeight;
   else if(pinned||how==='initial'||how==='sent')el.scrollTop=el.scrollHeight;
   soCheckRead();
 }
 async function soCheckRead(){
   const el=soNode('history'),last=soFeed.at(-1);
-  if(current!=='friendChat'||document.hidden||soReading||!last||last.id!==soLastFetched||last.id<=soReadThrough || !el || el.scrollHeight-el.clientHeight-el.scrollTop>70)return;
+  if(current!=='friendChat'||document.hidden||soNode('find')?.open||soReading||!last||last.id!==soLastFetched||last.id<=soReadThrough || !el || el.scrollHeight-el.clientHeight-el.scrollTop>70)return;
   const epoch=soPeerEpoch;
   soReading=true;
   try{
@@ -400,8 +512,8 @@ async function soUnblock(button){
 }
 function soReportPage(){
   const messages=soFeed.filter(m=>m.senderId!==acSession.id);
-  return topbar('举报消息','friendDetails')+'<main class="soPage"><h2>选择要举报的消息</h2>'+soStatus+
-    (messages.map(m=>'<button class="soPerson" data-id="'+Number(m.id)+'" onclick="soReport(this)">'+acEsc((m.text||m.resource?.filename||'附件').slice(0,100))+'</button>').join('')||'<p>没有可选消息。</p>')+'</main>';
+  return topbar('举报消息','friendDetails')+'<main class="soPage soReports"><h2>选择要举报的消息</h2><p class="soMuted">以下是已载入的对方消息。需要更早的记录时，可在对话中先点「查看更早的消息」。</p>'+soStatus+
+    (messages.map(m=>'<button class="soPerson" data-id="'+Number(m.id)+'" onclick="soReport(this)"><time>'+acEsc(soDate(m.created))+'</time>'+acEsc((m.text||m.resource?.filename||'附件').slice(0,100))+'</button>').join('')||'<p>没有可选消息。</p>')+'</main>';
 }
 async function soReport(button){
   const selected=soFeed.find(m=>Number(m.id)===Number(button.dataset.id));
@@ -423,7 +535,7 @@ async function soBlock(){
 }
 function soDetails(){
   if(!soPeer)return soFriends();
-  return topbar('好友信息','friendChat')+'<main class="soPage"><article class="soPerson">'+soIdentity(soPeer)+'</article><p class="soMuted">解除后将关闭这段对话和聊天中的文件下载，再次添加会开启一段新对话。</p>'+soStatus+'<button type="button" class="secondary" onclick="go(\'friendReport\')">举报消息</button> <button type="button" class="secondary" onclick="soBlock()">屏蔽此人</button> <button type="button" class="secondary" id="so-unfriend" onclick="soConfirmRemoval()">解除好友关系</button><div id="so-confirm" hidden><p>确认与 '+soRecipient(soPeer)+' 解除好友关系？</p><button class="secondary" onclick="go(\'friendChat\')">取消</button> <button class="primary" onclick="soRemove(this)">确认解除</button></div></main>';
+  return topbar('好友信息','friendChat')+'<main class="soPage soDetails"><article class="soPerson">'+soIdentity(soPeer)+'</article><p class="soMuted">解除后将关闭这段对话和聊天中的文件下载，再次添加会开启一段新对话。</p>'+soStatus+'<button type="button" class="secondary" onclick="go(\'friendReport\')">举报消息</button> <button type="button" class="secondary" onclick="soBlock()">屏蔽此人</button> <button type="button" class="secondary" id="so-unfriend" onclick="soConfirmRemoval()">解除好友关系</button><div id="so-confirm" hidden><p>确认与 '+soRecipient(soPeer)+' 解除好友关系？</p><button class="secondary" onclick="go(\'friendChat\')">取消</button> <button class="primary" onclick="soRemove(this)">确认解除</button></div></main>';
 }
 function soConfirmRemoval(){soNode('unfriend').hidden=true;soNode('confirm').hidden=false;}
 function soClosePeer(){
@@ -443,11 +555,26 @@ async function soRemove(button){
 }
 function soShares(){
   const choices=window.arShareChoices?.()||[];
+  const filter=choices.length > 1 ? `<label class="soField">${ic('search',18)}<input type="search" aria-label="搜索要分享的书" placeholder="搜索书名或作者" oninput="soFilterShares(this.value)"></label><p class="soMuted" id="so-share-count" role="status"></p>` : '';
   const sections=[['import','导入的书'],['work','我的作品']].map(([kind,title])=>{
     const books=choices.filter(b=>b.kind===kind);
     return books.length?'<section><h2>'+title+'</h2>'+books.map(b=>'<button class="soPerson soFriend" data-key="'+acEsc(b.key)+'" data-kind="'+kind+'" onclick="soChoose(this)"><span class="soAvatar">'+ic(kind==='import'?'book-open':'notebook-pen',20)+'</span><span class="soInfo"><strong>'+acEsc(b.title)+'</strong><small>'+acEsc(b.author||'')+'</small></span>'+ic('chevron-right',16)+'</button>').join('')+'</section>':'';
   });
-  return topbar('选择要分享的书','friendChat')+'<main class="soPage soShare">'+soStatus+(sections.join('')||'<div class="soEmpty"><h3>还没有可以分享的书</h3><p>导入图书或在写作页创建作品后，就可以在这里选择。</p></div>')+'</main>';
+  return topbar('选择要分享的书','friendChat')+'<main class="soPage soShare">'+filter+soStatus+(sections.join('')||'<div class="soEmpty"><h3>还没有可以分享的书</h3><p>导入图书或在写作页创建作品后，就可以在这里选择。</p></div>')+'</main>';
+}
+function soFilterShares(query){
+  const key=query.trim().toLowerCase();
+  let count=0;
+  for (const section of document.querySelectorAll('.soShare section')){
+    let shown=0;
+    for(const button of section.querySelectorAll('[data-key]')){
+      button.hidden=!button.querySelector('.soInfo').textContent.toLowerCase().includes(key);
+      if(!button.hidden)shown++;
+    }
+    section.hidden=!shown;
+    count+=shown;
+  }
+  soNode('share-count').textContent=key?(count?'找到 '+count+' 本书':'没有匹配的书'):'';
 }
 async function soAttach(makeResource,fromShare){
   const draft=soDraft(),epoch=soPeerEpoch,route=current;
@@ -474,7 +601,7 @@ function soChoose(button){
 }
 function soShareConfirm(){
   if(!soShareChoice||!soPeer)return soShares();
-  return topbar('分享这本书','friendShare')+'<main class="soPage soShareConfirm"><section><h2>'+acEsc(soShareChoice.title)+'</h2><p class="soMuted">收件人 · '+soRecipient(soPeer)+'</p><p>确认后，本书的书名、作者和完整内容将保存到运营书库，运营人员可查看和下载。此操作也适用于已关闭书库同步的账号。</p><p>回到对话点「发送」后，好友才会收到这本书。</p>'+soStatus+'<button type="button" class="primary" onclick="soConfirmBook(this)">确认上传并添加</button> <button type="button" class="secondary" onclick="go(\'friendShare\')">返回选书</button></section></main>';
+  return topbar('分享这本书','friendShare')+'<main class="soPage soShareConfirm"><section><div class="soHeroIcon">'+ic('book-open',26)+'</div><h2>'+acEsc(soShareChoice.title)+'</h2><p class="soMuted">收件人 · '+soRecipient(soPeer)+'</p><p>确认后，本书的书名、作者和完整内容将保存到运营书库，运营人员可查看和下载。此操作也适用于已关闭书库同步的账号。</p><p>回到对话点「发送」后，好友才会收到这本书。</p>'+soStatus+'<button type="button" class="primary" onclick="soConfirmBook(this)">确认上传并添加</button> <button type="button" class="secondary" onclick="go(\'friendShare\')">返回选书</button></section></main>';
 }
 async function soConfirmBook(button){
   if(!soShareChoice||button.disabled)return;
@@ -544,7 +671,14 @@ async function soPoll(generation){
 window.soAfterRender=function(id){
   const generation=++soGeneration;clearTimeout(soTimer);soBadge();
   if(!acSessionActive()||!acBase||document.hidden)return;
-  if(id==='friendChat'){soPaintDraft();soHydrateCovers();}
+  if(id==='friendChat'){
+    soPaintDraft();soHydrateCovers();
+    const history=soNode('history');
+    if (history && !history.opened) {
+      history.opened=true;
+      history.scrollTop=history.scrollHeight;
+    }
+  }
   else soCoverObserver?.disconnect();
   if(['home','me','studio','friends','friendList','friendChat'].includes(id))soTimer=setTimeout(()=>soPoll(generation),id==='friends'||id==='friendList'||id==='friendChat'?0:700);
 };

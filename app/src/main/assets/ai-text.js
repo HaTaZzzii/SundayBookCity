@@ -6,7 +6,7 @@ const wkTextKinds = ['场景描写','人物小传','人物对话','章节大纲'
 
 function wkAiTextButton() {
   if (!window.wkAiAvailable?.()) return '';
-  return '<button type="button" id="wk-ai-text-open" class="wrDeskLayoutOpen wkTextOpen" aria-haspopup="dialog" onpointerdown="wrRememberEditorSelection(this)" onclick="wkTextOpen(this)">AI 助手</button>';
+  return '<button type="button" id="wk-ai-text-open" class="wrDeskLayoutOpen wkTextOpen" aria-haspopup="dialog" onpointerdown="wrRememberEditorSelection(this)" onclick="wkTextOpen(this)">'+wkSpark()+'AI 助手</button>';
 }
 
 // The chapter serializer counts paragraph boundaries and ignores the placeholder
@@ -259,6 +259,7 @@ function wkTextPrompt(s) {
     <span>内容类型</span><strong>${wrEsc(s.kind)}</strong>${ic('chevron-down',16)}</button>
     <div class="wkPromptBox"><label for="wk-description">创作描述</label>
     <textarea id="wk-description" maxlength="2000" rows="3" placeholder="写下人物、情境或希望的篇幅…" oninput="wkText.description=this.value">${wrEsc(s.description)}</textarea></div>
+    ${wkPromptChips('wk-description')}
     <p class="wkSub wkPromptPrivacy">生成时会将这段描述发送给豆包。</p>`;
   if (s.tab === 'polish') {
     const quote = wkTextSource(s);
@@ -302,7 +303,7 @@ function wkTextRender(s) {
     '<button class="wkAiCancel" type="button" onclick="wkTextCancel()">取消本次操作</button>' :
     (s.tab==='generate' && s.result!==null ? '<p>'+wrEsc(s.kind)+' · '+wrEsc(s.description)+'</p>' : wkTextPrompt(s))+
     (s.notice?'<p role="status" class="wkTextNotice">'+wrEsc(s.notice)+'</p>':'')+wkTextReview(s);
-  s.dialog.innerHTML = '<section><header><h2 id="wk-text-title">AI 助手</h2><button type="button" class="wkTextClose" onclick="wkTextClose()" autofocus>关闭</button></header>'+
+  s.dialog.innerHTML = '<section><header><h2 id="wk-text-title">'+wkSpark()+'AI 助手</h2><button type="button" class="wkTextClose" onclick="wkTextClose()" autofocus>关闭</button></header>'+
     '<div class="wkTextTabs" role="group" aria-label="写作工具">'+Object.entries(wkTextTabs).map(([key,name])=>
       '<button type="button" aria-pressed="'+(s.tab===key)+'" onclick="wkTextChange(\''+key+'\')">'+name+'</button>').join('')+'</div>'+
     '<div class="wkTextContent">'+content+'</div></section>';
@@ -414,5 +415,5 @@ function wkTextBanner(field, message) {
 function wkTextUndo() {
   const field=document.getElementById('wr-text'), undo=field?.wkUndo;
   if (!undo || wrSurfaceText(field)!==undo.after || !acSessionActive() || wrOwnerKey!==acLocalKey(wrStorageKey)) return;
-  if(wkTextReplace(field,undo.start,undo.end,undo.original))window.wkMeasure?.('ai_undo');
+  if(wkTextReplace(field,undo.start,undo.end,undo.original) && undo.source!=='find')window.wkMeasure?.('ai_undo');
 }

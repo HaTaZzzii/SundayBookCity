@@ -57,7 +57,7 @@ function wkListenCurrent(s) {
     s.session === acSession && acSessionActive();
 }
 
-function wkListenOpen(continueVoice='') {
+function wkListenOpen(continueVoice='',timer=null) {
   if (wkListen || !rdLayout?.width || rdFold) return;
   const layout = rdLayout;
   if (layout.preview && (wrPreviewToc || !wrChapter()?.body.trim())) return;
@@ -76,11 +76,19 @@ function wkListenOpen(continueVoice='') {
   panel.innerHTML = `
     <div class="wkListenTitle">
       <span class="wkListenWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-      <strong></strong><small data-wk-state role="status"></small>
+      <strong></strong>
+      <button type="button" data-wk-timer aria-haspopup="dialog" aria-label="定时停止" onclick="wkListenPickTimer()">
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8">
+          <path d="M10 2h4M12 3v2M18 7l2-2"/><circle cx="12" cy="14" r="8"/><path d="M12 14v-4"/>
+        </svg>
+        <span>定时</span>
+      </button>
       <button aria-label="关闭听书" onclick="wkListenClose()">${ic('listenClose',19)}</button>
     </div>
+    <div class="wkListenProgress">
     <input type="range" aria-label="朗读位置" min="0" max="${Math.max(0,items.length-1)}" value="${index}"
       onchange="wkListenSeek(Number(this.value))">
+    <small data-wk-state role="status"></small></div>
     <div class="wkListenControls">
       <button type="button" class="wkListenSelect" data-wk-voice aria-haspopup="dialog" onclick="wkListenPickVoice()"><span></span>${ic('chevron-down',14)}</button>
       <button data-wk-prev aria-label="上一句" onclick="wkListenSeek(wkListen.index-1)">${ic('listenPrev',19)}</button>
@@ -97,6 +105,8 @@ function wkListenOpen(continueVoice='') {
   s.range = panel.querySelector('input');
   s.voiceButton = panel.querySelector('[data-wk-voice]');
   s.rateButton = panel.querySelector('[data-wk-rate]');
+  s.timerButton = panel.querySelector('[data-wk-timer]');
+  wkListenTimer(s,timer);
   s.range.oninput = ()=>s.range.style.setProperty('--progress',100 * s.range.value / Math.max(1,s.range.max)+'%');
   const first = Number(layout.body.dataset.first);
   const section = layout.preview ? wrChapter() : rdSection(rdCurrentBook(),first);
@@ -150,6 +160,48 @@ function wkListenPickRate() {
   });
 }
 
+// A sleep timer belongs to a single listener, including the shorter rendering
+// windows inside a chapter. Closing playback explicitly cancels it.
+function wkListenPickTimer(){
+  const s=wkListen;
+  if(!s || !wkListenCurrent(s))return;
+  const choices=[0,5,10,15,30,45,60,90].map(value=>({value,label:value?value+' 分钟后':'关闭定时'}));
+  wkOpenPicker(s.timerButton,'定时停止',choices,s.timer?.minutes||0,minutes=>{
+    if(!wkListenCurrent(s))return;
+    wkListenTimer(s,minutes?{minutes,end:Date.now()+minutes*60000}:null);
+    if(minutes)window.wkMeasure?.('listen_timer');
+    wkListenRender(s);
+  });
+}
+function wkListenTimer(s,timer){
+  clearInterval(s.ticker);
+  s.timer=timer;
+  s.timerDone=false;
+  if(timer){
+    s.ticker=setInterval(()=>wkListenTick(s),1000);
+    wkListenTick(s);
+  }else{
+    s.timerButton.querySelector('span').textContent='定时';
+    s.timerButton.setAttribute('aria-label','定时停止');
+    s.timerButton.classList.remove('wkTimed');
+  }
+}
+function wkListenTick(s){
+  if(!s.timer || !wkListenCurrent(s))return false;
+  const seconds=Math.ceil((s.timer.end-Date.now())/1000);
+  if(seconds<=0){
+    wkListenTimer(s,null);
+    s.timerDone=true;
+    wkListenPause();
+    wkListenRender(s);
+    return true;
+  }
+  const mm=Math.floor(seconds/60),ss=seconds%60;
+  s.timerButton.classList.add('wkTimed');
+  s.timerButton.querySelector('span').textContent=mm+':'+String(ss).padStart(2,'0');
+  s.timerButton.setAttribute('aria-label','定时停止，剩余'+mm+'分'+ss+'秒');
+  return false;
+}
 function wkListenLabels(s) {
   const name = s.voices.find(v=>v.id===s.voice)?.name ||
     (s.voices.length && s.mustChoose ? '选音色' : s.local===null || s.cloud===null ? '检测中' : '无音色');
@@ -207,7 +259,7 @@ function wkListenRender(s) {
   s.range.disabled = items.length<2;
   s.range.value = String(index); s.range.oninput();
   s.range.setAttribute('aria-valuetext',items.length ? '第'+(index+1)+'句，共'+items.length+'句' : '无正文');
-  const state = s.message?'已暂停':s.finished?'本章已读完':active?(s.loading?'准备中':'朗读中'):s.started?'已暂停':'';
+  const state = s.timerDone?'定时已到':s.message?'已暂停':s.finished?'本章已读完':active?(s.loading?'准备中':'朗读中'):s.started?'已暂停':'';
   panel.querySelector('[data-wk-state]').textContent =
     (state ? state+'  ' : '') + (empty ? '' : (index+1)+' / '+items.length+' 句');
   const hint = panel.querySelector('[data-wk-help]');
@@ -295,7 +347,7 @@ function wkListenNext() {
   wkListenClose();
   if (s.layout.preview) wrPreviewChapter(s.nextChapter);
   else rdGoPage(s.nextChapter);
-  wkListenOpen(s.voice);
+  wkListenOpen(s.voice,s.timer);
 }
 
 function wkListenMetric(s,kind,amount=1){
@@ -364,6 +416,7 @@ function wkListenClose() {
   if (!s) return false;
   wkClosePicker(s.panel,false);
   wkListen = null;
+  clearInterval(s.ticker);
   clearTimeout(s.initTimer);
   s.discovery.abort();
   wkListenStop(s);
@@ -414,7 +467,8 @@ function wkListenFetch(s,index) {
 }
 
 async function wkListenPlay(s) {
-  if (!wkListenCurrent(s) || s.active || !s.items[s.index]) return;
+  if (!wkListenCurrent(s) || s.active || !s.items[s.index] || wkListenTick(s)) return;
+  s.timerDone=false;
   s.active = s.started = s.loading = true;
   s.message = '';
   const serial = ++s.serial, current = ()=>wkListenCurrent(s) && s.serial===serial && s.active;
@@ -429,7 +483,7 @@ async function wkListenPlay(s) {
   try {
     if (!s.audio) {
       const clip = await wkListenFetch(s,s.index);
-      if (!current()) return;
+      if (!current() || wkListenTick(s)) return;
       s.pending.delete(s.index);
       if (clip.error) throw clip.error;
       const audio = s.audio = new Audio(URL.createObjectURL(clip.blob));
@@ -495,10 +549,13 @@ function wkListenDone(s) {
     const choice = s.voice;
     wkListenClose();
     rdGoPage(next);
-    wkListenOpen(choice);
+    wkListenOpen(choice,s.timer);
     return;
   }
   s.finished = true;
   wkListenRender(s);
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden) wkListenPause();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)wkListenPause();
+  else if(wkListen)wkListenTick(wkListen);
+});

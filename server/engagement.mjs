@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto';
 
 const day=86400000;
-const counts=new Set(['client_open','listen_cloud','listen_cache','listen_local','ai_selfcheck','ai_result','ai_apply','ai_undo','ai_locate','listen_error','upgrade_seen']);
+const readerActions=['edition_open','edition_action','goal_set','goal_reached','note_create','book_search','shelf_filter','writing_goal_set','listen_timer',
+  'notebook_open','replace_text','chat_search','list_save','reading_log','book_finish'];
+const counts=new Set([...readerActions,'client_open','listen_cloud','listen_cache','listen_local','ai_selfcheck','ai_result','ai_apply','ai_undo','ai_locate','listen_error','upgrade_seen']);
 const durations=new Set(['read_seconds','listen_seconds']);
 const error=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const validInt=(n,min,max)=>Number.isSafeInteger(n) && n>=min && n<=max;
@@ -13,6 +15,11 @@ const utc=(value)=>{
 };
 export function createEngagement(db){
   db.exec(`
+    CREATE TABLE IF NOT EXISTS editions(
+      id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, token TEXT UNIQUE NOT NULL,
+      kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
+      starts TEXT NOT NULL, ends TEXT NOT NULL, actor TEXT NOT NULL, updated TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS editions_schedule ON editions(state,starts,ends);
     CREATE TABLE IF NOT EXISTS engagement_events(
       owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,event TEXT NOT NULL,kind TEXT NOT NULL,
       amount INTEGER NOT NULL,version INTEGER NOT NULL,at TEXT NOT NULL,PRIMARY KEY(owner,event));
@@ -41,7 +48,10 @@ export function createEngagement(db){
   const extend=(table,name,spec)=>{
     if(!db.prepare('PRAGMA table_info('+table+')').all().some(col=>col.name===name))db.exec('ALTER TABLE '+table+' ADD COLUMN '+name+' '+spec);
   };
+  extend('editions','book_id',"TEXT NOT NULL DEFAULT ''");
   extend('engagement_events','source',"TEXT NOT NULL DEFAULT ''");
+  extend('engagement_events','edition','INTEGER REFERENCES editions(id)');
+  db.exec('CREATE INDEX IF NOT EXISTS event_edition_at ON engagement_events(edition,at) WHERE edition IS NOT NULL');
   extend('engagement_diagnostics','details',"TEXT NOT NULL DEFAULT '{}'");
   extend('engagement_rollout','testers',"TEXT NOT NULL DEFAULT '[]'");
   extend('engagement_notice_policy','team',"TEXT NOT NULL DEFAULT ''");
@@ -50,13 +60,96 @@ export function createEngagement(db){
   const get=(sql,...args)=>db.prepare(sql).get(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
   function record(owner,body,now=Date.now()){
-    if(!body || Object.keys(body).some(k=>!['event','amount','kind','at','source','version'].includes(k)) || typeof body.event!=='string' || !/^[a-f0-9]{32}$/.test(body.event) || !code(body.version) ||
+    if(!body || Object.keys(body).some(k=>!['event','amount','kind','at','source','version','edition'].includes(k)) || typeof body.event!=='string' || !/^[a-f0-9]{32}$/.test(body.event) || !code(body.version) ||
       !['','work_local','work_cloud','shelf_local','shelf_cloud'].includes(body.source??'') ||
       !(body.kind==='listen_wait' && validInt(body.amount,1,300000) || counts.has(body.kind) && body.amount===1 || durations.has(body.kind) && validInt(body.amount,1,300)))error(400,'客户端统计字段无效。');
+    if(body.edition!==undefined && (!['edition_open','edition_action'].includes(body.kind) || !code(body.edition) ||
+      !get('SELECT id FROM editions WHERE id=?',body.edition)))error(400,'选读编号无效。');
     const at=utc(body.at);
     if(!at || Date.parse(at)<now-31*day || Date.parse(at)>now+300000)error(400,'统计时间无效。');
-    run('INSERT INTO engagement_events(owner,event,kind,amount,version,at,source) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,event) DO NOTHING',owner,body.event,body.kind,body.amount,body.version,at,body.source||'');
+    run('INSERT INTO engagement_events(owner,event,kind,amount,version,at,source,edition) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner,event) DO NOTHING',owner,body.event,body.kind,body.amount,body.version,at,body.source||'',body.edition??null);
   }
+  function activeEditions(){
+    const now=new Date().toISOString();
+    return rows(`SELECT id,kind,book_id AS bookId,title,body,starts,ends FROM editions
+      WHERE state='published' AND starts<=? AND ends>? ORDER BY starts DESC,id DESC LIMIT 12`,now,now);
+  }
+  function editionList(query){
+    const page=Number(query.get('page')||1), filter=query.get('state')||'', keyword=(query.get('q')||'').trim();
+    if(!validInt(page,1,1000000) || !['','live','scheduled','expired','draft','offline'].includes(filter) || keyword.length>100)
+      error(400,'选读筛选条件无效。');
+    const status="CASE WHEN state!='published' THEN state WHEN ends<=$now THEN 'expired' WHEN starts>$now THEN 'scheduled' ELSE 'live' END";
+    const now=new Date().toISOString();
+    const summary=Object.fromEntries(rows('SELECT '+status+' AS stage,count(*) n FROM editions GROUP BY stage',{now}).map(x=>[x.stage,x.n]));
+    const where=" FROM editions WHERE ($filter='' OR ("+status+")=$filter) AND (instr(lower(title),lower($keyword)) OR instr(lower(body),lower($keyword)) OR $keyword='')";
+    const params={now,filter,keyword};
+    const total=get('SELECT count(*) AS n'+where,params).n;
+    const pages=Math.max(1,Math.ceil(total/12)), current=Math.min(pages,page);
+    const schedule={
+      now,
+      next:get("SELECT id,title,starts AS at FROM editions WHERE state='published' AND starts>? ORDER BY starts,id LIMIT 1",now)||null,
+      ending:get("SELECT id,title,ends AS at FROM editions WHERE state='published' AND starts<=? AND ends>? ORDER BY ends,id LIMIT 1",now,now)||null
+    };
+    const order=filter==='scheduled'?'starts,id':filter==='live'?'ends,id':"stage='live' DESC,stage='scheduled' DESC,updated DESC,id DESC";
+    const items=rows('SELECT id,revision,kind,book_id AS bookId,title,body,starts,ends,actor,updated,'+status+' AS stage'+where+
+      ' ORDER BY '+order+' LIMIT 12 OFFSET $offset',{...params,offset:(current-1)*12});
+    const since=new Date(Date.parse(now)-30*day).toISOString();
+    const stats=db.prepare(`SELECT count(*) FILTER (WHERE kind='edition_open') AS opens,
+      count(DISTINCT owner) FILTER (WHERE kind='edition_open') AS readers,
+      count(*) FILTER (WHERE kind='edition_action') AS actions
+      FROM engagement_events WHERE edition=? AND at>=? AND at<=?`);
+    for(const item of items)item.activity=stats.get(item.id,since,now);
+    return {items,summary,schedule,page:current,pages,total};
+  }
+  function changeEdition(input,actor,audit){
+    const {id,revision,state,token}=input||{};
+    if(!code(id) || !code(revision) || !['published','draft','offline'].includes(state))error(400,'选读参数无效。');
+    const old=id?get('SELECT * FROM editions WHERE id=?',id):null;
+    if(id&&!old)error(404,'未找到这条选读。');
+    if((old?.revision||0)!==revision)error(409,'选读已被其他操作员更新，请刷新列表后再编辑。');
+    const now=new Date().toISOString();
+    if(state==='offline'){
+      if(old?.state!=='published')error(409,'只能下线已发布或排期中的选读。');
+      run("UPDATE editions SET state='offline',revision=revision+1,actor=?,updated=? WHERE id=?",actor,now,id);
+      audit('下线选读','#'+id,old.title,actor);
+      return {id};
+    }
+    if(state==='draft'&&old?.state==='published')error(409,'请先下线，再改为草稿。');
+    if(!id && (typeof token!=='string'||!/^[a-f0-9-]{36}$/.test(token)))error(400,'缺少发布标识。');
+    const {title,body,kind,bookId=kind==='book' ? old?.book_id||'' : ''}=input;
+    if(bookId!=='' && (kind!=='book' || !['sample-mountain','sample-ferry','sample-clock'].includes(bookId)))
+      error(400,'仅荐读可关联指定的内置短篇。');
+    if(!['book','challenge','writing'].includes(kind))error(400,'选读类型无效。');
+    if(typeof title!=='string'||!title.trim()||title.length>36||/[\r\n]/.test(title))error(400,'标题限 1 至 36 字。');
+    if(typeof body!=='string'||!body.trim()||body.length>600)error(400,'正文限 1 至 600 字。');
+    if(/https?:\/\/|www\./i.test(title+' '+body))error(400,'选读仅支持纯文字，请移除外部链接。');
+    const starts=utc(input.starts), ends=utc(input.ends);
+    if(!starts||!ends||starts>=ends || starts.slice(0,10)!==input.starts.slice(0,10) || ends.slice(0,10)!==input.ends.slice(0,10))error(400,'结束时间须晚于开始时间。');
+    if(!id){
+      const existing=get('SELECT * FROM editions WHERE token=?',token);
+      if(existing){
+        if(existing.actor!==actor || existing.state!==state || existing.starts!==starts || existing.ends!==ends ||
+          existing.kind!==kind || existing.book_id!==bookId || existing.title!==title.trim() || existing.body!==body.trim())
+          error(409,'选读已创建过，请刷新后检查。');
+        return {id:existing.id};
+      }
+    }
+    if(state==='published'){
+      if(ends<=now)error(400,'请选择未来的结束时间。');
+      // Count concurrent windows only at their starts. An end at the exact same instant releases its slot.
+      const from=starts>now?starts:now;
+      const events=rows(`SELECT starts,ends FROM editions WHERE state='published' AND id!=? AND starts<? AND ends>?`,id,ends,from)
+        .flatMap(row=>[[row.starts,1],[row.ends,-1]]).sort(([a,x],[b,y])=>a===b?x-y:a<b?-1:1);
+      let concurrent=0;
+      for(const [,delta] of events)if((concurrent+=delta)>=12)error(409,'所选时段已有 12 条选读同时展示，请调整时间。');
+    }
+    const params=[kind,bookId,title.trim(),body.trim(),state,starts,ends,actor,now];
+    if(id)run('UPDATE editions SET kind=?,book_id=?,title=?,body=?,state=?,starts=?,ends=?,actor=?,updated=?,revision=revision+1 WHERE id=?',...params,id);
+    const result=id||run('INSERT INTO editions(kind,book_id,title,body,state,starts,ends,actor,updated,token,revision) VALUES(?,?,?,?,?,?,?,?,?,?,1)',...params,token).lastInsertRowid;
+    audit(state==='draft'?'保存选读草稿':starts>now?'排期选读':'发布选读','#'+result,title.trim(),actor);
+    return {id:result};
+  }
+
   function tickets(owner){
     return rows('SELECT id,category AS type,content,created AS date,state FROM feedback WHERE user_id=? ORDER BY created DESC LIMIT 100',owner).map(t=>({...t,
       replies:rows('SELECT side,body,created FROM engagement_ticket_replies WHERE owner=? AND ticket=? ORDER BY id',owner,t.id)}));
@@ -187,7 +280,9 @@ export function createEngagement(db){
     const from=new Date(Date.parse(period.start+'T00:00:00+08:00')).toISOString();
     const to=new Date(Date.parse(period.end+'T00:00:00+08:00')+day).toISOString();
     const totals=Object.fromEntries(rows('SELECT kind,sum(amount) AS total FROM engagement_events WHERE at>=? AND at<? GROUP BY kind',from,to).map(r=>[r.kind,r.total]));
-    const listening=rows("SELECT source,kind,sum(amount) AS amount,count(*) AS events FROM engagement_events WHERE at>=? AND at<? AND source!='' GROUP BY source,kind",from,to);
+    const actions=rows('SELECT kind,count(DISTINCT owner) AS users,count(*) AS events FROM engagement_events WHERE at>=? AND at<? GROUP BY kind',from,to)
+      .filter(r=>readerActions.includes(r.kind));
+    const listening=rows("SELECT source,kind,sum(amount) AS amount,count(*) AS events FROM engagement_events WHERE at>=? AND at<? AND source!='' AND kind LIKE 'listen_%' AND kind!='listen_timer' GROUP BY source,kind",from,to);
     const failures=rows(`SELECT d.version, json_extract(d.details,'$.error') AS code,count(*) AS count FROM engagement_diagnostics d JOIN feedback f ON f.id=d.ticket
       WHERE f.created>=? AND f.created<? AND json_extract(d.details,'$.error')!='' GROUP BY d.version,code ORDER BY count DESC LIMIT 50`,from,to);
     const versions=rows(`WITH latest AS(SELECT owner,version,row_number() OVER(PARTITION BY owner ORDER BY at DESC,event DESC) AS pos
@@ -223,7 +318,7 @@ export function createEngagement(db){
     audience.frequentAi=get("SELECT count(*) n FROM(SELECT owner FROM model_calls WHERE at>=? AND at<? AND owner IS NOT NULL AND kind IN ('text','image') AND status='success' GROUP BY owner HAVING count(*)>=5)",Date.parse(from),Date.parse(to)).n;
     audience.quiet=get(`SELECT count(*) n FROM users u WHERE u.joined<? AND NOT EXISTS(SELECT 1 FROM operation_stream s WHERE s.user_id=u.id AND s.at>=? AND s.at<?)
       AND NOT EXISTS(SELECT 1 FROM engagement_events e WHERE e.owner=u.id AND e.at>=? AND e.at<?)`,from,from,to,from,to).n;
-    return {period,totals,retention,versions,funnel,writing,imports,audience,listening,failures};
+    return {period,totals,actions,retention,versions,funnel,writing,imports,audience,listening,failures};
   }
   function compare(period){
     const current=report(period);
@@ -236,6 +331,6 @@ export function createEngagement(db){
   function notices(){return rows(`SELECT n.id,n.owner,n.title,n.created,n.withdrawn,p.starts,p.ends,p.min_version,p.max_version,p.team,p.category,
       (SELECT count(*) FROM engagement_seen s WHERE s.notice=n.id) AS seen,
       (SELECT count(*) FROM engagement_notice_reads r WHERE r.notice=n.id) AS reads FROM reader_notices n LEFT JOIN engagement_notice_policy p ON p.notice=n.id ORDER BY n.id DESC LIMIT 100`);}
-  return {record,tickets,reply,diagnostic,policy,inbox,rollout,eraseRolloutName,releasePolicy,releaseFor,report,compare,notices,preview,priorNotice,rememberRelease,releaseLog,history,seen,requestCase,requestCases,requestEvidence,resolveRequest,
+  return {record,activeEditions,editionList,changeEdition,tickets,reply,diagnostic,policy,inbox,rollout,eraseRolloutName,releasePolicy,releaseFor,report,compare,notices,preview,priorNotice,rememberRelease,releaseLog,history,seen,requestCase,requestCases,requestEvidence,resolveRequest,
     prune:()=>run('DELETE FROM engagement_events WHERE at<?',new Date(Date.now()-62*day).toISOString())};
 }

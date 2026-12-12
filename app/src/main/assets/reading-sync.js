@@ -3,7 +3,7 @@
 // Keep offline edits and their remote acknowledgements under the same account
 // key as the book index. A re-imported archive can have a new local file ID.
 let rsTimer,rsOwner='',rsRunning=null,rsDelay=0;
-const rsBookPattern=/^(?:[a-f0-9]{64}|wr__wr-[a-zA-Z0-9-]{1,120}|sample-mountain)$/;
+const rsBookPattern=/^(?:[a-f0-9]{64}|wr__wr-[a-zA-Z0-9-]{1,120}|sample-(?:mountain|ferry|clock))$/;
 function rsOnline(){return Boolean(acBase && acSessionActive() && acSession.id);}
 function rsData(){return rdState().readingSync ||= {cursor:0,rows:{},dirty:{}};}
 function rsBookId(id){
@@ -101,7 +101,7 @@ function rsReceive(row){
   if(!rsNewer(row,old) && !(old.at===0 && row.at===0 && old.nonce===row.nonce && JSON.stringify(old.value)!==JSON.stringify(row.value)))return false;
   data.rows[slot]=row;delete data.dirty[slot];
   const matches=rdState().books.filter(book=>(book.cloudKey||book.id)===row.book).map(book=>book.id);
-  if(row.book.startsWith('wr__') || row.book===rdSampleBook.id)matches.push(row.book);
+  if(row.book.startsWith('wr__') || row.book===rdSampleBook.id || window.wkShortBook?.(row.book))matches.push(row.book);
   matches.forEach(id=>rsApplyTo(id,row));
   return matches.length>0;
 }
@@ -153,6 +153,7 @@ async function rsPullChanges(run){
     data.initialPull=!result.more;
     if(!rdSave())throw Error('本机阅读记录保存失败。');
     if(updated && rdCurrentRoute==='home')rdUpdateHome(true);
+    else if(updated && rdCurrentRoute==='discover')window.wkUpdateShorts?.();
     else if(updated && ['bookmarks','workBookmarks'].includes(rdCurrentRoute))go(rdCurrentRoute);
     else if(readerMoved && rdLayout && !rdLayout.interacted){
       if(rdLayout.preview)wrOpenPreviewFromShelf(wrBook().id);

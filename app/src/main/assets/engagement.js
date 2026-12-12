@@ -1,10 +1,10 @@
 'use strict';
-function wkMeasure(kind,amount=1,source='') {
+function wkMeasure(kind,amount=1,source='',edition) {
   if (!acBase || !acSessionActive()) return;
   try {
     const key=acLocalKey('auth.outbox'), entries=acRead(key,[]);
     const version=Android.versionCode();
-    entries.push({path:'engagement',body:{event:acRandom(16),kind,amount,source,version,at:new Date().toISOString()}});
+    entries.push({path:'engagement',body:{event:acRandom(16),kind,amount,source,version,...(edition?{edition}:{}),at:new Date().toISOString()}});
     if(kind==='client_open'){
       const previous=acRead(acLocalKey('engagement.version'),null);
       if(Number.isInteger(previous) && previous<version)
@@ -16,12 +16,15 @@ function wkMeasure(kind,amount=1,source='') {
   } catch { /* Local storage may be full. Reading still works. */ }
 }
 
-let wkReadingStart=null, wkReadingTimer, wkReadingOwner;
+let wkReadingStart=null, wkReadingTimer, wkReadingOwner, wkReadingRemainder=0;
 function wkReadingPage(id) {
   clearTimeout(wkReadingTimer);
+  if(acSession!==wkReadingOwner)wkReadingRemainder=0;
   if(wkReadingStart!==null && acSession===wkReadingOwner){
-    const seconds=Math.min(60,Math.floor((performance.now()-wkReadingStart)/1000));
-    if(seconds>0)wkMeasure('read_seconds',seconds);
+    const elapsed=wkReadingRemainder+Math.min(60000,performance.now()-wkReadingStart);
+    const seconds=Math.floor(elapsed/1000);
+    wkReadingRemainder=elapsed%1000;
+    if(seconds>0){window.wkLogTime?.(seconds);wkMeasure('read_seconds',seconds);}
   }
   wkReadingStart=null;
   if(!document.hidden && ['reader','nightReader','preview'].includes(id) && acSessionActive()){

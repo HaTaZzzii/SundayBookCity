@@ -1,45 +1,108 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>周末读书官网｜阅读、听书与写作</title>
-<meta name="description" content="用周末读书在 Android 上阅读 EPUB 和 TXT、听书、写作、用 AI 自检章节，或把喜欢的作品分享给好友。查看功能截图、了解运营后台并下载 APP。">
-<link rel="canonical" href="https://aisunna.cn/"><link rel="icon" href="assets/sloth.webp" type="image/webp">
-<meta name="theme-color" content="#f8f6ef"><link rel="stylesheet" href="site.css"><script defer src="site.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>周末读书 · Android 阅读、听书与写作</title>
+<meta name="description" content="把 EPUB、TXT 收进周末读书。阅读和听书、摘录与批注、每日阅读目标、AI 写作和好友分享，下载 Android 版，查看真实界面。">
+<link rel="apple-touch-icon" href="assets/brand.png">
+<link rel="canonical" href="https://aisunna.cn/">
+<link rel="icon" href="assets/brand.png" type="image/png">
+<meta name="theme-color" content="#0e1d4c">
+<link rel="stylesheet" href="site.css?v=1.1.0">
+<link rel="stylesheet" href="trial.css?v=1.1.0">
+<script defer src="site.js?v=1.1.0"></script>
+<script defer src="trial-books.js?v=1.1.0"></script>
+<script defer src="trial.js?v=1.1.0"></script>
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
-<header><div class="wrap bar">
-<a class="brand" href="#main"><img src="assets/sloth.webp" alt="" width="38" height="36">周末读书</a>
-<nav aria-label="主要导航"><a href="#features">APP 功能</a><a href="#operations">运营后台</a></nav>
-<a class="button small" href="https://api.aisunna.cn/api/app/download">下载 APP</a></div></header>
-<main id="main">
-<section class="hero wrap" aria-labelledby="hero-title"><div class="intro">
-<p class="platform"><span aria-hidden="true"></span>Android 阅读与写作应用</p>
-<h1 id="hero-title">读一本书，<br>也写一本书。</h1>
-<p class="lead">把 EPUB 和 TXT 收进书架，随时接着读。写下自己的章节，也可以戴上耳机，听听故事读起来是什么样子。</p>
-<div class="hero-actions"><a class="button" href="https://api.aisunna.cn/api/app/download"><i class="download" aria-hidden="true"></i>下载 Android 版</a><a class="secondary" href="#features">看功能截图 <span aria-hidden="true">↓</span></a></div>
-<p class="compat">v1.0.10 · 全新墨蓝书房界面 · Android 8.0 及以上</p></div>
-<div class="still-life" role="img" aria-label="山水封面的《山窗来信》和手机上的周末读书书架">
-<div class="halo"></div><div class="ground"></div><div class="book-shadow"></div>
-<div class="hardback" aria-hidden="true"><img src="assets/cover.webp" alt=""><div class="jacket"><b>山窗来信</b><small>沈青　著</small></div></div>
-<div class="phone hero-phone"><img src="assets/shelf-1.0.10.webp" width="390" height="844" alt="" fetchpriority="high"></div>
+<a class="skip" href="#trial">跳到正文</a>
+<div class="night">
+<header class="wrap bar">
+  <a class="brand" href="/"><img src="assets/brand.png" alt="" width="40" height="40">周末读书</a>
+  <nav aria-label="主要导航"><a href="#features">功能体验</a><a href="#faq">使用指南</a><a href="#operations">运营后台</a></nav>
+  <a class="small" href="https://api.aisunna.cn/api/app/download">下载 APP</a>
+</header>
+<div id="main" class="hero wrap">
+  <div class="intro">
+    <h1>今晚，<br>再读一页。</h1>
+    <p class="lead">把喜欢的书收进口袋，读累了就听一会儿。<br>有了灵感，翻开自己的下一章。</p>
+    <div class="hero-actions">
+      <a class="button" href="https://api.aisunna.cn/api/app/download"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>下载 Android 版</a>
+      <button class="qr" hidden type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zm11 0h3v3h4m-7 4h3m4-7v.5m0 6.5v-.5"/></svg>扫码下载</button>
+      <a class="read-online" href="#trial">在线试读</a>
+    </div>
+    <p class="compat">v1.1.0　适用于 Android 8.0 及以上版本</p>
+  </div>
+  <a class="phone" href="#features" aria-label="浏览周末读书功能截图">
+    <img src="assets/shelf-1.1.0.webp" width="780" height="1688" fetchpriority="high" alt="周末读书新版书架，展示续读、听书和藏书筛选">
+  </a>
+</div>
+</div>
+<main>
+<section id="trial" class="wrap trial" aria-label="在线试读"></section>
+<section class="gallery" id="features" aria-labelledby="gallery-title"><div class="wrap">
+  <div class="section-top"><h2 id="gallery-title">打开你的周末书房</h2><p>v1.1.0 实际界面，内容为演示数据</p></div>
+  <div class="tabs" aria-label="应用界面"><a href="#shelf">我的书架</a><a href="#discover">周末选读</a><a href="#listen">阅读听书</a><a href="#notes">摘录批注</a><a href="#calendar">阅读日历</a><a href="#check">创作台</a><a href="#share">好友</a><a href="#profile">我的书房</a></div>
+  <div class="panels">
+    <article class="feature" id="shelf">
+      <div class="copy"><h3>从上次停下的地方，<br>接着读。</h3><p>导入 TXT 或文字版 EPUB。切到列表看进度，切回封面找熟悉的那一本。</p><ul><li>从书架一键进入阅读或听书。</li><li>用「在读」「未读」「读完」筛选，按自己的习惯整理书单。</li></ul></div>
+      <figure><a class="shot" href="assets/shelf-1.1.0.webp"><img src="assets/shelf-1.1.0.webp" alt="书架展示续读、今日阅读进度和多本封面" width="780" height="1688" loading="lazy"></a><figcaption>我的书架<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="discover">
+      <div class="copy"><h3>一趟渡船的时间，<br>刚好读完一篇。</h3><p>打开《末班渡船》《山窗来信》或《钟表铺的雨》。三篇短故事随应用一起下载，没网也能读。</p><ul><li>从编辑来信里发现新读法，给自己一个阅读挑战。</li><li>遇到喜欢的写作题目，带着提示直接新建作品。</li></ul></div>
+      <figure><a class="shot" href="assets/discover-1.1.0.webp"><img src="assets/discover-1.1.0.webp" alt="周末选读展示内置短篇、编辑来信和写作灵感" width="780" height="1688" loading="lazy"></a><figcaption>周末选读<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="listen">
+      <div class="copy"><h3>眼睛休息一下，<br>耳朵接上这一句。</h3><p>调节字号、行距与纸张颜色，或戴上耳机，从屏幕上读到的地方开始听。</p><ul><li>本机离线朗读和云端音色可选，支持调速与定时停止。</li><li>全书查找可以逐条跳转，目录可筛选和倒序查看。</li></ul></div>
+      <figure><a class="shot" href="assets/listen-1.1.0.webp"><img src="assets/listen-1.1.0.webp" alt="阅读器的进度条、音频、摘录与设置入口" width="780" height="1688" loading="lazy"></a><figcaption>阅读听书<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="notes">
+      <div class="copy"><h3>那句话，<br>你当时怎么想？</h3><p>长按选取一句话，挑一种颜色，写下第一反应。下次想起它，在摘录本里搜几个字就能找回来。</p><ul><li>按书名、原文或批注检索，点一下回到书里。</li><li>摘录与批注按账号保存在本机，可手动备份和迁移。</li></ul></div>
+      <figure><a class="shot" href="assets/notes-1.1.0.webp"><img src="assets/notes-1.1.0.webp" alt="摘录本中的彩色原文标记、批注和定位入口" width="780" height="1688" loading="lazy"></a><figcaption>摘录批注<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="calendar">
+      <div class="copy"><h3>每天读一点，<br>看看一个月的变化。</h3><p>定一个容易开始的目标。打开日历，看看哪一天读得最久，这个月有多少天做到了。</p><ul><li>按本机日期记录前台阅读、听书和书稿预览时长。</li><li>调整每日目标，保留以前的达标记录。</li></ul></div>
+      <figure><a class="shot" href="assets/calendar-1.1.0.webp"><img src="assets/calendar-1.1.0.webp" alt="阅读日历的目标、阅读天数、每日时长与达标天数" width="780" height="1688" loading="lazy"></a><figcaption>阅读日历<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="check">
+      <div class="copy"><h3>把脑海里那一幕，<br>写成第一章。</h3><p>从新建作品到分章写作，设定全书字数目标。在预览里听一遍，停在读起来不顺的句子上，回到原文修改。</p><ul><li>查找替换、AI 润色与章节自检，保留修改的决定权。</li><li>导出 EPUB 或 TXT，也可以备份作品集。</li></ul></div>
+      <figure><a class="shot" href="assets/check-1.1.0.webp"><img src="assets/check-1.1.0.webp" alt="创作台的最近写作、书稿检索和字数目标" width="780" height="1688" loading="lazy"></a><figcaption>创作台<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="share">
+      <div class="copy"><h3>碰到好书，<br>发给懂它的人。</h3><p>按账号找到好友，聊聊刚读完的一章。选一本有权分享的书，或把自己的书稿发给第一位读者。</p><ul><li>筛出未读会话和本次登录还没发完的草稿。</li><li>在聊天里找消息、图书和附件，返回原来的对话位置。</li></ul></div>
+      <figure><a class="shot" href="assets/share-1.1.0.webp"><img src="assets/share-1.1.0.webp" alt="好友会话中的未读标记和草稿预览" width="780" height="1688" loading="lazy"></a><figcaption>好友<span>点击放大</span></figcaption></figure>
+    </article>
+    <article class="feature" id="profile">
+      <div class="copy"><h3>藏书和作品，<br>都在这里。</h3><p>回看读书摘录、管理资料和作品备份。换设备前，可以先确认哪些内容已保存到云端。</p><ul><li>修改头像和展示名称，管理本机存储。</li><li>查看消息与版本更新，追踪反馈处理进度。</li></ul></div>
+      <figure><a class="shot" href="assets/profile-1.1.0.webp"><img src="assets/profile-1.1.0.webp" alt="个人书房的阅读统计和资料管理入口" width="780" height="1688" loading="lazy"></a><figcaption>我的书房<span>点击放大</span></figcaption></figure>
+    </article>
+  </div>
 </div></section>
-<section class="gallery" id="features" aria-labelledby="feature-title"><div class="wrap">
-<div class="section-top"><h2 id="feature-title">打开你的周末书房</h2><p>v1.0.10 实际界面，书籍、作品与好友为演示数据。</p></div>
-<div class="tabs" aria-label="功能截图"><a href="#shelf">我的书架</a><a href="#listen">阅读与听书</a><a href="#check">写作与 AI</a><a href="#share">好友与赠书</a><a href="#profile">个人中心</a></div>
-<div class="panels">
-<article class="feature" id="shelf"><div class="copy"><h3>下一次打开，<br>从上次那一页开始。</h3><p>导入本机的 EPUB 或 TXT，封面、章节和阅读进度都在自己的书架上。</p><ul><li>在目录和书签间跳转，回到想重读的段落。</li><li>调整字号、行距和主题，找到舒服的阅读方式。</li><li>登录后可从云端藏书取回已同步的图书。</li></ul></div><figure><a class="shot" href="assets/shelf-1.0.10.webp"><img src="assets/shelf-1.0.10.webp" alt="我的书架显示正在阅读的书、进度及三本藏书" width="390" height="844" loading="lazy"></a><figcaption>我的书架 <span>点图放大</span></figcaption></figure></article>
-<article class="feature" id="listen"><div class="copy"><h3>听别人写的书，<br>也听自己的初稿。</h3><p>在阅读页或作品预览里开启听书，当前朗读的句子会高亮显示。听到不顺的地方，可以暂停，回到原文修改。</p><ul><li>选择云端播讲人，也可使用本机离线朗读。</li><li>按喜好调整倍速，前后切换句子。</li><li>从作品预览回到编辑器，继续打磨章节。</li></ul></div><figure><a class="shot" href="assets/listen-1.0.10.webp"><img src="assets/listen-1.0.10.webp" alt="阅读页展示正文、阅读进度，以及目录、书签、听书和设置入口" width="390" height="844" loading="lazy"></a><figcaption>阅读与听书入口 <span>点图放大</span></figcaption></figure></article>
-<article class="feature" id="check"><div class="copy"><h3>写完一章，<br>再读细一点。</h3><p>按章节组织自己的作品，用 AI 自检找出值得复核的段落。每条建议都附上原文和理由，由你决定怎么改。</p><ul><li>检查重复、节奏和时间线，定位到原文再修改。</li><li>在编辑器中润色选段，为作品生成封面或人物图。</li><li>用读者视角预览，完成后导出 EPUB。</li></ul></div><figure><a class="shot" href="assets/check-1.0.10.webp"><img src="assets/check-1.0.10.webp" alt="创作手记显示最近写作、作品列表、新建作品及作品备份入口" width="390" height="844" loading="lazy"></a><figcaption>创作手记 <span>点图放大</span></figcaption></figure></article>
-<article class="feature" id="share"><div class="copy"><h3>把喜欢的书，<br>送到好友手边。</h3><p>从书架或作品列表选一本书，发进好友对话。书名、作者和封面集中在一张书籍卡片上。</p><ul><li>按账号添加好友，在对话里交换阅读感想。</li><li>收到书后可加入书架，也可保存文件。</li><li>遇到骚扰，可以屏蔽好友或举报具体消息。</li></ul></div><figure><a class="shot" href="assets/share-1.0.10.webp"><img src="assets/share-1.0.10.webp" alt="好友页展示聊天消息、未读提示与我的好友入口" width="390" height="844" loading="lazy"></a><figcaption>好友消息 <span>点图放大</span></figcaption></figure></article>
-<article class="feature" id="profile"><div class="copy"><h3>阅读与创作，<br>都有自己的记录。</h3><p>从个人中心查看藏书与作品数量，管理资料、消息和本机存储。</p><ul><li>查看消息通知，管理账号与个人资料。</li><li>整理本机存储，备份自己的作品。</li><li>提交意见反馈，检查 APP 新版本。</li></ul></div><figure><a class="shot" href="assets/profile-1.0.10.webp"><img src="assets/profile-1.0.10.webp" alt="个人中心展示账号、藏书与作品统计，以及消息、存储和备份入口" width="390" height="844" loading="lazy"></a><figcaption>个人中心 <span>点图放大</span></figcaption></figure></article>
-</div></div></section>
-<section class="ops wrap" id="operations" aria-labelledby="ops-title"><div class="ops-text"><h2 id="ops-title">周末读书运营后台</h2><p>读者在 APP 里看书、创作和提交反馈，运营人员在这里处理工单、管理授权书目，维护服务。</p>
-<dl><div><dt>读者与客服</dt><dd>跟进反馈、回复读者，按工单排查账号问题与举报。</dd></div><div><dt>书库与模型</dt><dd>核验书目授权、分批推送图书，查看 AI 和听书用量，调整配额。</dd></div><div><dt>发布与维护</dt><dd>发布公告和升级提醒，查看留存、服务告警、备份与恢复演练记录。</dd></div></dl>
-<a class="under" href="https://admin.aisunna.cn/admin">运营人员登录 <span aria-hidden="true">↗</span></a></div>
-<figure><a class="dashboard" href="assets/console.webp"><img src="assets/console.webp" alt="周末读书运营概览，包括功能导航、活跃用户、今日运营与待办" width="1600" height="1076" loading="lazy"></a><figcaption>运营概览（演示数据）<span>点图放大</span></figcaption></figure></section>
+<section id="faq" class="wrap faq" aria-labelledby="faq-title">
+  <div><h2 id="faq-title">使用指南</h2><p>安装和换机前，先了解书房里的资料存在哪里。</p></div>
+  <div>
+    <details open><summary>如何安装或更新？</summary><p>用 Android 手机浏览器<a href="https://api.aisunna.cn/api/app/download">下载 APK</a> 并按系统提示安装。已安装官网 1.0.10 版的用户可直接覆盖升级。首次使用请注册并妥善保管恢复码。</p></details>
+    <details><summary>可以读哪些格式的书？</summary><p>从书架右上角的加号导入 TXT（最大 16 MiB）或无加密的文字版 EPUB（最大 48 MiB）。导入后即可在本机阅读。</p></details>
+    <details><summary>哪些资料可以换机同步？</summary><p>联网账号可同步书稿、阅读进度与书签。导入的图书默认归档至系统书库，运营人员可查看和下载。在「书架 → 云端 → 同步设置」可以暂停后续上传。已经归档的文件会保留。</p><p>书单、读完状态、摘录批注和阅读日历可从「我的 → 阅读资料备份」导出，在新设备手动合并。备份不含图书文件、作品和写作目标，作品请单独备份。</p></details>
+    <details><summary>听书和 AI 需要联网吗？</summary><p>已安装离线中文语音包时可使用本机朗读。选择云端音色会按句发送正文，AI 辅助会发送本次任务所需的内容。云端功能需要联网，并受服务配额限制。</p></details>
+  </div>
+</section>
+<section id="operations" class="ops" aria-labelledby="ops-title"><div class="wrap">
+  <div class="ops-copy">
+    <h2 id="ops-title">运营工作台</h2><p>为读者安排下一期选读，从后台查看内容打开和跳转情况，跟进反馈与服务状态。</p>
+    <a class="under" href="https://admin.aisunna.cn/admin">运营人员登录 <span aria-hidden="true">↗</span></a>
+  </div>
+  <div class="dashboards">
+    <figure><a class="dashboard" href="assets/console-1.1.0.webp"><img src="assets/console-1.1.0.webp" width="1450" height="940" alt="运营概览中的活跃趋势和待办事项" loading="lazy"></a><figcaption>运营概览（示例数据）<span>点击放大</span></figcaption></figure>
+    <figure><a class="dashboard" href="assets/editions-1.1.0.webp"><img src="assets/editions-1.1.0.webp" width="1450" height="940" alt="周末选读的排期、编辑与统计" loading="lazy"></a><figcaption>选读管理（示例数据）<span>点击放大</span></figcaption></figure>
+  </div>
+</div></section>
 </main>
-<footer><div class="wrap"><a class="brand" href="#main"><img src="assets/sloth.webp" width="32" height="30" alt="">周末读书</a><a href="https://api.aisunna.cn/api/app/download">下载 Android 版</a><a href="#main">回到顶部 ↑</a></div></footer>
+<footer><div class="wrap">
+  <a class="brand" href="#main"><img src="assets/brand.png" width="32" height="32" alt="">周末读书</a>
+  <a href="https://api.aisunna.cn/api/app/download">下载 Android 版</a><a href="#main">回到顶部 ↑</a>
+</div></footer>
 <dialog id="viewer" aria-label="查看功能截图"><button type="button" aria-label="关闭大图">×</button><img alt=""><p></p></dialog>
+<dialog id="qr-view" aria-labelledby="qr-title"><button type="button" aria-label="关闭二维码">×</button><p id="qr-title">用 Android 手机扫码下载</p><img src="assets/download.png" alt="官网 Android 安装包下载二维码" width="248" height="248"><a href="https://api.aisunna.cn/api/app/download">直接下载 APK</a></dialog>
 </body></html>

@@ -5,8 +5,8 @@
   min-height: 9em;
   padding-left: var(--we-gutter);
   font: 400 var(--we-font-size, 18px)/var(--we-leading, 1.85) var(--wr-serif, serif);
-  color: var(--we-ink, #364846);
-  caret-color: var(--ink);
+  color: var(--we-ink, #162440);
+  caret-color: var(--desk-accent);
   text-indent: var(--we-indent, 2em);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -14,8 +14,8 @@
   outline: none;
 }
 .wrSurface > div, .wrSurface > p { position: relative; margin: 0; counter-increment: wrParagraph; }
-.wrSurface::highlight(wk-edit-sentence) {background:#f1dca6;color:#273d36}
-.wrSurface > .wrEditParagraph {background:#f6e9c6}
+.wrSurface::highlight(wk-edit-sentence) {background:#a1efd9;color:#133447}
+.wrSurface > .wrEditParagraph {background:#daf6ef}
 .wrDesk[data-numbers="true"] .wrSurface { --we-gutter: 3.5ch; }
 .wrSurface[data-first-inline="true"] { counter-reset: wrParagraph 1; }
 .wrDesk[data-numbers="true"] .wrSurface > div::before,
@@ -32,7 +32,8 @@
   font-variant-numeric: tabular-nums;
   line-height: calc(var(--we-font-size, 18px) * var(--we-leading, 1.85));
   text-indent: 0;
-  color: #6c7872;
+  white-space: nowrap;
+  color: #63718c;
   user-select: none;
   pointer-events: none;
 }
@@ -44,6 +45,6 @@
   position: absolute;
   top: 0;
   left: var(--we-gutter);
-  color: #707b75;
+  color: #657593;
   pointer-events: none;
 }

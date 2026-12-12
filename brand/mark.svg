@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>周末读书 · 翻页之帆</title>
+  <defs>
+    <linearGradient id="blue" x1="0.35" y1="0" x2="0.65" y2="1">
+      <stop stop-color="#416BFF"/>
+      <stop offset="1" stop-color="#2030C0"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="23" fill="url(#blue)"/>
+  <path fill="#FFD181" d="M24 25a9 9 0 1 1 18 0a9 9 0 1 1 -18 0"/>
+  <path fill="#61EDCF" d="M51 61Q48 32 69 17Q72 15 72 18V41Q59 46 51 61Z"/>
+  <path fill="#FFFFFF" d="M15 40Q15 37 18 37C38 40 47.5 53 47.5 73V82Q36 74 18 72Q15 72 15 68Z M52.5 76Q52.5 51 82 44Q85 43 85 46L85 68Q85 72 82 72Q64 74 52.5 82Z"/>
+</svg>

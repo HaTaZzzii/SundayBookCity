@@ -9,16 +9,16 @@ dialog.wkAiSheet {
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--paper);
-  color: var(--ink);
-  border: 1px solid var(--line);
+  background: #fff;
+  color: #14213d;
+  border: 1px solid #dce4ef;
   border-bottom: 0;
-  border-radius: 18px 18px 0 0;
-  box-shadow: 0 -8px 40px #17272120;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -8px 40px #14213d24;
 }
-dialog.wkAiSheet::backdrop { background: rgb(27 40 37 / 36%); }
+dialog.wkAiSheet::backdrop { background: #0c193771; }
 dialog.wkAiSheet :is(button, input, select, textarea):focus-visible {
-  outline: 2px solid #55776d;
+  outline: 2px solid #365beb;
   outline-offset: 2px;
 }
 
@@ -28,44 +28,46 @@ dialog.wkAiSheet :is(button, input, select, textarea):focus-visible {
   align-items:center;
   text-align:center;
   padding:clamp(8px,3vh,26px) 12px 16px;
-  color:#284e55;
+  color:#14213d;
 }
-.wkAiBook {display:block;width:clamp(112px,19vh,154px);height:auto;margin-bottom:10px}
-.wkAiLoading strong {font:600 1.12rem/1.5 var(--serif)}
-.wkAiLoading small {margin-top:4px;color:#586e66;font:400 .82rem/1.55 var(--sans)}
+.wkAiBook {display:block;width:clamp(68px,12vh,90px);height:auto;margin-bottom:16px}
+.wkAiLoading strong {font:600 1.12rem/1.5 var(--sans)}
+.wkAiLoading small {margin-top:4px;color:#566780;font:400 .82rem/1.55 var(--sans)}
 .wkAiSheet .wkAiCancel {
   display:block;margin:0 auto;padding:0 22px;min-height:44px;
-  background:none;color:#386055;border:1px solid #bbcfc5;
+  background:none;color:#3153da;border:1px solid #c4d2ec;
   border-radius:9px;font:500 .875rem var(--sans)
 }
-.wkAiReader {transform-origin:80px 63px}
-.wkAiLeaf {transform-origin:80px 69px}
-.wkAiGlint {transform-box:fill-box;transform-origin:center}
 @media (prefers-reduced-motion:no-preference) {
-  .wkAiReader {animation:wkAiNod 3.6s ease-in-out infinite}
-  .wkAiLeaf {animation:wkAiFlip 1.8s linear infinite}
-  .wkAiGlint {animation:wkAiShine 1.8s ease-in-out infinite}
-  .wkAiGlint + .wkAiGlint {animation-delay:-.9s}
-  @keyframes wkAiNod {
-    0%,100% {transform:rotate(-4deg)}
-    50% {transform:translateY(2px) rotate(4deg)}
+  .wkAiSun {transform-origin:33px 25px;animation:wkAiRise 2.4s ease-in-out infinite}
+  .wkAiLeaf {transform-origin:51px 61px;animation:wkAiTurn 2.4s ease-in-out infinite}
+  @keyframes wkAiRise {
+    0%,100% {transform:none}
+    45% {transform:translateY(-4px) scale(.87)}
   }
-  /* The spine stays fixed as the page rises toward the reader, then settles. */
-  @keyframes wkAiFlip {
-    0%,12% {transform:scaleX(1) skewY(0deg)}
-    26% {transform:scaleX(.87) skewY(-8deg)}
-    42% {transform:scaleX(.4) skewY(-21deg)}
-    52% {transform:scaleX(0) skewY(-23deg)}
-    62% {transform:scaleX(-.4) skewY(-21deg)}
-    78% {transform:scaleX(-.87) skewY(-8deg)}
-    92%,100% {transform:scaleX(-1) skewY(0deg)}
-  }
-  @keyframes wkAiShine {
-    0%,100% {opacity:.38;transform:scale(.68)}
-    50% {opacity:1;transform:scale(1)}
+  @keyframes wkAiTurn {
+    0%,100% {transform:none}
+    45% {transform:rotate(-14deg) scaleX(.8)}
   }
 }
 @media (max-height:460px) {
   .wkAiLoading {padding:4px 0 8px}
-  .wkAiBook {width:84px;margin-bottom:3px}
+  .wkAiBook {width:56px;margin-bottom:8px}
 }
+.wkAiSheet h2 {display:flex;align-items:center;gap:9px}
+.wkAiSheet h2 svg {color:#365beb;width:22px;height:22px}
+.wkPromptChips {display:flex;flex-wrap:wrap;margin:3px 0 4px;gap:2px 6px}
+.wkAiSheet .wkPromptChips button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  isolation:isolate;
+  min-height:44px;
+  padding:0 10px;
+  font:500 .8rem/1.5 var(--sans);
+  color:#3153da;
+  border:none;
+  background:transparent;
+}
+.wkPromptChips button::before {content:'';position:absolute;inset:6px 0;background:#e9efff;z-index:-1;border-radius:10px}

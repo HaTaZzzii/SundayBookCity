@@ -1,52 +1,52 @@
-.wrDesk .wkTextOpen{color:#285a4e;font-weight:700;white-space:nowrap}
+.wrDesk .wkTextOpen{color:white;background:#365beb;padding-inline:12px;font-weight:700;white-space:nowrap}
 .wkTextSheet section{padding:0 clamp(16px,4.8vw,26px) max(18px,env(safe-area-inset-bottom))}
 .wkTextSheet header,.wkPart,#wk-text-saved{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .wkTextSheet header{min-height:58px}
-.wkTextSheet h2{margin:0;font:600 1.35rem/1.4 var(--serif)}
-.wkTextSheet button,#wk-text-saved button{min-height:44px;font:600 .875rem var(--sans);border:0;background:transparent;color:#355a4f;padding:0 10px}
+.wkTextSheet h2{margin:0;font:650 1.22rem/1.4 var(--sans)}
+.wkTextSheet button,#wk-text-saved button{min-height:44px;font:600 .875rem var(--sans);border:0;background:transparent;color:#3153da;padding:0 10px}
 .wkTextSheet button:disabled{opacity:.55}
-.wkTextTabs{display:flex;gap:3px;background:#eeeFE8;padding:3px;border-radius:10px}
+.wkTextTabs{display:flex;gap:3px;background:#e9efff;padding:3px;border-radius:10px}
 .wkTextTabs button{flex:1;padding:0 3px;border-radius:8px}
-.wkTextTabs button[aria-pressed="true"]{background:#fffdf7;box-shadow:0 1px 4px #273f381f;color:#234b41}
+.wkTextTabs button[aria-pressed="true"]{background:#fff;box-shadow:0 1px 4px #13224618;color:#223fba}
 .wkTextContent{padding-top:12px;overflow-wrap:anywhere}
 .wkTextContent h3,.wkTextContent label{font:600 .875rem var(--sans);margin:12px 0 8px;display:block}
 .wkTextContent p,.wkTextContent blockquote,.wkTextResult{color:var(--desk-ink);font-size:.9375rem;line-height:1.6}
-.wkTextContent blockquote,.wkTextResult{margin:8px 0 14px;border-inline-start:3px solid #b7aa85;background:#f0f0e8;padding:10px 13px;white-space:pre-wrap}
+.wkTextContent blockquote,.wkTextResult{margin:8px 0 14px;border-inline-start:3px solid #8199fa;background:#f0f4ff;padding:10px 13px;white-space:pre-wrap}
 .wkTextContent blockquote{max-height:9em;overflow:auto}
 .wkTextContent p,.wkTextContent ol{margin:6px 0 12px}
-.wkTextContent .wkTextPrimary{width:100%;border-radius:9px;background:#2e564c;color:#fff;margin-top:4px}
+.wkTextContent .wkTextPrimary{width:100%;border-radius:9px;background:#365beb;color:#fff;margin-top:4px}
 .wkTextContent .wkKindTrigger{
   display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:0 14px;
-  border:1px solid var(--desk-rule);border-radius:10px;background:#fdfcf7;color:var(--desk-ink);
+  border:1px solid var(--desk-rule);border-radius:10px;background:#f5f7fc;color:var(--desk-ink);
 }
 .wkKindTrigger span,.wkPromptBox label{font:600 .84rem/1.4 var(--sans)}
 .wkKindTrigger strong{margin-inline-start:auto;font-size:.94rem;font-weight:550}
 .wkKindTrigger svg{color:var(--desk-muted);flex:none}
-.wkPromptBox{margin:10px 0 0;padding:12px 14px 10px;border-radius:10px;background:#fdfcf7;border:1px solid var(--desk-rule)}
+.wkPromptBox{margin:10px 0 0;padding:12px 14px 10px;border-radius:10px;background:#f5f7fc;border:1px solid var(--desk-rule)}
 .wkTextContent .wkPromptBox label{margin:0 0 6px}
-.wkPromptBox:focus-within{border-color:#57786a;box-shadow:0 0 0 1px #57786a}
+.wkPromptBox:focus-within{border-color:#365beb;box-shadow:0 0 0 1px #365beb}
 .wkPromptBox textarea{
   display:block;width:100%;min-height:62px;padding:0;border:none;resize:none;outline:none;
   background:transparent;color:var(--desk-ink);font:400 1rem/1.55 var(--sans);
 }
 .wkAiSheet .wkPromptBox textarea:focus-visible{outline:none}
-.wkPromptBox textarea::placeholder{color:#67776f}
+.wkPromptBox textarea::placeholder{color:#606d81}
 .wkTextContent .wkPromptPrivacy{margin:8px 2px 10px}
 .wkTextContent .wkSub,.wkIssues p{color:var(--desk-muted);font-size:.8125rem}
-.wkTextContent .wkTextNotice{color:#833e26}
+.wkTextContent .wkTextNotice{color:#a32d41}
 .wkPart{border-bottom:1px solid var(--desk-rule)}
 .wkPart button{padding:0 4px}
 .wkIssues{list-style:none;padding:0}
 .wkIssues li{padding-block:10px;border-top:1px solid var(--desk-rule)}
 .wkIssues li>*{display:block}
 .wkIssues ins,.wkIssues del{font-size:.9375rem;line-height:1.65;white-space:pre-wrap}
-.wkIssues del{color:#766151}.wkIssues ins{color:#28574c}
+.wkIssues del{color:#b52e41}.wkIssues ins{color:#146858}
 .wkIssues button{padding:0 5px;margin-left:auto}
-#wk-text-saved{padding:0 16px;font-size:.8125rem;background:#e6eee5;color:#2a4e44}
-@media(max-width:430px){.wrDeskFoot:has(.wkTextOpen){gap:2px;padding-inline:8px}.wrDeskFoot:has(.wkTextOpen) .wrDeskLayoutOpen{padding-inline:6px}.wrDeskFoot:has(.wkTextOpen) .wrDeskStatus{gap:0 4px}}
+#wk-text-saved{padding:0 16px;font-size:.8125rem;background:#d8f7ef;color:#145846}
+
 .wkTextContent .wkCheckPrevious{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;line-height:1.5}
-.wkCheckPrevious input{width:18px;height:18px;flex:none;accent-color:#2e564c;margin:0}
+.wkCheckPrevious input{width:18px;height:18px;flex:none;accent-color:#365beb;margin:0}
 .wkCheckList strong{color:var(--desk-ink);font-size:.875rem}
 .wkCheckList .wkCheckReason{color:var(--desk-ink);font-size:.9375rem}
 .wkTextContent .wkCheckReset{width:100%;border:1px solid var(--desk-rule);border-radius:9px}
-@media(max-width:374px){.wkTextTabs{display:grid;grid-template-columns:repeat(2,1fr)}}
+@media(max-width:430px){.wkTextTabs{display:grid;grid-template-columns:repeat(2,1fr)}}

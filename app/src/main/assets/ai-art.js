@@ -63,7 +63,7 @@ function wkArtPaint(view) {
   const selected = gallery.find(item => item.id === view.selected);
   const photo = selected?.image || view.image;
   const caption = selected?.prompt || view.imagePrompt;
-  const header = `<header class="wkArtHead"><h2 id="wk-art-title">${character ? '人物图' : 'AI 生成封面'}</h2>
+  const header = `<header class="wkArtHead"><h2 id="wk-art-title">${wkSpark()}${character ? '人物图' : 'AI 生成封面'}</h2>
     <button autofocus type="button" class="wkArtClose" onclick="wkArtClose()" aria-label="关闭">关闭</button></header>`;
   if (view.request) {
     view.dialog.innerHTML = header + '<div class="wkArtContent">'+wkAiLoading(view.kind)+
@@ -75,6 +75,7 @@ function wkArtPaint(view) {
     ${canGenerate ? `<form onsubmit="event.preventDefault();wkArtGenerate()">
       <label for="wk-art-prompt">${character ? '人物描述' : '封面描述'}</label>
       <textarea id="wk-art-prompt" maxlength="1200" rows="3" required placeholder="${character ? '外貌、衣着、神情与画风' : '画面主体、色调与画风'}" oninput="wkArt.prompt=this.value">${wrEsc(view.prompt)}</textarea>
+      ${wkPromptChips('wk-art-prompt')}
       <div class="wkArtGenerateRow"><small>仅将这段描述发给豆包</small>
       <button class="secondary" type="submit">${photo ? '再生成一张' : '生成预览'}</button></div></form>` : ''}
     <p class="wkArtNotice" role="status">${wrEsc(view.message)}</p>

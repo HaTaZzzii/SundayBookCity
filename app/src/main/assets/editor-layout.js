@@ -165,3 +165,122 @@ function wrLayoutClosed(dialog) {
     if (caret.height && (caret.bottom > view.bottom || caret.top < view.top)) scroller.scrollTop += caret.top - view.top - view.height / 3;
   } else pos.field.setSelectionRange(pos.start,pos.end,pos.direction);
 }
+
+// Find operates on the exact same paragraph serialization and offsets as the
+// editor. Its state dies with the editor; queries and fragments stay on device.
+function wrFindPanel() {
+  return `<dialog id="wr-find" class="wrPanel" aria-labelledby="wr-find-title">
+    <form onsubmit="event.preventDefault();wrFindStep(1)">
+      <header><h2 id="wr-find-title">查找与替换</h2>${wrBtn('listenClose','关闭',"this.closest('dialog').close()")}</header>
+      <input id="wr-needle" aria-label="查找本章正文" type="search" autofocus placeholder="查找本章正文，区分大小写" maxlength="200" autocomplete="off" oninput="wrFindUpdate()">
+      <div class="wrFindNav"><span id="wr-match" role="status"></span>
+        <button type="button" onclick="wrFindStep(-1)">上一处</button>
+        <button type="submit">下一处</button>
+        <button type="button" onclick="wrFindApply('locate')">定位</button>
+      </div>
+      <div id="wr-find-preview"></div>
+      <input id="wr-replacement" aria-label="替换为" placeholder="替换为，留空即删除" maxlength="500" autocomplete="off" oninput="wrFindControls()">
+      <div class="wrPair">
+        ${wrAction('替换此处',"wrFindApply('one')",'','secondary')}
+        ${wrAction('全部替换',"wrFindApply('all')")}
+      </div>
+    </form>
+  </dialog>`;
+}
+function wrOpenFind(button) {
+  const dialog = document.getElementById('wr-find'), field = document.getElementById('wr-text');
+  if (!field || !dialog || current !== 'editor' || dialog.open) return;
+  const body = wrSurfaceText(field), range = button.editPosition?.range;
+  let from = 0;
+  if (range && field.contains(range.commonAncestorContainer)) {
+    from = wkTextOffset(field,range.startContainer,range.startOffset);
+    const selected = body.slice(from,wkTextOffset(field,range.endContainer,range.endOffset));
+    if (selected && !selected.includes('\n') && selected.length <= 200) document.getElementById('wr-needle').value = selected;
+  }
+  button.editPosition = null;
+  dialog.findState = {body, field, owner:wrOwnerKey, chapter:wrChapterId};
+  wrFindUpdate(from);
+  dialog.showModal();
+}
+function wrFindUpdate(from=0) {
+  const s = document.getElementById('wr-find').findState;
+  s.key = document.getElementById('wr-needle').value;
+  // Keep one offset per 256 matches, even if an entire long chapter repeats
+  // a single character. Resolve the current match from the closest checkpoint.
+  s.checkpoints = [];
+  s.total = 0;
+  s.index = 0;
+  if (s.key) {
+    for (let at = s.body.indexOf(s.key); at >= 0; at = s.body.indexOf(s.key,at+s.key.length)) {
+      if (s.total % 256 === 0) s.checkpoints.push(at);
+      if (at < from) s.index++;
+      s.last = at;
+      s.total++;
+    }
+    if (s.index === s.total) s.index = 0;
+  }
+  wrFindStep(0);
+}
+function wrFindStep(delta) {
+  const s = document.getElementById('wr-find').findState, count = s.total;
+  if (count) s.index = (s.index + delta + count) % count;
+  document.getElementById('wr-match').textContent = count ? `${s.index+1} / ${count} 处` : s.key ? '未找到' : '本章正文';
+  let start = s.checkpoints[Math.floor(s.index/256)];
+  for (let i=0; i<s.index%256; i++) start = s.body.indexOf(s.key,start+s.key.length);
+  s.position = start;
+  const end = start + s.key.length;
+  document.getElementById('wr-find-preview').innerHTML = count ?
+    (start > 35 ? '…' : '') + wrEsc(s.body.slice(Math.max(start-35,0),start)) +
+    '<mark>' + wrEsc(s.key) + '</mark>' + wrEsc(s.body.slice(end,end+35)) +
+    (end+35 < s.body.length ? '…' : '') : '';
+  wrFindControls();
+}
+function wrFindControls() {
+  const dialog = document.getElementById('wr-find'), s = dialog.findState;
+  for (const btn of dialog.querySelectorAll('.wrFindNav button')) btn.disabled = !s.total;
+  for (const btn of dialog.querySelectorAll('.wrPair button')) {
+    btn.disabled = !s.total || document.getElementById('wr-replacement').value === s.key;
+  }
+}
+function wrFindApply(mode) {
+  const dialog = document.getElementById('wr-find'), s = dialog?.findState;
+  if (!s || !s.total || !dialog.open || current !== 'editor' || !acSessionActive() ||
+      s.owner !== acLocalKey(wrStorageKey) || s.chapter !== wrChapterId || !s.field.isConnected) return;
+  const {body, field, key} = s, all = mode === 'all';
+  const start = all ? s.checkpoints[0] : s.position, end = (all ? s.last : s.position) + key.length;
+  const value = document.getElementById('wr-replacement').value;
+  const note = message => {document.getElementById('wr-match').textContent = message;};
+  if (wrSurfaceText(field) !== body || document.getElementById('wr-needle').value !== key) {
+    note('正文已变动，请重新查找'); return;
+  }
+  if (mode === 'locate') {
+    dialog.close();
+    field.focus({preventScroll:true});
+    if (!wkTextSelect(field,start,end)) {
+      note('未能定位，请重试'); dialog.showModal(); return;
+    }
+    const scroll = field.closest('.wrDeskScroll');
+    const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    scroll.scrollTop += rect.top - scroll.getBoundingClientRect().top - scroll.clientHeight/3;
+    return;
+  }
+  if (value === key) return;
+  const count = all ? s.total : 1;
+  if (body.length + count * (value.length - key.length) > Math.max(body.length,1000000)) {
+    note('替换后过长，请缩短内容'); return;
+  }
+  if ((all || !value) && !confirm(`确认${value ? '替换' : '删除'}本章的 ${count} 处匹配内容？`)) return;
+  const original = body.slice(start,end);
+  // A single verified edit keeps native undo intact, even for replace-all.
+  const replacement = all ? original.replaceAll(key,()=>value) : value;
+  const expected = body.slice(0,start) + replacement + body.slice(end);
+  dialog.close();
+  const ok = wkTextReplace(field,start,end,replacement), after = wrSurfaceText(field);
+  if (!ok || after !== expected) {
+    if (after !== body) document.execCommand('undo');
+    note('未能准确替换，请检查原文'); dialog.showModal(); return;
+  }
+  field.wkUndo = {source:'find',start,end:start+replacement.length,original,after};
+  wkTextBanner(field,wrUnsaved ? '本机保存失败，请重试' : `已${value ? '替换' : '删除'} ${count} 处`);
+  if (!wrUnsaved) window.wkMeasure?.('replace_text');
+}

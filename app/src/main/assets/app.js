@@ -18,10 +18,10 @@ function topbar(title, back, right = '') {
 }
 
 function tabs(active) {
-    const items = [['home','library','书架'], ['studio','notebook-pen','写作'], ['friends','message-square','好友'], ['me','user-round','我的']];
+    const items = [['home','library','书架'], ['discover','compass','选读'], ['studio','notebook-pen','写作'], ['friends','message-square','好友'], ['me','user-round','我的']];
     return '<nav class="tabbar" aria-label="底部导航">' + items.map(([id, icon, title]) =>
-        '<button class="' + (id === active ? 'active' : '') + '" onclick="go(\'' + id +
-        '\')">' + ic(icon) + title + (id==='friends' ? '<small class="soTabCount" hidden></small>' : '') + '</button>').join('') + '</nav>';
+        '<button ' + (id===active?'aria-current="page" ':'') + 'class="' + (id === active ? 'active' : '') + '" onclick="go(\'' + id +
+        '\')">' + ic(icon,23) + title + (id==='friends' ? '<small class="soTabCount" hidden></small>' : '') + '</button>').join('') + '</nav>';
 }
 
 const publicPages = new Set(['splash','login','register','recover','recoveryCode']);
@@ -34,7 +34,9 @@ function go(id) {
     window.wkClosePicker?.(null,false);
     window.wkListenClose?.();
     if (previous === 'editor') window.wkAiTextLeave?.();
+    window.wkReadingPage?.(id);
     current = id;
+    if(screen.dataset) screen.dataset.page=id;
     screen.innerHTML = pages[id]();
     screen.scrollTop = 0;
     if (id === 'editor') {
@@ -44,13 +46,14 @@ function go(id) {
     if(id==='release')acCheckRelease();
     if(id==='inbox')acLoadInbox();
     if(id==='myTickets')wkLoadTickets();
-    window.wkReadingPage?.(id);
+    window.wkWeekendPage?.(id, previous);
+    window.wkBackupPageChanged?.(id);
     window.rdAfterRender?.(id);
     window.arAfterRender?.(id);
     window.soAfterRender?.(id);
     window.pfAfterRender?.(id,previous);
     window.wkArtAfterRender?.(id,previous);
-    const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight'));
+    const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight, .rdPanel.rdDark'));
     Android.setBarsDark(dark);
     acVisit(id, previous);
 }
@@ -63,13 +66,14 @@ function handleBack() {
     if (typeof rdBack === 'function' && rdBack(current)) return true;
     const back = document.querySelector('#screen .topbar .back, #screen .rdReadHead button:first-child');
     if (back) { back.click(); return true; }
-    if (current === 'friends' || current === 'me' || current === 'studio' || current === 'recoveryCode') {go('home'); return true;}
+    if (current === 'discover' || current === 'friends' || current === 'me' || current === 'studio' || current === 'recoveryCode') {go('home'); return true;}
     if (current === 'splash') {go(acSessionActive() ? 'home':'login'); return true;}
     return false;
 }
 
 // The OS can destroy this activity while its system document picker is visible.
 function capturePicker(kind) {
+    if(kind==='readingBackup')return window.wkCaptureBackup?.()||null;
     const profile = (!kind || kind === 'avatar') && window.pfCapturePicker?.();
     if (kind === 'avatar' || profile) return profile || null;
     const archive = kind !== 'cover' && window.arCapturePicker?.();
@@ -84,6 +88,7 @@ function capturePicker(kind) {
 }
 
 function resumePicker(context) {
+    if(context?.readingBackup)return window.wkResumeBackup?.(context.readingBackup)===true;
     if (context?.profile) {
         return acSessionActive() && context.profile.owner === acLocalKey('reader-profile-v1') &&
             window.pfResumePicker?.(context) === true;

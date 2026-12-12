@@ -50,7 +50,8 @@ final class LocalData {
 
     synchronized void eraseAccount(String scope) throws IOException {
         for (String key : new String[]{"manuscripts-v1","manuscripts-edit-v1","weekend.read.library.v2","writer-layout-v1",
-                "archives-v1","reader-profile-v1","auth.outbox","auth.feedback"}) {
+                "archives-v1","reader-profile-v1","auth.outbox","auth.feedback","reader-notes-v1","reading-days-v1",
+                "engagement.version","diag.sync","diag.error"}) {
             File file=record(key+":"+scope).getBaseFile();
             for (String suffix : new String[]{"",".bak",".new"})
                 java.nio.file.Files.deleteIfExists(new File(file.getPath()+suffix).toPath());

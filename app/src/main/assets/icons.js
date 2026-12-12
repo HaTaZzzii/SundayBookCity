@@ -54,3 +54,15 @@ const iconPaths = {
   "download": "<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>",
   "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>"
 };
+
+Object.assign(iconPaths, {
+  compass:'<circle cx="12" cy="12" r="9.5"/><path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2z"/>',
+  chart:'<path d="M4 20V10m8 10V4m8 16v-7" stroke-width="3.2"/>',
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
+  cloud:'<path d="M7 18.5a5 5 0 0 1-.6-9.9 6 6 0 0 1 11.7 1.7 4.1 4.1 0 0 1-.3 8.2z"/>',
+  quotes:'<path d="M4 6h6v7l-4 5H3l3-6H3V7q0-1 1-1Zm11 0h6v7l-4 5h-3l3-6h-3V7q0-1 1-1Z"/>',
+  target:'<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.1"/>',
+  bell:'<path d="M6 9a6 6 0 0 1 12 0c0 5 2.3 6.6 2.3 8H3.7C3.7 15.6 6 14 6 9Zm4 11a2.5 2.5 0 0 0 4 0"/>',
+  layers:'<path d="M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  more:'<path stroke-width="3.4" d="M5 12h.1M12 12h.1M19 12h.1"/>'
+});

@@ -35,37 +35,36 @@ function wkAiLoading(task) {
     character:['正在绘制人物图','取消后会保留你的人物描述']
   }[task];
   return `<div class="wkAiLoading" role="status" aria-atomic="true">
-    <svg class="wkAiBook" viewBox="0 0 160 124" aria-hidden="true" focusable="false">
-      <ellipse cx="80" cy="113" rx="51" ry="4" fill="#e5e5d8"/>
-      <g fill="#d29a50">
-        <path class="wkAiGlint" d="M28 27q1 9 8 10-7 1-8 10-1-9-8-10 7-1 8-10"/>
-        <path class="wkAiGlint" d="M129 12q1 7 6 8-5 1-6 8-1-7-6-8 5-1 6-8"/>
-        <circle cx="137" cy="40" r="2.3"/><circle cx="39" cy="19" r="2"/>
-      </g>
-      <g stroke="#284e55" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
-        <path fill="#cc9057" d="M35 87Q36 49 80 46T125 87Z"/>
-        <g class="wkAiReader">
-          <path fill="#d5a166" d="M42 53C42 27 57 13 80 13S118 29 118 53C118 72 103 80 80 80S42 72 42 53Z"/>
-          <path fill="#fff2d9" stroke="none" d="M49 54C49 33 66 27 80 38C94 27 111 33 111 54C111 68 93 73 80 73S49 68 49 54Z"/>
-          <path fill="#b57949" stroke="none" d="M49 55Q58 39 67 42C78 47 67 57 50 61ZM111 55Q102 39 93 42C82 47 93 57 110 61Z"/>
-          <path d="M60 48q4 5 9 0m22 0q5 5 9 0m-26 9q6 6 12 0" fill="none"/>
-          <ellipse cx="80" cy="51" rx="4.5" ry="3.3" fill="#284e55" stroke="none"/>
-        </g>
-        <path fill="#79b3af" d="M30 62Q55 59 80 73Q105 59 130 62L128 103Q102 102 84 111H76Q58 102 32 103Z"/>
-        <g stroke-width="2.2">
-          <path fill="#fff4d9" d="M36 56Q61 56 80 69Q99 56 124 56V97Q102 95 80 106Q58 95 36 97Z"/>
-          <path d="M80 69V106" fill="none"/>
-          <path d="M45 68Q59 68 71 74M45 77Q59 77 71 83M45 86Q54 86 60 88M115 68Q101 68 89 74M115 77Q101 77 89 83M115 86Q106 86 100 88" stroke="#baad8f" fill="none"/>
-          <g class="wkAiLeaf">
-            <path d="M80 69Q99 54 124 56V97Q102 95 80 106Z" fill="#fffaf0"/>
-            <path d="M115 68Q101 68 89 74M115 77Q101 77 89 83M115 86Q106 86 100 88" stroke="#b6ad94" fill="none"/>
-          </g>
-          <path d="M54 99L54 112L59 109L64 114L64 101Z" fill="#dfa052" stroke-width="1.8"/>
-        </g>
-        <path d="M30 72C19 74 21 95 33 94Q44 92 42 86L38 78Q36 72 30 72ZM130 72C141 74 139 95 127 94Q116 92 118 86L122 78Q124 72 130 72Z" fill="#d5a166"/>
-        <path d="M34 82l5-2m-3 8 5-2m85-4-5-2m3 8-5-2" stroke-width="2" fill="none"/>
-      </g>
+    <svg class="wkAiBook" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="wkAiBrand" x1="0.35" y1="0" x2="0.65" y2="1">
+          <stop stop-color="#416BFF"/>
+          <stop offset="1" stop-color="#2030C0"/>
+        </linearGradient>
+      </defs>
+      <rect width="100" height="100" rx="23" fill="url(#wkAiBrand)"/>
+      <path class="wkAiSun" fill="#FFD181" d="M24 25a9 9 0 1 1 18 0a9 9 0 1 1 -18 0"/>
+      <path class="wkAiLeaf" fill="#61EDCF" d="M51 61Q48 32 69 17Q72 15 72 18V41Q59 46 51 61Z"/>
+      <path fill="#FFFFFF" d="M15 40Q15 37 18 37C38 40 47.5 53 47.5 73V82Q36 74 18 72Q15 72 15 68Z M52.5 76Q52.5 51 82 44Q85 43 85 46L85 68Q85 72 82 72Q64 74 52.5 82Z"/>
     </svg>
     <strong>${label}</strong><small>${detail}</small>
   </div>`;
+}
+
+function wkSpark() {
+  return '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10 2Q11 10 20 12Q11 14 10 22Q9 14 1 12Q9 10 10 2M19 1Q19 5 23 5Q19 6 19 10Q18 6 14 5Q18 5 19 1"/></svg>';
+}
+// Suggestions only edit the prompt. Submission is always a separate step.
+function wkPromptChips(id) {
+  const options = id === 'wk-description' ? ['第一人称','增加对话','保留悬念','约 300 字'] : ['水彩插画','复古胶片','极简线稿','水墨留白'];
+  return `<div class="wkPromptChips">${options.map(text=>`<button type="button" onclick="wkAddPrompt('${id}',this.textContent)">${text}</button>`).join('')}</div>`;
+}
+function wkAddPrompt(id,text) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  const current = input.value.trimEnd(), next = current ? current + '，' + text : text;
+  if (next.length > input.maxLength) { input.focus(); return; }
+  if (current.split('，').includes(text)) return;
+  input.value = next;
+  input.dispatchEvent(new Event('input',{bubbles:true}));
 }

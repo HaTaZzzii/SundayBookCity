@@ -26,8 +26,8 @@ let rdOwner='',rd=null,rdQuery='',rdNotice='',rdRemoveId='';
 let rdShelfSearchCounted=false;
 let rdPending=null,rdPicking=false,rdPickOwner='',rdIssue='',rdDuplicateId='',rdLastAdded='';
 let rdCurrentRoute='',rdSearchTurn=0,rdResults=[],rdSearchPage=0,rdNeedle='',rdSearchBook='';
-let rdSearchOffset=0,rdActiveHit=null;
-let rdToolsShown=false,rdLookup=0;
+let rdSearchOffset=0,rdActiveHit=null,rdSearchBack='toc';
+let rdToolsShown=false,rdLookup=0,rdReaderBack='home';
 function rdEsc(text){return String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function rdKey(){return typeof acLocalKey==='function'?acLocalKey(rdStoreName):rdStoreName;}
 function rdFresh(){return {books:[],selected:rdSampleBook.id,positions:{},marks:{},size:19,theme:'paper',leading:1.9,filter:'全部',order:'recent'};}
@@ -44,7 +44,7 @@ function rdState(){
     for(const book of rd.books){
       if(!book.source && book.cloudArchive?.source==='push')book.source='push';
     }
-    if(!['全部','导入','收到'].includes(rd.filter))rd.filter='全部';
+    if(!['全部','导入','收到','未读','在读','读完'].includes(rd.filter))rd.filter='全部';
   }catch(e){rdReadFault=true;rdNotice='本机书架读取失败，请重新打开应用。';}
   return rd;
 }
@@ -60,17 +60,18 @@ function rdReleasePending(){
   if(staged && typeof Android!=='undefined' && Android.discardBook){try{Android.discardBook(staged.id);}catch(e){}}
 }
 function rdSwitchUser(){
+  window.rdResetNotebook?.();window.wkResetWeekend?.();
   window.wkListenClose?.();
   rdReleasePending();rdPicking=false;rdPickOwner='';rd=null;rdQuery='';rdNotice='';rdIssue='';rdDuplicateId='';rdLastAdded='';
-  rdSearchBook='';rdResults=[];rdNeedle='';rdSearchTurn++;rdLookup++;rdWorkScreen=null;rdShelfSearchCounted=false;rdActiveHit=null;rdState();window.rsSwitch?.();
+  rdSearchBook='';rdResults=[];rdNeedle='';rdSearchTurn++;rdLookup++;rdWorkScreen=null;rdReaderBack='home';rdShelfSearchCounted=false;rdActiveHit=null;rdState();window.rsSwitch?.();
 }
 const rdSettingActions={filter:'shelf_filter',order:'shelf_sort',theme:'theme_change',size:'font_change',leading:'spacing_change'};
 function rdSet(k,v,to){
   const s=rdState(),before=s[k];
   if(before!==v){
     s[k]=v;
-    if(rdSave())acUsage(rdSettingActions[k]);
-    else s[k]=before;
+    if(!rdSave())s[k]=before;
+    else if(rdSettingActions[k]){acUsage(rdSettingActions[k]);if(k==='filter')window.wkMeasure?.('shelf_filter');}
   }
   go(to);
 }
@@ -85,7 +86,7 @@ function rdEntries(){
   }
   return [...pushed,...state.books].sort((a,b)=>(b.added||0)-(a.added||0));
 }
-function rdBook(id=rdState().selected){return rdState().books.find(b=>b.id===id)||(id===rdSampleBook.id?rdSampleBook:null);}
+function rdBook(id=rdState().selected){return rdState().books.find(b=>b.id===id)||(id===rdSampleBook.id?rdSampleBook:window.wkShortBook?.(id)||null);}
 function rdCurrentBook(){return rdBook()||rdSampleBook;}
 function rdLocation(b){
   const pos=rdState().positions[b.id]||{};
@@ -122,13 +123,13 @@ function rdCover(b,cls=''){
   const original = b.kind === 'EPUB' && b.hasCover === true &&
     /^[0-9a-f]{64}$/.test(b.id) && /^[0-9a-f]{64}$/.test(rdCoverLibrary);
   const image = original ? `<img class="rdOriginalCover" src="/book-covers/${rdCoverLibrary}/${b.id}.jpg" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : '';
-  return `<div class="rdCover ${skin} ${cls} ${art?'rdIllustrated':''} ${imported?'rdImported':''}" aria-hidden="true"><div class="rdPattern" ${art?'style="background-image:url('+rdEsc(coverArt)+')"':''}><i></i><i></i><i></i><b></b></div><span class="rdCoverTitle">${rdEsc(b.title)}</span><small>${rdEsc(b.author)}</small>${image}</div>`;
+  return `<div class="rdCover ${skin} ${cls} ${art?'rdIllustrated':''} ${imported?'rdImported shade'+(parseInt(b.id.slice(2,4),16)%6):''}" aria-hidden="true"><div class="rdPattern" ${art?'style="background-image:url('+rdEsc(coverArt)+')"':''}><i></i><i></i><i></i><b></b></div><span class="rdCoverTitle">${rdEsc(b.title)}</span><small>${rdEsc(b.author)}</small>${image}</div>`;
 }
 function rdChoice(name,title,sub,act,end='chevron-right'){
   return `<button class="rdChoice" onclick="${act}"><span class="rdChoiceIcon">${ic(name,21)}</span><span class="rdChoiceText"><b>${rdEsc(title)}</b><small>${rdEsc(sub)}</small></span>${ic(end,17)}</button>`;
 }
 function rdHead(){
-  return `<header class="rdShelfHead"><div><div class="rdKicker"><span></span>周末读书</div><h1>我的书架</h1></div><div class="rdTools">${rdIco('search','搜索书架',"go('shelfSearch')")}${rdIco('plus','导入图书',"rdStartImport()", 'rdTint')}</div></header>`;
+  return `<header class="rdShelfHead"><div class="rdHeading">${acBrand('rdMark')}<h1>我的书架</h1></div><div class="rdTools">${rdIco('search','搜索书架',"go('shelfSearch')")}${rdIco('plus','导入图书',"rdStartImport()", 'rdTint')}</div></header>`;
 }
 function rdReaderId(){return rdState().theme==='dark'?'nightReader':'reader';}
 function rdWithLocation(book,location,open){
@@ -187,8 +188,8 @@ function rdStamp(layout,location,index){
   location.pivot=index-start;
   return location;
 }
-function rdOpen(id,countUsage=true){
-  if(rdActiveHit?.book!==id)rdActiveHit=null;
+function rdOpen(id,countUsage=true,listen=false){
+  rdActiveHit=null;
   if(id.startsWith('wr__')){wrOpenPreviewFromShelf(id.slice(4));return;}
   if(!rdBook(id)){
     const pushed=rdEntries().find(book=>book.id===id && book.resource);
@@ -196,49 +197,88 @@ function rdOpen(id,countUsage=true){
     return;
   }
   rdToolsShown=false;
+  if(!['reader','nightReader'].includes(rdCurrentRoute)){
+    rdReaderBack=['discover','edition','listBooks','organize','readingLog','shelfSearch','cloudShelf'].includes(rdCurrentRoute)?rdCurrentRoute:'home';
+  }
   const state=rdState();
   rdWithLocation(rdBook(id),state.positions[id],position=>{
     if(position)state.positions[id]=position;
     rdNotice='';state.selected=id;rdSave();go(rdReaderId());if(countUsage)acUsage('read_open');
+    if(listen)window.wkListenOpen?.();
   });
 }
+function rdBookKey(b){return b.cloudKey||b.id;}
+function rdStage(b){
+  if(rdState().finished?.[rdBookKey(b)])return '读完';
+  return rdState().positions[b.id]?'在读':'未读';
+}
 function rdTiles(items,empty){
-  if(!items.length)return `<div class="rdEmpty"><strong>${empty}</strong></div>`;
-  return items.map(b=>`<button type="button" class="rdTile" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${rdCover(b)}<strong>${rdEsc(b.title)}</strong><span>${rdEsc(b.author||b.kind)}</span></button>`).join('');
+  if(!items.length)return `<div class="rdEmpty">${ic('library',34)}<strong>${empty}</strong></div>`;
+  return items.map(b=>{
+    const stage=rdStage(b),progress=stage==='读完'?'已读完':stage==='在读'?rdPercent(b)+'%':b.resource?'待下载':'未读';
+    return `<div class="wkTile">
+      <button type="button" class="rdTile" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">
+        ${rdCover(b)}<strong>${rdEsc(b.title)}</strong><span>${rdEsc(b.author||b.kind)}</span>
+        <small class="wkStage" data-state="${stage}">${progress}</small>
+      </button>
+      <button class="wkMore" data-id="${rdEsc(b.id)}" aria-label="整理《${rdEsc(b.title)}》" onclick="wkOrganize(this.dataset.id)">${ic('more',18)}</button>
+    </div>`;
+  }).join('');
 }
 const rdShelfOrders = [{value:'recent',label:'上架顺序'},{value:'name',label:'书名排序'}];
 function rdPickOrder(button){
   const currentOrder=rdState().order;
   wkOpenPicker(button,'排列藏书',rdShelfOrders,currentOrder,value=>{
-    if(value!==currentOrder)rdSet('order',value,'home');
+    if(value!==currentOrder){
+      const top=document.querySelector('.rdHome').scrollTop;
+      rdSet('order',value,'home');
+      document.querySelector('.rdHome').scrollTop=top;
+    }
   });
 }
+function rdFeatured(entries){
+  const s=rdState();
+  return entries.find(b=>b.id===s.lastRead)||rdBook(s.lastRead||'')||entries.find(b=>b.id===s.selected)||entries[0]||rdSampleBook;
+}
 function rdHomeFeature(entries){
-  const s=rdState(),b=entries.find(item=>item.id===s.lastRead)||(s.lastRead===rdSampleBook.id?rdSampleBook:null)||entries.find(item=>item.id===s.selected)||entries[0]||rdSampleBook;
-  const owned=b.id!==rdSampleBook.id;
-  const hasStarted=Boolean(s.positions[b.id]);
-  const subtitle=b.resource?'书库推送 · '+b.kind:owned||hasStarted?rdSection(b,rdLocation(b).page).title:'沈青 · 山居随笔';
-  return `<div class="rdFeature"><div class="rdFeatureCopy"><div class="rdBadge"><i></i>${owned?(hasStarted?'正在读':'最近加入'):'免费样书'}</div><h2>${rdEsc(b.title)}</h2><p>${rdEsc(subtitle)}</p><button class="rdContinue" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${hasStarted?'继续阅读':owned?'开始阅读':'打开示例书'}${ic('arrow-right',15)}</button></div><div class="rdHeroArt">${rdCover(b,'rdHeroCover')}</div>${hasStarted?`<div class="rdFeatureFoot"><span>已读 ${rdPercent(b)}%</span><i><b style="width:${rdPercent(b)}%"></b></i></div>`:''}</div>`;
+  const s=rdState(),b=rdFeatured(entries),started=Boolean(s.positions[b.id]);
+  const subtitle=b.resource?'来自书库的推荐':started?rdSection(b,rdLocation(b).page).title:b.author||b.kind;
+  const pct=rdPercent(b);
+  return `<section class="rdFeature"><div class="rdFeatureCopy">
+    <div class="rdBadge">${ic('book-open',15)} ${started?'上次读到':b.kind==='样书'?'周末短篇':'最近加入'}
+    ${started?`<span class="rdFeatureFoot">${pct}%</span>`:''}</div>
+    <h2>${rdEsc(b.title)}</h2><p>${rdEsc(subtitle)}</p>
+    <div class="wkStart"><button class="rdContinue" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${started?'继续阅读':'开始阅读'}${ic('arrow-right',16)}</button>
+    ${b.resource?'':`<button class="wkHear" data-id="${rdEsc(b.id)}" aria-label="听书" onclick="rdOpen(this.dataset.id,true,true)">${ic('listen',20)}</button>`}</div>
+  </div>${started?`<div class="wkBookTrack"><i style="width:${pct}%"></i></div>`:''}</section>`;
 }
 function rdHomeTiles(entries){
   const s=rdState();
-  const items=entries.filter(x=>s.filter==='全部'||s.filter===(x.source==='push'||x.source==='friend'?'收到':'导入'));
+  if(!entries.length)return window.wkShelfWelcome?.()||rdTiles([],'导入第一本书');
+  const items=entries.filter(x=>s.filter==='全部'||s.filter===rdStage(x)||s.filter===(x.source==='push'||x.source==='friend'?'收到':'导入'));
   if(s.order==='name')items.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
-  return rdTiles(items,'暂无图书');
+  return rdTiles(items,'暂无符合条件的图书');
 }
 function rdHome(){
   const s=rdState(),entries=rdEntries();
   return `<div class="rdHome"><div class="rdPull" role="status"></div>${rdHead()}${rdHomeFeature(entries)}
-  <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2><div class="rdSortWrap"><button class="rdShelfManage" onclick="go('shelfManage')">管理</button><button class="rdSort" aria-haspopup="dialog" onclick="rdPickOrder(this)">${ic('arrow-up-down',14)} ${rdShelfOrders.find(item=>item.value===s.order)?.label || '上架顺序'}</button></div></div>
-  <div class="rdChips">${['全部','导入','收到'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="rdSet('filter','${t}','home')">${t}</button>`).join('')}${rdOnline()?'<button class="rdCloudLink" onclick="go(\'cloudShelf\')">'+ic('archive-restore',15)+'云端藏书</button>':''}</div>${rdShelfNotice()}<div class="rdGrid">${rdHomeTiles(entries)}</div><div class="rdShelfActions"><button onclick="rdStartImport()">${ic('file-plus',17)}导入图书</button><button onclick="go('studio')">${ic('notebook-pen',17)}去创作</button></div></section></div>${tabs('home')}`;
+  ${window.wkShelfTools?.()||''}
+  <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2>
+    <div class="rdSortWrap"><button class="rdSort" aria-haspopup="dialog" onclick="rdPickOrder(this)">${ic('arrow-up-down',15)} ${s.order==='name'?'书名排序':'上架顺序'}</button>
+      <button class="wkView" aria-label="切换为${s.rows?'封面':'列表'}模式" onclick="wkToggleView(this)">${ic(s.rows?'grid':'list',19)}</button>
+      <button class="rdShelfManage" onclick="go('shelfManage')">管理</button></div></div>
+  <div class="rdChips">${['全部','在读','未读','读完','导入','收到'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="wkFilter('${t}')">${t}</button>`).join('')}</div>
+  ${rdShelfNotice()}<div class="rdGrid${s.rows?' wkRows':''}">${rdHomeTiles(entries)}</div>
+  <div class="rdShelfActions"><button onclick="rdStartImport()">${ic('file-plus',17)}导入图书</button><button onclick="go('discover')">${ic('compass',17)}周末选读</button></div></section></div>${tabs('home')}`;
 }
+
 // Background downloads and reading sync must not reset scroll or dismiss the sort picker.
 function rdUpdateHome(progressOnly=false){
   const home=rdCurrentRoute==='home' && document.querySelector('.rdHome');
   if(!home)return;
   const entries=rdEntries();
   home.querySelector('.rdFeature').outerHTML=rdHomeFeature(entries);
-  if(progressOnly)return;
+  if(progressOnly){window.wkUpdateProgress?.(home);return;}
   home.querySelector('.rdLibraryHead small').textContent=entries.length;
   home.querySelector('.rdGrid').innerHTML=rdHomeTiles(entries);
 }
@@ -255,13 +295,14 @@ function rdTypeShelfSearch(value){
 function rdShelfSearch(){return topbar('搜索书架','home')+`<section class="rdPad"><label class="rdSearch">${ic('search',18)}<input aria-label="书名或作者" placeholder="输入书名或作者" value="${rdEsc(rdQuery)}" oninput="rdTypeShelfSearch(this.value)"></label><h2 class="rdH">书架中的图书</h2>${rdShelfNotice()}<div class="rdGrid" id="rdHits">${rdShelfHits()}</div></section>`;}
 function rdManage(){
   const books=rdEntries();
+  if(window.wkManage)return wkManage(books);
   return topbar('管理藏书','home')+`<div class="rdPad"><div class="rdList">${books.map(b=>rdChoice('book-open',b.title,(b.source==='push'?'书库推送 · ':b.source==='friend'?'好友分享 · ':'')+b.kind,'rdAskRemove(\''+b.id+'\')','trash-2')).join('')||'<div class="rdEmpty">暂时没有已导入的藏书。</div>'}</div></div>`;
 }
 function rdAskRemove(id){rdRemoveId=id;go('removeBook');}
 function rdRemovePage(){
   const b=rdEntries().find(book=>book.id===rdRemoveId);if(!b)return rdManage();
   const pushed=(rdState().pushes||[]).some(r=>r.digest===b.id || r.cloudKey===(b.cloudKey||b.id)) || b.source==='push';
-  return topbar('移出书架','shelfManage')+`<div class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic('trash-2',32)}</div><h1>移出这本书？</h1><p>${pushed?'《'+rdEsc(b.title)+'》将移出本机。此账号的其他设备联网后也会移除这次书库推送。':rdOnline()?'《'+rdEsc(b.title)+'》将移出本机。已同步的图书可从云端藏书取回，阅读进度和书签也会恢复。':'《'+rdEsc(b.title)+'》的本账号阅读进度和书签也会移除。原文件保留在导入位置。'}</p><button class="primary rdWide" onclick="rdRemove()">确认移出</button><button class="secondary rdWide" onclick="go('shelfManage')">保留图书</button></div>`;
+  return topbar('移出书架','shelfManage')+`<div class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic('trash-2',32)}</div><h1>移出这本书？</h1><p>${pushed?'《'+rdEsc(b.title)+'》将移出本机。此账号的其他设备联网后也会移除这次书库推送。':rdOnline()?'《'+rdEsc(b.title)+'》将移出本机。已同步的图书可从云端藏书取回，阅读进度和书签也会恢复。':'《'+rdEsc(b.title)+'》的本账号阅读进度和书签也会移除。原文件保留在导入位置。'}摘录仍保留在本机笔记中。</p><button class="primary rdWide" onclick="rdRemove()">确认移出</button><button class="secondary rdWide" onclick="go('shelfManage')">保留图书</button></div>`;
 }
 function rdRemove(){
   const s=rdState(),id=rdRemoveId;if(!rdEntries().some(b=>b.id===id))return go('shelfManage');
@@ -296,7 +337,7 @@ function rdErrorCode(message){
 function rdStartImport(){rdReleasePending();rdIssue='';rdDuplicateId='';go('importBook');}
 function rdImportPage(){
   const hasOldBooks=rdState().books.some(book=>book.kind==='EPUB' && book.hasCover===undefined);
-  return topbar('导入图书','home')+`<section class="rdPad rdImport"><div class="rdIntroArt">${ic('files',35)}</div><h1>把书放进书架</h1><p>选择本机的文字版 .epub（48 MB 以内）或 .txt（16 MB 以内），导入后即可离线阅读。</p><button class="primary rdWide" ${rdPicking?'disabled':''} onclick="rdChooseFile()">${ic('folder-open',18)}${rdPicking?'正在读取文件…':'选择文件'}</button>${hasOldBooks?'<p class="rdExplain">给旧书补封面时，重新选择原 EPUB 即可。原有进度和书签会保留。</p>':''}</section>`;
+  return topbar('导入图书','home')+`<section class="rdPad rdImport"><div class="rdIntroArt">${ic('files',35)}</div><h1>把书放进书架</h1><p>从手机选择文字版图书，导入后即可离线阅读。</p><div class="wkFormats"><span><b>EPUB</b>48 MB 以内</span><span><b>TXT</b>16 MB 以内</span></div><p>${rdOnline()?(arState?.enabled?'已开启导入书同步，可在云端藏书中关闭。':'已暂停导入书同步，文件将保留在本机。'):'图书将保留在此设备的当前账号中。'}</p><button class="primary rdWide" ${rdPicking?'disabled':''} onclick="rdChooseFile()">${ic('folder-open',18)}${rdPicking?'正在读取文件…':'选择文件'}</button>${hasOldBooks?'<p class="rdExplain">给旧书补封面时，重新选择原 EPUB 即可。原有进度和书签会保留。</p>':''}</section>`;
 }
 function rdChooseFile(){
   if(rdPicking)return;
@@ -430,9 +471,9 @@ function rdImportDone(){
 function rdImportProblem(){
   return topbar('导入提示','importBook')+`<section class="rdPad rdImport"><div class="rdIntroArt rdAmber">${ic(rdDuplicateId?'library':'file-warning',35)}</div><h1>${rdDuplicateId?'书架已有这本书':'导入未完成'}</h1><p>${rdEsc(rdIssue||'请重新选择文件。')}</p>${rdDuplicateId?`<button class="primary rdWide" onclick="rdOpen(rdDuplicateId)">打开书架中的图书</button>`:''}<button class="${rdDuplicateId?'secondary':'primary'} rdWide" onclick="rdStartImport();rdChooseFile()">重新选择文件</button></section>`;
 }
-function rdText(b,page){return b.id===rdSampleBook.id?rdSamplePages[page].join('\n'):String(Android.readPage(b.id,page)||'');}
+function rdText(b,page){return b.id===rdSampleBook.id?rdSamplePages[page].join('\n'):b.parts?b.parts[page]:String(Android.readPage(b.id,page)||'');}
 function rdSkin(theme){return theme==='dark'?'rdDark':theme==='mist'?'rdMist':'rdPaper';}
-function rdLeave(id){go(id);}
+function rdLeave(id){if(id==='home')rdActiveHit=null;go(id);}
 
 // The native index is a stable address into the book. CSS columns lay those
 // characters into screens without splitting lines, regardless of the font size.
@@ -450,7 +491,7 @@ function rdStoredHtml(b,first,end,section){
     try{text=rdText(b,page);}catch(_){}
     const heading=rdChapterHeading(b,section,page,text);
     if(heading){flush();html.push('<div data-part="'+page+'">'+heading+'</div>');}
-    if(b.id===rdSampleBook.id)flush();
+    if(b.id===rdSampleBook.id||b.parts)flush();
     let rawOffset=0;
     const highlight=rdActiveHit?.book===b.id && rdActiveHit.spans.find(span=>span.page===page);
     const lines=(text||'此页无法读取。请重新导入原文件。').split('\n');
@@ -591,6 +632,7 @@ function rdMount(body,preview){
   }
   rdReflow(layout);
   rdSaveScreen(layout,layout.focus);
+  if(!preview){rdUpdatePager();window.rdPaintNotes?.(layout);}
   if(typeof ResizeObserver!=='undefined'){
     layout.observer=new ResizeObserver(()=>rdReflow(layout));
     layout.observer.observe(layout.window);
@@ -623,10 +665,17 @@ function rdUpdatePager(){
     const mark=root.querySelector('.rdReadHead button:last-child');
     const marked=(rdState().marks[rdCurrentBook().id]||[]).some(rdMarkOnScreen);
     mark.classList.toggle('rdMarked',marked);
+    mark.setAttribute('aria-pressed',String(marked));
+    const book=rdCurrentBook(),percent=rdPercent(book);
+    root.querySelector('.rdFolio output').textContent=percent+'%';
+    const progress=pager.querySelector('input');
+    progress.value=percent;
+    progress.style.setProperty('--rd-filled',percent+'%');
+    progress.setAttribute('aria-valuetext',percent+'%');
     mark.setAttribute('aria-label',marked?'移除本页书签':'添加本页书签');mark.title=mark.getAttribute('aria-label');
     if(next.dataset.end!==String(last)){
       next.dataset.end=String(last);
-      next.innerHTML=last?'回书架'+ic('library',16):'下一页'+ic('chevron-right',16);
+      next.innerHTML=last?(rdReaderBack==='home'?'回书架'+ic('library',16):'返回'+ic('arrow-left',16)):'下一页'+ic('chevron-right',16);
     }
   }
   const section=l.preview?'第'+(first+1)+'章':rdCurrentBook().noChapters?'全文':'第'+(rdSection(rdCurrentBook(),first).index+1)+'章';
@@ -744,12 +793,15 @@ function rdSettleFold(fold,commit,velocity=0){
   }
   fold.frame=requestAnimationFrame(frame);
 }
+function rdMotionEnabled(){
+  return rdState().motion!=='instant' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 function rdTurn(direction){
   const layout=rdLayout;
   if(rdFold || !layout)return;
   const target=rdTurnTarget(layout,direction);
   if(!target)return;
-  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+  if(rdMotionEnabled()){
     const fold=rdBeginFold(layout,target,direction>0,true);
     if(fold){rdSettleFold(fold,true);return;}
   }
@@ -790,7 +842,7 @@ function rdBindSwipe(body){
       const target=rdTurnTarget(rdLayout,corner.fromRight?1:-1);
       if(!target){cancel();return;}
       start.engaged=true;
-      if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      if(!rdMotionEnabled())return;
       start.fold=rdBeginFold(rdLayout,target,corner.fromRight,corner.fromBottom);
     }
     const fold=start.fold;
@@ -890,8 +942,12 @@ function rdGoPage(page,action,anchor=0){
   if(action==='toc_jump' || (action==='page_turn' && previous!==page))acUsage(action);
 }
 function rdBack(id=rdCurrentRoute){
+  if(id==='noteEdit'){window.rdNoteBack?.();return true;}
   if(id!=='reader'&&id!=='nightReader')return false;
-  rdLeave('home');return true;
+  rdActiveHit=null;
+  if(rdReaderBack==='notebook')window.rdReturnNotebook?.();
+  else rdLeave(rdReaderBack);
+  return true;
 }
 function rdWriteMarks(id,next,removed,added){
   const state=rdState(),previous=state.marks[id]||[];
@@ -911,37 +967,163 @@ function rdToggleMark(){
   if(rdLayout && !found){
     const at=rdFirstCharacter(rdLayout);
     rdStamp(rdLayout,location,at);
-    location.excerpt=Array.from(rdLayout.flow.textContent.slice(at,at+56)).slice(0,28).join('');
+    const heading=rdLayout.flow.querySelector('h1');
+    const start=at===0&&heading?heading.textContent.length:at;
+    location.excerpt=Array.from(rdLayout.flow.textContent.slice(start,start+56)).slice(0,28).join('');
   }
   const removed=found?marks.filter(match):[],added=found?[]:[location];
-  if(rdWriteMarks(b.id,found?marks.filter(m=>!match(m)):[location,...marks],removed,added))
-    rdNotice=found?'已移除本页书签':'已添加本页书签';
+  const saved=rdWriteMarks(b.id,found?marks.filter(m=>!match(m)):[location,...marks],removed,added);
+  if(saved)rdNotice='';
   go(rdReaderId());
+  const label=saved && document.querySelector('.rdReading .rdPager label');
+  if(label){
+    // Keep line breaks and page position stable during the short confirmation.
+    const status=document.createElement('span');
+    status.className='rdMarkStatus';
+    status.setAttribute('role','status');
+    status.textContent=found?'已移除本页书签':'已添加本页书签';
+    label.appendChild(status);
+    setTimeout(()=>status.remove(),2100);
+  }
 }
 function rdReader(){
   const b=rdCurrentBook(),s=rdState(),p=rdLocation(b),{first,end,section}=rdBlock(b,p.page);
   if(!s.positions[b.id]){s.positions[b.id]=p;rdSave();}
   const marked=(s.marks[b.id]||[]).some(m=>m.page===p.page);
-  return `<div class="rdReading rdFocusReader ${rdSkin(s.theme)}">${rdToolsButton()}<div class="rdReadHead">${rdIco('arrow-left','回到书架','rdBack()')}<span>${rdEsc(b.title)}</span>${rdIco('bookmark',marked?'移除本页书签':'添加本页书签','rdToggleMark()',marked?'rdMarked':'')}</div>
-  <div class="rdPageStage"><div class="rdReadBody" data-book="${rdEsc(b.id)}" data-first="${first}" data-end="${end}"><div class="rdPageWindow"><article class="rdColumns rdTextBody" style="font-size:${s.size}px;line-height:${s.leading}">${rdStoredHtml(b,first,end,section)}</article></div></div></div>
-  <div class="rdReadFoot">${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}<div class="rdPager"><button data-previous ${p.page===0?'disabled':''} onclick="rdTurn(-1)">${ic('chevron-left',16)}上一页</button><span data-location aria-live="polite">${p.page+1} / ${b.pageCount} 页</span><button data-next onclick="this.dataset.end==='true'?rdBack():rdTurn(1)">下一页${ic('chevron-right',16)}</button></div><div class="rdReadActions"><button onclick="rdLeave('toc')">${ic('list-tree',19)}目录</button><button onclick="rdLeave('bookmarks')">${ic('book-marked',19)}书签</button><button onclick="wkListenOpen()">${ic('listen',19)}听书</button><button onclick="rdLeave('readSettings')" aria-label="阅读设置">${ic('settings-2',19)}设置</button></div></div></div>`;
+  return `<div class="rdReading rdFocusReader ${rdSkin(s.theme)}">${rdToolsButton()}
+    <div class="rdReadHead">
+      ${rdIco('chevron-left',rdReaderBack==='home'?'回到书架':'返回','rdBack()')}
+      <div><strong>${rdEsc(b.title)}</strong><small>${rdEsc(section.title)}</small></div>
+      ${rdIco('search','书内查找','rdStartSearch()')}
+      ${rdIco('bookmark',marked?'移除本页书签':'添加本页书签','rdToggleMark()',marked?'rdMarked':'')}
+    </div>
+    <div class="rdPageStage">
+      <div class="rdReadBody" data-book="${rdEsc(b.id)}" data-first="${first}" data-end="${end}">
+        <div class="rdPageWindow"><article class="rdColumns rdTextBody ${s.face==='sans'?'rdSans':''}" style="font-size:${s.size}px;line-height:${s.leading}">${rdStoredHtml(b,first,end,section)}</article></div>
+      </div>
+    </div>
+    <div class="rdFolio"><span>${rdEsc(b.title)}</span><i></i><output></output></div>
+    <button type="button" class="rdQuoteButton" hidden onpointerdown="event.preventDefault()" onclick="rdQuoteSelection()">${ic('notebook-pen',18)}摘录选段</button>
+    <div class="rdReadFoot">
+      ${rdNotice?`<div class="rdMessage" role="status">${rdEsc(rdNotice)}</div>`:''}
+      ${rdHitBar()}
+      <div class="rdPager">
+        <button data-previous ${p.page===0?'disabled':''} onclick="rdTurn(-1)">${ic('chevron-left',16)}上一页</button>
+        <label><span data-location>${p.page+1} / ${b.pageCount} 页</span>
+          <input aria-label="全书阅读进度" type="range" min="0" max="100" value="${rdPercent(b)}" oninput="rdPreviewSeek(this)" onchange="rdSeekBook(Number(this.value))">
+        </label>
+        <button data-next onclick="this.dataset.end==='true'?rdBack():rdTurn(1)">下一页${ic('chevron-right',16)}</button>
+      </div>
+      <div class="rdReadActions">
+        <button onclick="rdLeave('toc')">${ic('list',22)}目录</button>
+        <button onclick="rdLeave('bookmarks')">${ic('book-marked',22)}书签</button>
+        <button onclick="wkListenOpen()" class="rdAudio">${ic('listen',22)}听书</button>
+        <button onclick="rdNotebook()">${ic('notebook-pen',22)}摘录</button>
+        <button onclick="rdLeave('readSettings')" aria-label="阅读设置">${ic('settings-2',22)}设置</button>
+      </div>
+    </div>
+  </div>`;
+}
+function rdPreviewSeek(input){
+  const b=rdCurrentBook(),value=Number(input.value);
+  const page=Math.min(b.pageCount-1,Math.floor(value*b.pageCount/100));
+  input.style.setProperty('--rd-filled',value+'%');
+  input.setAttribute('aria-valuetext',value+'%');
+  input.previousElementSibling.textContent=value+'% · '+rdSection(b,page).title;
+}
+function rdSeekBook(percent){
+  const b=rdCurrentBook(),offset=percent*b.pageCount/100,page=Math.min(b.pageCount-1,Math.floor(offset));
+  let text='';try{text=rdText(b,page);}catch(_){}
+  const section=rdSection(b,page),heading=rdChapterHeading(b,section,page,text)?section.title.length:0;
+  const length=text.replace(/\n/g,'').length+heading;
+  rdActiveHit=null;
+  rdGoPage(page,'toc_jump',Math.max(0,Math.min(length-1,Math.floor((offset-page)*length))));
+}
+function rdPanel(title,back,body,tools=''){
+  return `<section class="rdPanel ${rdSkin(rdState().theme)}">${topbar(title,back,tools)}<main class="rdPad">${body}</main></section>`;
+}
+function rdBookStrip(b){
+  return `<div class="rdTocBook">${rdCover(b)}
+    <div><h2>${rdEsc(b.title)}</h2>
+      <p>${rdEsc(b.author||'佚名')} · ${b.noChapters?'全文阅读':b.chapters.length+' 章'}</p>
+      <b>已读 ${rdPercent(b)}%</b>
+    </div>
+  </div>`;
 }
 function rdToc(){
-  const b=rdCurrentBook(),p=rdLocation(b),active=rdSection(b,p.page);
+  const b=rdCurrentBook();
+  return rdPanel('目录',rdReaderId(),rdBookStrip(b)+
+    (b.chapters.length>1?`<div class="rdContentsTools">
+       <label class="rdPanelQuery">${ic('filter',17)}<input type="search" placeholder="筛选章节" aria-label="筛选章节" oninput="rdFilterChapters()"></label>
+       <button type="button" onclick="rdLocateChapter()">当前章</button>
+       <button type="button" onclick="rdFilterChapters(true)" aria-pressed="false" id="rdReverse">${ic('arrow-up-down',15)}倒序</button>
+     </div>`:'')+
+     `<div class="rdTocList">${rdTocRows()}</div>`,rdIco('search','书内查找',"rdStartSearch('toc')"));
+}
+function rdTocRows(query='',reverse=false){
+  const b=rdCurrentBook(),active=rdSection(b,rdLocation(b).page);
   const items=b.chapters.length?b.chapters:[{title:'全文',start:0}];
-  return topbar('目录',rdReaderId(),rdIco('search','书内查找',"go('bookSearch')"))+`<div class="rdPad"><div class="rdTocBook">${rdCover(b)}<div><h2>${rdEsc(b.title)}</h2><p>${rdEsc(b.author)} · ${b.noChapters?'全文阅读':items.length+' 章'}</p></div></div><div class="rdTocList">${items.map((c,i)=>`<button class="${active.index===i?'on':''}" onclick="rdGoPage(${c.start},'toc_jump')"><small>${b.noChapters?'正文':'第'+rdNumber(i)+'章'}</small><strong>${rdEsc(c.title)}</strong>${active.index===i?'<em>正在读</em>':ic('chevron-right',16)}</button>`).join('')}</div></div>`;
+  const rows=[];
+  items.forEach((c,i)=>{
+    if(query && !(c.title+' '+(i+1)).toLocaleLowerCase().includes(query))return;
+    rows.push(`<button class="${active.index===i?'on':''}" ${active.index===i?'aria-current="location"':''}
+       onclick="rdActiveHit=null;rdGoPage(${c.start},'toc_jump')"><small>${b.noChapters?'正文':String(i+1).padStart(2,'0')}</small>
+       <strong>${rdEsc(c.title)}</strong>${active.index===i?'<em>正在读</em>':ic('chevron-right',16)}</button>`);
+  });
+  return (reverse?rows.reverse():rows).join('') || '<p class="rdPanelHint">没有找到该章节，请换个关键词。</p>';
+}
+function rdFilterChapters(flip=false){
+  const label=document.getElementById('rdReverse'),field=document.querySelector('.rdContentsTools input');
+  const reverse=(label.getAttribute('aria-pressed')==='true')!==flip;
+  label.setAttribute('aria-pressed',String(reverse));
+  label.innerHTML=ic('arrow-up-down',15)+(reverse?'正序':'倒序');
+  document.querySelector('.rdTocList').innerHTML=rdTocRows(field.value.trim().toLocaleLowerCase(),reverse);
+}
+function rdLocateChapter(){
+  document.querySelector('.rdContentsTools input').value='';
+  rdFilterChapters();
+  const row=document.querySelector('.rdTocList .on');
+  row?.scrollIntoView({block:'center'});
+  row?.focus({preventScroll:true});
 }
 function rdJumpMark(i){
   const b=rdCurrentBook(),mark=(rdState().marks[b.id]||[])[i];if(!mark)return;
   rdWithLocation(b,mark,position=>{
-    Object.assign(mark,position);
+    Object.assign(mark,position);rdActiveHit=null;
     rdState().positions[b.id]={page:position.page,anchor:position.anchor||0,offset:position.offset||0};
     rdNotice='';rdSave();go(rdReaderId());acUsage('bookmark_jump');
   });
 }
 function rdBookmarks(){
   const b=rdCurrentBook(),marks=rdState().marks[b.id]||[];
-  return topbar('书签',rdReaderId())+`<div class="rdPad"><h2 class="rdH">《${rdEsc(b.title)}》的书签</h2>${marks.length?`<div class="rdList">${marks.map((m,i)=>rdChoice('bookmark',rdSection(b,m.page).title,m.excerpt||'第 '+(m.page+1)+' 页','rdJumpMark('+i+')')).join('')}</div>`:`<div class="rdBlank">${ic('bookmark',32)}<h2>还没有书签</h2><p>点书页右上角的书签，标记想再读的位置。</p><button class="secondary rdWide" onclick="rdToggleMark()">标记当前页</button></div>`}</div>`;
+  return rdPanel('书签',rdReaderId(),rdBookStrip(b)+
+    (marks.length?`<h2 class="rdSubhead">${marks.length} 枚书签</h2>
+      ${marks.map((m,i)=>`<div class="rdBookmarkLine">
+          <button onclick="rdJumpMark(${i})">
+            <b>${ic('bookmark',16)}${rdEsc(rdSection(b,m.page).title)}</b>
+            <span>${rdEsc(m.excerpt||('第 '+(m.page+1)+' 页'))}</span>
+          </button>
+          ${rdIco('trash-2','移除第 '+(i+1)+' 枚书签','rdRemoveMark('+i+',this)')}
+        </div>`).join('')}`:
+      `<div class="rdBlank">${ic('bookmark',32)}<h2>还没有书签</h2><p>点书页右上角的书签，标记想再读的位置。</p>
+        <button class="secondary rdWide" onclick="rdToggleMark()">标记当前页</button></div>`));
+}
+function rdRemoveMark(index,button){
+  const id=rdCurrentBook().id,marks=rdState().marks[id]||[],mark=marks[index];
+  if(!mark)return;
+  if(!button.dataset.confirm){
+    button.dataset.confirm='true';
+    button.textContent='确认移除';
+    button.setAttribute('aria-label','确认移除书签');
+    button.onblur=()=>{
+      delete button.dataset.confirm;
+      button.innerHTML=ic('trash-2');
+      button.setAttribute('aria-label','移除第 '+(index+1)+' 枚书签');
+    };
+    return;
+  }
+  if(rdWriteMarks(id,marks.filter(m=>m!==mark),[mark],[]))go('bookmarks');
+  else button.textContent='保存失败，请重试';
 }
 let rdWorkScreen=null;
 function rdOpenWorkMarks(){
@@ -980,26 +1162,87 @@ function rdWorkBookmarks(){
     const chapter=book.chapters.find(c=>c.id===mark.chapter);
     return chapter?rdChoice('bookmark',chapter.title,mark.excerpt||'章节书签','rdOpenWorkMark('+i+')'):'';
   }).join('');
-  return topbar('作品书签','preview')+'<section class="rdPad"><h2 class="rdH">《'+rdEsc(book.title)+'》的书签</h2><button class="secondary rdWide" onclick="rdToggleWorkMark()">'+button+'</button><div class="rdList">'+(rows||'<p class="rdSmallNotice">还没有书签。</p>')+'</div></section>';
+  return rdPanel('作品书签','preview','<h2 class="rdSubhead">《'+rdEsc(book.title)+'》的书签</h2>'+
+    '<button class="secondary rdWide" onclick="rdToggleWorkMark()">'+button+'</button><div class="rdList">'+
+    (rows||'<p class="rdPanelHint">还没有书签。</p>')+'</div>');
 }
 function rdSettings(){
-  const s=rdState(),tones={paper:'纸白',mist:'薄雾',dark:'夜间'};
-  return topbar('阅读设置',rdReaderId())+`<section class="rdPad"><div class="rdSettingSample ${rdSkin(s.theme)}"><span>正文预览</span><p style="font-size:${s.size}px;line-height:${s.leading}">风从窗缝里进来，纸上的字有了轻轻的回响。</p></div>
-  <section class="rdSetting"><h2>阅读底色</h2><div class="rdSwatches">${Object.keys(tones).map(k=>`<button class="${s.theme===k?'on':''}" onclick="rdSet('theme','${k}','readSettings')" aria-pressed="${s.theme===k}"><i class="${rdSkin(k)}">${s.theme===k?ic('check',16):''}</i>${tones[k]}</button>`).join('')}</div></section>
-  <section class="rdSetting"><h2>文字大小 <small>${s.size} px</small></h2><div class="rdSeg">${[16,19,22,25].map(n=>`<button class="${s.size===n?'on':''}" onclick="rdSet('size',${n},'readSettings')">${n}</button>`).join('')}</div></section>
-  <section class="rdSetting"><h2>行距</h2><div class="rdSeg">${[1.6,1.9,2.2].map((n,i)=>`<button class="${s.leading===n?'on':''}" onclick="rdSet('leading',${n},'readSettings')">${['紧凑','标准','宽松'][i]}</button>`).join('')}</div></section>
-  <button class="primary rdWide" onclick="rdNotice='';go(rdReaderId())">返回阅读</button></section>`;
+  const s=rdState(),tones={paper:'纸白',mist:'薄荷',dark:'夜间'};
+  function choices(key,values,labels,active){
+    return `<div class="rdSeg">${values.map((v,i)=>`<button class="${active===v?'on':''}" aria-pressed="${active===v}" onclick="rdSettingChange(this,'${key}',${rdEsc(JSON.stringify(v))})">${labels[i]}</button>`).join('')}</div>`;
+  }
+  return rdPanel('阅读设置',rdReaderId(),`
+    <div class="rdSettingSample ${rdSkin(s.theme)}">
+      <span>${ic('book-open',16)}正文预览</span>
+      <p class="${s.face==='sans'?'rdSans':''}" style="font-size:${s.size}px;line-height:${s.leading}">我给山下的朋友写信，说这几天过得很慢，慢到足够记住一阵风经过的方向。</p>
+    </div>
+    <p class="rdPanelHint" role="status">${rdEsc(rdNotice)}</p>
+    <section class="rdSetting"><h2>阅读底色</h2>
+      <div class="rdSwatches">${Object.keys(tones).map(k=>`<button class="${s.theme===k?'on':''}" onclick="rdSettingChange(this,'theme','${k}')" aria-pressed="${s.theme===k}"><i class="${rdSkin(k)}">${s.theme===k?ic('check',16):''}</i>${tones[k]}</button>`).join('')}</div>
+    </section>
+    <section class="rdSetting"><h2>文字大小 <small>${s.size} px</small></h2>
+      ${choices('size',[16,19,22,25,28],[16,19,22,25,28],s.size)}
+    </section>
+    <section class="rdSetting"><h2>正文字体</h2>${choices('face',['serif','sans'],['宋体','黑体'],s.face||'serif')}</section>
+    <section class="rdSetting"><h2>行距</h2>${choices('leading',[1.6,1.9,2.2],['紧凑','标准','宽松'],s.leading)}</section>
+    <section class="rdSetting"><h2>翻页方式</h2>${choices('motion',['fold','instant'],['仿真翻页','无动画'],s.motion||'fold')}</section>
+    <button class="primary rdWide" onclick="go(rdReaderId())">返回阅读</button>`);
+}
+function rdSettingChange(button,key,value){
+  const panel=button.closest('.rdPad'),scroll=panel.scrollTop;
+  const i=Array.from(panel.querySelectorAll('button')).indexOf(button);
+  rdNotice='';
+  rdSet(key,value,'readSettings');
+  const next=document.querySelector('.rdPanel .rdPad');
+  next.scrollTop=scroll;
+  next.querySelectorAll('button')[i]?.focus({preventScroll:true});
+  if(rdNotice)next.querySelector('[role=status]').scrollIntoView({block:'center'});
+}
+function rdStartSearch(back=rdReaderId()){
+  rdSearchBack=back;
+  go('bookSearch');
+  document.querySelector('.rdPanelQuery input')?.focus();
+}
+function rdHitBar(){
+  const hit=rdActiveHit;
+  if(!hit||hit.book!==rdCurrentBook().id)return '';
+  const more=rdSearchPage<rdCurrentBook().pageCount;
+  return `<div class="rdHitBar">
+    <button onclick="rdStartSearch()" aria-label="查看匹配列表">${ic('search',16)}<span>${rdEsc(rdNeedle)}</span></button>
+    <span>${hit.index+1} / ${rdResults.length}${more?'+':''}</span>
+    <button aria-label="上一处匹配" onclick="rdJumpHit(${hit.index-1})" ${hit.index?'':'disabled'}>${ic('arrow-up',18)}</button>
+    <button aria-label="下一处匹配" onclick="rdNextHit()" ${more||hit.index+1<rdResults.length?'':'disabled'}>${ic('arrow-down',18)}</button>
+    <button aria-label="结束查找" onclick="rdActiveHit=null;go(rdReaderId())">${ic('listenClose',18)}</button>
+  </div>`;
+}
+async function rdNextHit(){
+  const index=rdActiveHit.index+1;
+  if(index===rdResults.length){
+    rdSearchBack=rdReaderId();
+    go('bookSearch');
+    await rdFind(rdNeedle,true);
+    if(rdCurrentRoute!=='bookSearch' || rdActiveHit?.index!==index-1)return;
+    if(!rdResults[index]){
+      document.getElementById('rdSearchStatus').textContent='已到最后一处匹配。';
+      return;
+    }
+  }
+  rdJumpHit(index);
 }
 function rdJumpHit(index){
   const hit=rdResults[index],book=rdCurrentBook();
   if(!hit || rdSearchBook!==book.id)return;
-  rdActiveHit={...hit,book:book.id};
+  rdToolsShown=true;
+  rdActiveHit={...hit,index,book:book.id};
   const text=rdText(book,hit.page),section=rdSection(book,hit.page);
   const heading=rdChapterHeading(book,section,hit.page,text)?section.title.length:0;
   rdGoPage(hit.page,undefined,heading+text.slice(0,hit.spans[0].from).replace(/\n/g,'').length);
 }
 function rdSearchRows(){
-  return rdResults.map((r,i)=>rdChoice('search',rdSection(rdCurrentBook(),r.page).title,r.snippet,'rdJumpHit('+i+')')).join('');
+  return rdResults.map((r,i)=>`<button class="rdResultRow" onclick="rdJumpHit(${i})">
+    <b>${rdEsc(rdSection(rdCurrentBook(),r.page).title)}</b>
+    <span>${rdEsc(r.before)}<mark>${rdEsc(r.matched)}</mark>${rdEsc(r.after)}</span>
+    ${ic('chevron-right',16)}</button>`).join('');
 }
 function rdMoreButton(){
   return rdNeedle && rdSearchPage<rdCurrentBook().pageCount?'<button class="secondary rdWide" onclick="rdFind(rdNeedle,true)">继续查找</button>':'';
@@ -1007,7 +1250,11 @@ function rdMoreButton(){
 function rdSearchBookPage(){
   const b=rdCurrentBook();
   if(rdSearchBook!==b.id){rdSearchBook=b.id;rdResults=[];rdNeedle='';rdSearchPage=rdSearchOffset=0;}
-  return topbar('书内查找','toc')+`<div class="rdPad"><form class="rdSearch" onsubmit="event.preventDefault();rdFind(this.query.value)">${ic('search',18)}<input name="query" maxlength="120" value="${rdEsc(rdNeedle)}" type="search" aria-label="查找正文" placeholder="查找正文中的文字"><button class="rdTextBtn">查找</button></form><p id="rdSearchStatus" class="rdSmallNotice" role="status">${rdNeedle?'已找到 '+rdResults.length+' 处匹配':''}</p><div id="rdSearchResults" class="rdList">${rdSearchRows()}</div><div id="rdSearchMore">${rdMoreButton()}</div></div>`;
+  return rdPanel('书内查找',rdSearchBack,`<form class="rdPanelQuery" onsubmit="event.preventDefault();rdFind(this.query.value)">
+      ${ic('search',18)}<input name="query" maxlength="120" value="${rdEsc(rdNeedle)}" type="search" aria-label="查找正文" placeholder="搜索本书正文"><button class="rdTextBtn">查找</button>
+    </form>
+    <p id="rdSearchStatus" class="rdPanelHint" role="status">${rdNeedle?'已找到 '+rdResults.length+' 处匹配':'搜索范围为《'+rdEsc(b.title)+'》全文。'}</p>
+    <div id="rdSearchResults">${rdSearchRows()}</div><div id="rdSearchMore">${rdMoreButton()}</div>`);
 }
 async function rdFind(value,more=false){
   const q=value.trim().slice(0,120),b=rdCurrentBook(),turn=++rdSearchTurn,result=document.getElementById('rdSearchResults'),status=document.getElementById('rdSearchStatus'),next=document.getElementById('rdSearchMore');
@@ -1027,7 +1274,7 @@ async function rdFind(value,more=false){
     let text=first;
     const section=rdSection(b,p),end=b.chapters[section.index+1]?.start??b.pageCount;
     for(let n=p+1;first.length && n<end && text.length-first.length<q.length-1;n++){
-      if(b.id===rdSampleBook.id)text+='\n';
+      if(b.id===rdSampleBook.id||b.parts)text+='\n';
       const start=text.length;
       text+=read(n).slice(0,q.length-1);
       parts.push({page:n,start,end:text.length});
@@ -1039,7 +1286,8 @@ async function rdFind(value,more=false){
       const spans=parts.filter(part=>start<part.end && end>part.start).map(part=>({
         page:part.page,from:Math.max(0,start-part.start),to:Math.min(part.end,end)-part.start
       }));
-      rdResults.push({page:p,spans,snippet:(start>20?'…':'')+text.slice(Math.max(0,start-20),end+45).replace(/\s+/g,' ')});
+      rdResults.push({page:p,spans,before:(start>20?'…':'')+text.slice(Math.max(0,start-20),start),
+        matched:match[0],after:text.slice(end,end+45)+(end+45<text.length?'…':'')});
       rdSearchOffset=expression.lastIndex;
     }
     if(rdResults.length===max && rdSearchOffset<first.length)break;
@@ -1047,7 +1295,7 @@ async function rdFind(value,more=false){
     if(p%8===0){status.textContent='正在查找…';await new Promise(resolve=>setTimeout(resolve,0));}
   }
   if(turn!==rdSearchTurn||!status.isConnected)return;
-  if(!more)acUsage('book_search');
+  if(!more){acUsage('book_search');window.wkMeasure?.('book_search');}
   result.innerHTML=rdSearchRows();status.textContent=rdResults.length?'已找到 '+rdResults.length+' 处匹配':'未找到匹配的文字。';
   next.innerHTML=rdMoreButton();
 }
@@ -1055,6 +1303,7 @@ function rdAfterRender(id){
   rdDropFold();
   rdLayout?.observer?.disconnect();rdLayout=null;
   rdCurrentRoute=id;
+  window.rdNotePageChanged?.(id);
   if(id==='home')window.rdBindShelfPull?.(document.querySelector('.rdHome'));
   if(id!=='shelfSearch')rdShelfSearchCounted=false;
   if(rdPicking&&id!=='importBook')rdPickOwner=null;
