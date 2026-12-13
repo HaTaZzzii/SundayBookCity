@@ -1,0 +1,8 @@
+<resources>
+    <!-- Let the single in-app seaside scene carry the branding. Android draws
+         its mandatory starting window with the same backing color, no second logo. -->
+    <style name="AppTheme" parent="BaseAppTheme">
+        <item name="android:windowSplashScreenBackground">#14265B</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_transition</item>
+    </style>
+</resources>

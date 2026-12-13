@@ -58,15 +58,35 @@
 }
 .wrDeskPage:focus-within .wrDeskRule {background: linear-gradient(to right,var(--desk-ink) 0 48px,var(--desk-rule) 48px)}
 .wrDeskFoot {
-  min-height: 66px; border-top: 1px solid var(--desk-rule); background: #f5f7fc;
-  padding:6px clamp(12px,4.2vw,28px);gap:6px;
+  min-height: 66px; border-top: 1px solid var(--desk-rule); background: #f8faff;
+  padding:8px clamp(6px,2.4vw,20px) max(8px,env(safe-area-inset-bottom)); gap:4px;
 }
-.wrDeskStatus, #wr-saved, .wrDeskLayoutOpen {display: inline-flex; align-items: center}
-.wrDeskStatus {flex:1;min-width:0;overflow-wrap:anywhere;flex-direction:column;align-items:flex-start;gap:2px;font-size:.75rem; line-height: 1.4; color: var(--desk-muted)}
-#wr-saved {gap: 4px}
-#wr-count {font-weight:600;color:var(--desk-ink); font-variant-numeric: tabular-nums}
-.wrDesk .wrSaveRetry {min-height: 48px; border: 0; background: transparent; color: #ac2d43}
-.wrDeskLayoutOpen {flex: none; font-size: .83rem; font-weight: 600; color:var(--desk-ink); border-radius:12px}
+/* An exceptional save state gets its own line, so the keyboard and action targets stay put. */
+#wr-saved {
+  flex:none; max-height:max(44px,18vh); overflow:auto; overflow-wrap:anywhere;
+  background:#fff6e5; color:#85420b; text-align:center; font-size:.8125rem; line-height:1.5;
+  padding:7px 12px;
+}
+#wr-saved:empty {display:none}
+.wrDesk .wrSaveRetry {
+  width:100%; min-height:44px; margin:-7px 0; padding:4px; border:0;
+  background:transparent; color:#ab2339; font-weight:650;
+}
+.wrDeskFoot > * {flex:1 0 0; min-width:max-content; white-space:nowrap}
+#wr-count {
+  color:var(--desk-ink); text-align:center; font-size:.9375rem; line-height:1.4; font-weight:600;
+  font-variant-numeric:tabular-nums; padding-inline:4px 8px; border-right:1px solid #d6deeb;
+}
+.wrDeskFoot .wrDeskLayoutOpen {
+  padding-inline:5px; min-height:46px; border-radius:13px;
+  font-size:.875rem; font-weight:550; color:var(--desk-ink);
+}
+.wrDeskFoot .wrDeskLayoutOpen svg {flex:none}
+.wrDeskFoot .wrDeskLayoutOpen.wkTextOpen {
+  flex-grow:1.24; background:#e5edff; color:#264bcb; font-weight:650;
+  margin-inline:clamp(3px,1.5vw,12px) 0; padding-inline:9px;
+}
+.wrDeskFoot .wrDeskLayoutOpen:active {background:#dfe8ff}
 .wrLayoutSheet {
   position: fixed; inset: auto 0 0; margin: 0 auto; padding: 0;
   width: min(100%,560px); max-width: 100%; max-height: 88%; overflow: auto;
@@ -113,27 +133,33 @@
   .wrDeskPage {padding-top: 12px}
   .wrDeskTitle {margin-top: 5px}
   .wrDeskRule {margin-block: 8px 12px}
-  .wrDeskFoot {min-height: 48px}
+  .wrDeskFoot {min-height:48px;padding-block:2px max(2px,env(safe-area-inset-bottom))}
+  .wrDeskFoot .wrDeskLayoutOpen {min-height:44px}
   .wrLayoutInner header {position: sticky; top: -8px; z-index: 1; background: var(--desk-paper)}
 }
 .wrDeskBar button {font-weight:600;border-radius:12px;min-width:44px}
 .wrDeskBar button:last-child {color:#3153da}
 .wrDeskBar button[aria-haspopup] {margin-right:-8px;color:var(--desk-muted)}
 .wrDeskBar {gap:4px}
-#wr-saved:only-child {font-weight:500}
 .wrLayoutRow>span {flex:none}
 .wrLayoutOptions button[aria-pressed=true] {color:#2848c1}
 @media(max-width:425px) {
-  .wrDeskFoot {gap:2px;padding-inline:10px}
-  .wrDesk .wrDeskLayoutOpen {padding-inline:6px;gap:4px}
   .wrDeskBar {padding-inline:8px}
 }
 @media(max-width:367px) {
-  .wrDeskFoot .wrDeskLayoutOpen:not(.wkTextOpen) svg {display:none}
-  .wrDeskFoot .wrDeskLayoutOpen {min-width:44px}
+  .wrDeskFoot {gap:2px;padding-inline:4px}
+  .wrDeskFoot .wrDeskLayoutOpen {padding-inline:2px;gap:4px;font-size:.8125rem}
+  .wrDeskFoot .wrDeskLayoutOpen.wkTextOpen {padding-inline:6px;margin-left:3px}
+  #wr-count {font-size:.8125rem}
   .wrDeskBar button {padding-inline:5px}
+}
+@media(max-width:340px) {
+  #wr-count {padding-inline:2px 4px}
+  .wrDeskFoot .wrDeskLayoutOpen {gap:3px}
+  .wrDeskFoot .wrDeskLayoutOpen svg {width:17px}
 }
 @media(max-width:310px) {
   .wrDeskBar h1 {font-size:.9rem}
-  .wrDeskFoot {flex-wrap:wrap}
+  .wrDeskFoot .wrDeskLayoutOpen svg {display:none}
+  .wrDeskFoot .wrDeskLayoutOpen:not(.wkTextOpen) {min-width:44px}
 }

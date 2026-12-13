@@ -1,13 +1,32 @@
 /* Shelf and local library */
 .rdHome,.rdPad:not(.rdPanel),.wkBody{--rd-ink:var(--ink);--rd-muted:var(--muted);--rd-edge:var(--line);--rd-paper:var(--paper);--rd-sea:var(--action);--rd-serif:var(--serif);color:var(--ink)}
-.rdHome{padding:0 var(--gutter) 28px}
-.rdHome .rdShelfHead,.wkExplore header{display:flex;align-items:center;justify-content:space-between;padding:17px 0}
+.rdHome{position:relative;padding:0 var(--gutter) 28px}
+.rdShelfHead,.wkExplore header{display:flex;align-items:center;justify-content:space-between;padding:17px 0;background:var(--paper)}
+.rdShelfHead{flex:none;padding-inline:var(--gutter);position:relative}
 .rdHeading{display:flex;align-items:center;gap:10px;position:relative;color:var(--ink);background:var(--paper)}
 .rdMark{width:34px;height:34px;border-radius:23%}
 .rdShelfHead h1,.wkExplore header h1,.ac-me h1{font:750 27px/1.25 var(--sans);margin:0;letter-spacing:-.02em}
 .rdTools{gap:9px}
 .rdTools .rdIco,.wkExplore header button{border:0;background:white;box-shadow:0 1px 5px #21326509;color:var(--ink)}
-.rdTools .rdTint{background:var(--blue);color:white;box-shadow:0 4px 12px #365beb30}
+.rdTools .rdImportAction{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;
+  padding:0 15px;border:0;border-radius:24px;background:var(--blue);color:white;
+  font:600 14px var(--sans);white-space:nowrap;box-shadow:0 4px 12px #365beb30
+}
+.rdImportAction svg{stroke-width:2.2}
+@media(max-width:370px){
+  .rdTools .rdImportAction{padding:0 12px}
+  .rdHeading{gap:7px}
+  .rdHeading h1{font-size:23px}
+  .rdMark{width:30px;height:30px}
+}
+@media(max-width:340px){
+  .rdImportAction span span{display:none}
+  .rdTools{gap:5px}
+}
+@media(max-width:299px){
+  .rdShelfHead .rdMark{display:none}
+}
 .rdHome .rdFeature{display:block;min-height:0;padding:21px clamp(19px,5.8vw,36px);background:linear-gradient(90deg,#08144861,transparent 80%),url(moonsea.jpg) 62% center/cover #122154;color:white;border:0;border-radius:22px;box-shadow:0 9px 19px -10px #1022696e}
 .rdHome .rdBadge{gap:7px;color:#e3e9ff;font-size:12px;font-weight:500;letter-spacing:.035em;min-height:18px}
 .rdBadge svg{color:#8df4da}

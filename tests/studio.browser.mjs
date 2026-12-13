@@ -131,6 +131,92 @@ async function verify(){
   soOpen(peer);check(soNode('text').value==='等我读完','lost draft');
   soSwitchUser();
   check(!soDraftPreview(peer.id) && !soFeed.length && soView==='all','conversation isolation');
+
+  // The editor should stay quiet on ordinary checkpoints. Only actionable
+  // notices may consume a row, including while the keyboard reduces the height.
+  acSwitch({...user,id:'preview',name:'preview'});
+  const work={id:'wr-test',title:'渡船',author:'江月',color:'teal',edited:Date.now(),lastChapterId:'wr-115',
+    chapters:Array.from({length:160},(_,i)=>({id:'wr-'+i,title:i===115?'<img>风吹过长堤'.repeat(5):'潮声',
+      body:i===115?'水'.repeat(41):'潮声渐远。'}))};
+  wrState.books=[work];
+  drLoaded=true;drAck(work,false,1);
+  check(wrPersist(false,false),'save preview fixture');
+  wrContinue(work.id);
+  const notice=()=>el('wr-saved');
+  const toolbar=()=>document.querySelector('.wrDeskFoot');
+  const checkTools=()=>{
+    fits('.wrDeskFoot');
+    const actions=[...toolbar().querySelectorAll('button')];
+    check(actions.length===3&&actions.every(b=>b.offsetHeight>=44&&b.offsetTop===actions[0].offsetTop),'tool row wrapped');
+    check(el('wr-count').getBoundingClientRect().right<=actions[0].getBoundingClientRect().left,'counter overlap');
+  };
+  checkTools();
+  check(el('wr-count').textContent==='41 字'&&!notice().textContent&&!notice().offsetHeight,'saved text visible or blank notice reserved space');
+  el('screen').style.maxHeight='312px';
+  Android.saveData=()=>false;
+  el('wr-text').textContent='水'.repeat(41)+'。';
+  check(!wrTyping()&&wrUnsaved&&notice().querySelector('.wrSaveRetry'),'failed local write lost retry');
+  checkTools();drPaint();
+  Android.saveData=save;
+  notice().querySelector('.wrSaveRetry').click();
+  check(!wrUnsaved&&!notice().textContent&&el('wr-count').textContent==='42 字'&&wrChapter().body.endsWith('。'),'retry did not clear error');
+  Object.defineProperty(navigator,'onLine',{value:false,configurable:true});
+  dispatchEvent(new Event('offline'));
+  check(notice().textContent.includes('离线')&&!notice().textContent.includes('已存'),'offline warning missing');
+  checkTools();
+  delete navigator.onLine;
+  drError='版本冲突 <img>';drPaint();
+  check(notice().textContent===drError&&!notice().querySelector('img'),'sync errors must render as text');
+  drError='';drDeferred=true;drPaint();
+  check(notice().textContent.includes('其他设备'),'pending remote change lost');
+  drDeferred=false;drAck(wrBook(),false,2);drPaint();
+  check(!notice().offsetHeight,'cloud success still visible');
+  el('screen').style.maxHeight='';
+
+  // Directory changes are private to preview, including when switching chapters.
+  wrChapter().body='沿着石板路走到堤岸，远处的船慢慢靠岸。\n'.repeat(80);
+  wrEdit('wr-115');
+  document.querySelector('[aria-label="读者预览"]').click();
+  const show=()=>document.querySelector('[aria-controls="wr-preview-toc"]').click();
+  const toc=()=>el('wr-preview-toc');
+  check(rdLayout.count>2,'multi-column preview fixture');
+  rdCommitTurn(rdLayout,rdTurnTarget(rdLayout,1));
+  const layout=rdLayout, anchor=wrPreviewAnchor;
+  check(anchor>0&&layout.column===1,'preview page turn');
+  show();fits('#wr-preview-toc');fits('.wrPreviewMenu');
+  const selected=toc().querySelector('[aria-current]');
+  const list=toc().querySelector('.wrPreviewMenu');
+  check(toc().open&&wrPreviewToc&&selected.dataset.chapter==='wr-115'&&!toc().querySelector('img'),'unsafe or missing current chapter');
+  check(list.scrollTop>0&&selected.offsetTop>=list.scrollTop&&
+    selected.offsetTop+selected.offsetHeight<=list.scrollTop+list.clientHeight,'active chapter not in view');
+  rdTurn(1);wkListenOpen();
+  check(!wkListen&&rdLayout.column===1,'blocked actions behind directory');
+  check(handleBack()&&current==='preview'&&!toc().open&&!wrPreviewToc&&rdLayout===layout&&wrPreviewAnchor===anchor,'back lost reading place');
+  show();toc().querySelector('header button').click();
+  check(!wrPreviewToc&&rdLayout===layout,'collapse remounted reader');
+  show();toc().querySelector('[aria-current]').click();
+  check(!wrPreviewToc&&rdLayout===layout&&rdLayout.column===1,'current row reset page');
+  show();toc().dispatchEvent(new MouseEvent('click',{clientX:1,clientY:1}));
+  check(!wrPreviewToc&&rdLayout===layout,'backdrop did not dismiss');
+  show();
+  const filter=value=>{
+    const field=toc().querySelector('input');
+    field.value=value;field.dispatchEvent(new Event('input'));
+    return toc().querySelectorAll('.wrPreviewMenu button:not([hidden])');
+  };
+  check(filter('没有的章节').length===0&&!toc().querySelector('[role="status"]').hidden,'missing no results state');
+  check(filter('长堤').length===1&&filter('').length===160,'title search or reset');
+  const result=filter('136');
+  check(result.length===1,'chapter number search');
+  result[0].click();
+  check(!wrPreviewToc&&wrChapterId==='wr-135'&&rdLayout.column===0&&wrPreviewAnchor===0,'chapter jump');
+  check(handleBack()&&current==='editor'&&wrChapterId==='wr-115','preview replaced edited chapter');
+  wrBack('editor');wrOpenPreviewFromShelf(work.id);rdToggleTools();show();
+  check(toc().open&&toc().querySelector('[aria-current]'),'shelf reader directory');
+  toc().dispatchEvent(new Event('cancel',{cancelable:true}));
+  check(!toc().open&&!wrPreviewToc&&current==='preview','escape did not collapse directory');
+  show();rdToggleTools();
+  check(!wrPreviewToc&&document.querySelector('.wrShelfReader.rdToolsHidden'),'shelf tools hide left a modal open');
 }
 
 const assets=new URL('../app/src/main/assets/',import.meta.url);
@@ -145,5 +231,5 @@ try {
     '--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=3000','--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
   if(result.error)throw result.error;
   assert.equal(result.status,0,result.stderr);assert.equal(result.stdout.match(/<title>(.*?)<\/title>/)?.[1],'PASS');
-  console.log('Studio and chat verified: goals, search, safe replacement, undo, account boundaries, draft filters and chat pagination.');
+  console.log('Studio and chat verified: goals, safe replacement, undo, editor notices, directory navigation, account boundaries and chat pagination.');
 } finally {rmSync(dir,{recursive:true,force:true});}

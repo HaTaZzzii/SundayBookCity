@@ -129,7 +129,7 @@ function rdChoice(name,title,sub,act,end='chevron-right'){
   return `<button class="rdChoice" onclick="${act}"><span class="rdChoiceIcon">${ic(name,21)}</span><span class="rdChoiceText"><b>${rdEsc(title)}</b><small>${rdEsc(sub)}</small></span>${ic(end,17)}</button>`;
 }
 function rdHead(){
-  return `<header class="rdShelfHead"><div class="rdHeading">${acBrand('rdMark')}<h1>我的书架</h1></div><div class="rdTools">${rdIco('search','搜索书架',"go('shelfSearch')")}${rdIco('plus','导入图书',"rdStartImport()", 'rdTint')}</div></header>`;
+  return `<header class="rdShelfHead"><div class="rdHeading">${acBrand('rdMark')}<h1>我的书架</h1></div><div class="rdTools">${rdIco('search','搜索书架',"go('shelfSearch')")}<button type="button" class="rdImportAction" aria-label="导入图书" onclick="rdStartImport()">${ic('plus',18)}<span>导入<span>图书</span></span></button></div></header>`;
 }
 function rdReaderId(){return rdState().theme==='dark'?'nightReader':'reader';}
 function rdWithLocation(book,location,open){
@@ -261,7 +261,7 @@ function rdHomeTiles(entries){
 }
 function rdHome(){
   const s=rdState(),entries=rdEntries();
-  return `<div class="rdHome"><div class="rdPull" role="status"></div>${rdHead()}${rdHomeFeature(entries)}
+  return `${rdHead()}<div class="rdHome"><div class="rdPull" role="status"></div>${rdHomeFeature(entries)}
   ${window.wkShelfTools?.()||''}
   <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2>
     <div class="rdSortWrap"><button class="rdSort" aria-haspopup="dialog" onclick="rdPickOrder(this)">${ic('arrow-up-down',15)} ${s.order==='name'?'书名排序':'上架顺序'}</button>

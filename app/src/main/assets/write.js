@@ -703,9 +703,8 @@ function wrTyping() {
   const status = document.getElementById('wr-saved');
   if (status.saveFailed !== wrUnsaved) {
     status.saveFailed = wrUnsaved;
-    status.innerHTML = wrUnsaved
-      ? '<button class="wrSaveRetry" onclick="wrTyping()">未能保存 · 重试</button>'
-      : (window.drMessage?.(b) || '已自动保存');
+    if (wrUnsaved) status.innerHTML = '<button type="button" class="wrSaveRetry" onclick="wrTyping()">未能保存到本机，点此重试</button>';
+    else status.textContent = window.drMessage?.(b) || '';
   }
   return !wrUnsaved;
 }
@@ -732,12 +731,13 @@ function wrEditor() {
         ${wrSurfaceMarkup(c.body)}
       </div>
     </div>
-    <footer class="wrDeskFoot">
-      <div class="wrDeskStatus"><span id="wr-saved" role="status">${ic('check',14)}已自动保存</span><span id="wr-count">${wrCount(c.body)} 字</span></div>
+    <div id="wr-saved" role="status" aria-atomic="true"></div>
+    <footer class="wrDeskFoot" aria-label="章节工具">
+      <span id="wr-count">${wrCount(c.body)} 字</span>
       ${window.wkAiTextButton?.() || ''}
-      <button type="button" class="wrDeskLayoutOpen" onclick="wrOpenHistory()">${ic('archive-restore',17)}历史</button>
+      <button type="button" class="wrDeskLayoutOpen" onclick="wrOpenHistory()"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.2 7M3 5v6h6M12 7v5l3 2"/></svg>历史</button>
       <button id="wr-layout-open" class="wrDeskLayoutOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="wr-layout"
-        onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('settings-2',17)}排版</button>
+        onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('settings-2',19)}排版</button>
     </footer>
     ${wrLayoutPanel()}${wrFindPanel()}
   </main>`;
@@ -806,9 +806,89 @@ function wrPreviewChapter(id) {
   }
   go('preview');
 }
+// Keep the live page mounted so collapsing the directory preserves the exact
+// column, text anchor and draft snapshot, even after a long scroll in the list.
+function wrPreviewDirectory(book, chapter) {
+  const rows=book.chapters.map((item,index)=>{
+    const selected=item===chapter;
+    const title=item.title.trim() || '无题';
+    return `<button type="button" data-chapter="${wrEsc(item.id)}" ${selected?'aria-current="location"':''}
+      onclick="wrChoosePreview(this.dataset.chapter)">
+      <span aria-label="第 ${index+1} 章">${String(index+1).padStart(2,'0')}</span>
+      <b>${wrEsc(title)}</b>
+      <small>${selected?ic('book-open',15)+'当前章':wrCount(item.body).toLocaleString()+' 字'}</small>
+    </button>`;
+  });
+  return `<header><h2 id="wr-toc-title">章节目录</h2><span>共 ${rows.length} 章</span>
+    <button type="button" autofocus aria-label="收起章节目录" onclick="wrTogglePreviewToc()">收起${ic('chevron-down',17)}</button></header>
+    ${rows.length>=8?`<label class="wrTocSearch">${ic('search',17)}
+      <input type="search" aria-label="查找章节" placeholder="输入章节标题或章号" maxlength="60"
+        autocomplete="off" oninput="wrFilterPreview(this)"></label>`:''}
+    <div class="wrPreviewMenu">${rows.join('')}<p role="status" hidden>没有找到匹配的章节</p></div>`;
+}
+function wrPreviewCenterChapter() {
+  if(!wrPreviewToc)return;
+  const sheet=document.getElementById('wr-preview-toc');
+  if(!sheet?.open || sheet.querySelector('input')?.value.trim())return;
+  const row=sheet.querySelector('[aria-current]'),list=sheet.querySelector('.wrPreviewMenu');
+  if(!row)return;
+  // Aim for the middle, aligning the first visible chapter to a whole row.
+  const room=list.clientHeight-row.offsetHeight;
+  let first=row;
+  while(first.previousElementSibling && first.offsetTop-row.offsetTop > -room/2){
+    const previous=first.previousElementSibling;
+    if(previous.offsetTop < row.offsetTop-room+6)break;
+    first=previous;
+  }
+  list.scrollTop=Math.max(0,first.offsetTop-5);
+}
+globalThis.addEventListener?.('resize',wrPreviewCenterChapter);
+function wrFilterPreview(input) {
+  const query=input.value.trim().toLocaleLowerCase();
+  const list=input.closest('dialog').querySelector('.wrPreviewMenu');
+  let found=false;
+  list.querySelectorAll('button').forEach((row,index)=>{
+    row.hidden=!!query && index+1!==Number(query) && !row.querySelector('b').textContent.toLocaleLowerCase().includes(query);
+    if(!row.hidden)found=true;
+  });
+  list.querySelector('[role="status"]').hidden=found;
+  if(query)list.scrollTop=0;
+  else wrPreviewCenterChapter();
+}
+function wrChoosePreview(id) {
+  if(!wrPreviewToc || current!=='preview')return;
+  wrTogglePreviewToc();
+  if(id!==wrChapter()?.id && wrBook()?.chapters.some(item=>item.id===id))wrPreviewChapter(id);
+}
 function wrTogglePreviewToc() {
-  wrPreviewToc = !wrPreviewToc;
-  go('preview');
+  const sheet=document.getElementById('wr-preview-toc'),book=wrBook();
+  if(current!=='preview'||!sheet)return;
+  const trigger=document.querySelector('[aria-controls="wr-preview-toc"]');
+  if(sheet.open){
+    wrPreviewToc=false;
+    sheet.close();
+    sheet.replaceChildren();
+    trigger.setAttribute('aria-expanded','false');
+    if(wrPreviewBack==='home'&&!rdToolsShown){
+      rdSyncTools(sheet.closest('.wrShelfReader'));
+      rdReflow();
+    }
+    return;
+  }
+  if(!book?.chapters.length)return;
+  window.wkListenClose?.();
+  window.rdDropFold?.();
+  sheet.innerHTML=wrPreviewDirectory(book,wrChapter(book));
+  sheet.oncancel=event=>{event.preventDefault();wrTogglePreviewToc();};
+  sheet.onclick=event=>{
+    if(event.target!==sheet)return;
+    const box=sheet.getBoundingClientRect();
+    if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom)wrTogglePreviewToc();
+  };
+  wrPreviewToc=true;
+  trigger.setAttribute('aria-expanded','true');
+  sheet.showModal();
+  wrPreviewCenterChapter();
 }
 function wrPreviewColumns(b,c,reading) {
   // The editor counts every newline, even when preview omits empty paragraphs.
@@ -827,21 +907,25 @@ function wrPreviewPage() {
   const b=wrBook(), c=wrChapter(b);
   if(!b)return wrEmptyBook();
   const reading=wrPreviewBack==='home';
-  const menu=wrPreviewToc ? `<div class="wrPreviewMenu"><b>章节目录</b>${b.chapters.map((entry,j)=>`<button class="${entry===c?'on':''}" onclick="wrPreviewChapter('${entry.id}')">第${wrNum(j+1)}章　${wrEsc(entry.title)}</button>`).join('')}</div>` : '';
-  const canListen=c?.body.trim() && !wrPreviewToc;
+  wrPreviewToc=false;
+  const directory=`<button type="button" ${reading?'class="wrIcon" aria-label="查看目录"':''}
+    aria-haspopup="dialog" aria-controls="wr-preview-toc" aria-expanded="false"
+    onclick="wrTogglePreviewToc()" ${c?'':'disabled'}>${ic('list-tree',19)}${reading?'':'目录'}</button>`;
+  const canListen=c?.body.trim();
   const pager=c?`<div class="${reading?'wrPreviewFoot':'rdPager'}"><button data-previous onclick="rdTurn(-1)">${ic('chevron-left',15)} 上一页</button><span data-location></span><button data-next onclick="rdTurn(1)">下一页 ${ic('chevron-right',15)}</button></div>`:'';
   const header=reading ? rdToolsButton()+wrTopBack(wrEsc(b.title),'preview',
     (canListen?wrBtn('listen','听书','wkListenOpen()','wkListenEntry'):'')+
-    (c?wrBtn('bookmark','作品书签','rdOpenWorkMarks()'):'')+wrBtn('list','查看目录','wrTogglePreviewToc()'))
+    (c?wrBtn('bookmark','作品书签','rdOpenWorkMarks()'):'')+directory)
     : wrTopBack('读者预览','preview','','返回');
   const footer=reading ? pager : `<footer class="rdReadFoot">${pager}
     <div class="rdReadActions">
-      <button type="button" aria-expanded="${wrPreviewToc}" onclick="wrTogglePreviewToc()" ${c?'':'disabled'}>${ic('list-tree',19)}目录</button>
+      ${directory}
       <button type="button" class="wkListenEntry" onclick="wkListenOpen()" ${canListen?'':'disabled'}>${ic('listen',19)}听书</button>
       <button type="button" onclick="wrOpenExport('preview')">${ic('file-output',19)}导出</button>
     </div></footer>`;
   return `<div class="${reading?'rdFocusReader wrShelfReader':'wrDraftPreview'}">${header}
-    <div class="rdPageStage"><div class="wrPreviewWrap"><div class="rdPageWindow"><article class="rdColumns">${wrPreviewColumns(b,c,reading)}</article></div></div>${menu}</div>${footer}</div>`;
+    <div class="rdPageStage"><div class="wrPreviewWrap"><div class="rdPageWindow"><article class="rdColumns">${wrPreviewColumns(b,c,reading)}</article></div></div></div>${footer}
+    <dialog class="wrTocSheet" id="wr-preview-toc" aria-labelledby="wr-toc-title"></dialog></div>`;
 }
 function wrTrash() {
   return (

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>周末读书</title>
+  <link rel="preload" href="moonsea.jpg" as="image">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="account.css">
   <link rel="stylesheet" href="read.css">
@@ -20,7 +21,14 @@
   <link rel="stylesheet" href="reader-tools.css">
 </head>
 <body>
-  <div id="screen"><div class="initial-brand"><img src="logo.png" alt="周末读书"><small hidden id="webview-help">应用界面未能加载。请更新 Android System WebView 后重新打开。</small></div></div>
+  <div id="screen" data-page="splash">
+    <button type="button" class="ac-splash" aria-label="进入周末读书">
+      <img class="ac-splashmark" src="logo.png" alt="">
+      <span class="ac-splash-title">周末读书</span>
+      <span class="ac-splashfoot">轻点进入<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></span>
+    </button>
+    <small hidden id="webview-help" role="alert">应用界面未能加载。请更新 Android System WebView 后重新打开。</small>
+  </div>
   <script src="loading.js"></script>
   <script src="icons.js"></script>
   <script src="app.js"></script>

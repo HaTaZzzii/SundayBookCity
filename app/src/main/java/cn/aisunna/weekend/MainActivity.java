@@ -5,7 +5,10 @@ import android.webkit.MimeTypeMap;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.database.Cursor;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
@@ -53,6 +56,8 @@ public final class MainActivity extends Activity {
     private FrameLayout frame;
     private volatile BookImporter books;
     private String libraryKey, libraryTag;
+    private static final int SPLASH_COLOR = Color.rgb(20,38,91);
+    private int paperColor, topColor, bottomColor;
     private boolean readingImmersive;
     private String pickerContext;
     private String exportOwner;
@@ -66,6 +71,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            getSplashScreen().setOnExitAnimationListener(view -> view.remove());
+        }
         activeRequest = saved == null ? 0 : saved.getInt("request");
         exportBuffer = new File(getCacheDir(), "pending-document");
         if (activeRequest != EXPORT) exportBuffer.delete();
@@ -75,13 +83,33 @@ public final class MainActivity extends Activity {
         restorePicker = pickerContext != null && activeRequest != 0;
         records = new LocalData(getFilesDir());
         archive = new ArchiveTransfer(records,getCacheDir());
-        frame = new FrameLayout(this);
+        // The WebView stays inside the cutout and IME insets. Paint the space
+        // outside it even when Android hides or makes the system bars transparent.
+        frame = new FrameLayout(this) {
+            private final Paint edge = new Paint();
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                if (topColor != paperColor && getPaddingTop() > 0) {
+                    edge.setColor(topColor);
+                    canvas.drawRect(0,0,getWidth(),getPaddingTop(),edge);
+                }
+                if (bottomColor != paperColor && getPaddingBottom() > 0) {
+                    edge.setColor(bottomColor);
+                    canvas.drawRect(0,getHeight() - getPaddingBottom(),getWidth(),getHeight(),edge);
+                }
+            }
+        };
+        frame.setWillNotDraw(false);
         web = new WebView(this);
         speech = new OfflineSpeech(getApplicationContext(), this::speechEvent, this::pauseReadingAloud);
-        web.setBackgroundColor(Color.rgb(245,247,252));
         frame.addView(web);
         setContentView(frame);
-        setBars(false);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            // We choose the icon contrast on each edge ourselves.
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
+        setSurface(SPLASH_COLOR, SPLASH_COLOR, SPLASH_COLOR, false);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
@@ -104,6 +132,7 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
                 ready = false;
+                setSurface(SPLASH_COLOR, SPLASH_COLOR, SPLASH_COLOR, false);
                 speech.stop();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
@@ -149,43 +178,61 @@ public final class MainActivity extends Activity {
         } catch (IOException absent) { return null; }
     }
 
-    private void setBars(boolean dark) {
-        int color = dark ? Color.rgb(20,29,48) : Color.rgb(245,247,252);
-        frame.setBackgroundColor(color);
-        getWindow().setStatusBarColor(color);
-        getWindow().setNavigationBarColor(color);
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = getWindow().getInsetsController();
-            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : light, light);
-            return;
+    private void setSurface(int paper, int top, int bottom, boolean immersive) {
+        if (isDestroyed() || web == null) return;
+        // Only opaque RGB values cross the bridge. Update all three edges and
+        // the visibility together so a toolbar toggle cannot show stale bars.
+        paper |= Color.BLACK;
+        top |= Color.BLACK;
+        bottom |= Color.BLACK;
+        if (paper == paperColor && top == topColor && bottom == bottomColor && immersive == readingImmersive) return;
+        if (paper != paperColor) {
+            paperColor = paper;
+            getWindow().setBackgroundDrawable(new ColorDrawable(paper));
+            frame.setBackgroundColor(paper);
+            web.setBackgroundColor(paper);
         }
-        View decor = getWindow().getDecorView();
-        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        decor.setSystemUiVisibility(dark ? decor.getSystemUiVisibility() & ~flags : decor.getSystemUiVisibility() | flags);
+        topColor = top;
+        bottomColor = bottom;
+        readingImmersive = immersive;
+        frame.invalidate();
+        applySystemBars();
     }
 
-    private void applyReadingBars() {
+    private void applySystemBars() {
+        boolean lightTop = Color.luminance(topColor) > .18f;
+        boolean lightBottom = Color.luminance(bottomColor) > .18f;
+        // Older releases draw opaque system bars. Newer ones reveal the frame.
+        getWindow().setStatusBarColor(topColor);
+        getWindow().setNavigationBarColor(bottomColor);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller == null) return;
+            int status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            int navigation = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            controller.setSystemBarsAppearance((lightTop ? status : 0) | (lightBottom ? navigation : 0), status | navigation);
             if (readingImmersive) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 controller.hide(WindowInsets.Type.systemBars());
             } else {
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+                }
                 controller.show(WindowInsets.Type.systemBars());
             }
         } else {
             View decor = getWindow().getDecorView();
-            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-            int current = decor.getSystemUiVisibility();
-            decor.setSystemUiVisibility(readingImmersive ? current | flags : current & ~flags);
+            int status = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            int navigation = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int hide = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int flags = decor.getSystemUiVisibility() & ~(status | navigation | hide);
+            decor.setSystemUiVisibility(flags | (lightTop ? status : 0) | (lightBottom ? navigation : 0) | (readingImmersive ? hide : 0));
         }
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && readingImmersive) applyReadingBars();
+        if (hasFocus && frame != null) applySystemBars();
     }
 
     private WebResourceResponse bookCover(Uri uri) {
@@ -232,6 +279,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        if (hasWindowFocus()) applySystemBars();
     }
 
     @Override protected void onPause() {
@@ -625,13 +673,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void ready() {
             runOnUiThread(() -> {ready = true; if (deferredCallback != null) { deliver(deferredCallback); deferredCallback = null; }});
         }
-        @JavascriptInterface public void setBarsDark(boolean dark) {runOnUiThread(() -> setBars(dark));}
-        @JavascriptInterface public void setReadingImmersive(boolean hide) {
-            runOnUiThread(() -> {
-                if (hide == readingImmersive || isDestroyed()) return;
-                readingImmersive = hide;
-                applyReadingBars();
-            });
+        @JavascriptInterface public void setReadingSurface(int paper, int top, int bottom, boolean immersive) {
+            runOnUiThread(() -> setSurface(paper, top, bottom, immersive));
         }
         @JavascriptInterface public void archiveChoose(String job,String owner,boolean save,String name){
             runOnUiThread(()->{

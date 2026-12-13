@@ -30,11 +30,10 @@ button:disabled{cursor:default}
 .tabbar button.active{color:var(--action);font-weight:700}
 .tabbar button.active svg{stroke-width:2.1;fill:#365beb12}
 .tabbar button.active:before{content:"";position:absolute;top:-6px;width:29px;height:3px;border-radius:0 0 3px 3px;background:var(--blue)}
-.initial-brand{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px}
-.initial-brand img{width:78px;height:78px;border-radius:23%}
-.initial-brand small{font-size:14px;line-height:1.6}
+#screen[data-page="splash"]{max-width:none;background:#14265b}
+#webview-help{color:white;font-size:14px;line-height:1.6;padding:16px 20px}
 .wrBody.wrStudio{min-height:0;overflow-y:auto}
-.rdHome>.rdShelfHead,.wrStudio>.wrStudioHead{position:sticky;top:0;z-index:6;background:var(--paper)}
+.wrStudio>.wrStudioHead{position:sticky;top:0;z-index:6;background:var(--paper)}
 @media(min-width:721px){body{background:#e5ebf6}}
 @media(max-height:450px){.tabbar{min-height:50px;padding-block:2px}.tabbar button{min-height:46px;gap:2px}.topbar{min-height:48px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:0s!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}

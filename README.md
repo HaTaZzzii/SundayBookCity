@@ -1,10 +1,10 @@
 <img src="brand/mark.svg" alt="周末读书" width="84">
 
-# 周末读书 1.1.0
+# 周末读书 1.1.1
 
 [官网与在线试读](https://aisunna.cn/) · [下载 Android 安装包](https://api.aisunna.cn/api/app/download) · [运营工作台](https://admin.aisunna.cn/admin) · [设计与素材说明](docs/design-1.1.md)
 
-<img src="website/assets/shelf-1.1.0.webp" alt="书架" width="24%"> <img src="website/assets/discover-1.1.0.webp" alt="周末选读" width="24%"> <img src="website/assets/notes-1.1.0.webp" alt="摘录" width="24%"> <img src="website/assets/check-1.1.0.webp" alt="创作台" width="24%">
+<img src="website/assets/shelf-1.1.1.webp" alt="书架" width="24%"> <img src="website/assets/discover-1.1.0.webp" alt="周末选读" width="24%"> <img src="website/assets/notes-1.1.0.webp" alt="摘录" width="24%"> <img src="website/assets/check-1.1.0.webp" alt="创作台" width="24%">
 
 机内界面截图使用演示资料。官网与 APP 共用三篇短篇正文。运营可在[周末选读](server/README.md#周末选读)排期荐读、挑战和写作灵感，并查看打开与跳转情况。
 
@@ -19,7 +19,7 @@ Android Studio 工程。包名为 `cn.aisunna.weekend`，最低系统为 Android
 - **换机**　「我的 → 阅读资料备份」可导出按账号保存的摘录、批注、个人书单、读完标记、阅读日历和目标。明文 JSON 含私人内容，需妥善保管。文件上限 8 MiB，最多 1000 个书单。导入时先核对账号与数量，再选择是否采用备份目标。相同摘录去重，同名书单合并，重合日期取较长时长。图书文件、书签、阅读位置、作品和写作目标需另行管理。
 - **创作与聊天**　在创作台搜索作品、设定字数目标。章节编辑器提供查找、替换和撤销。好友页可筛选未读会话和本次登录的草稿，在对话里找消息及附件。
 
-- **导入**　在书架右上角点「＋」选择 TXT 或文字类 EPUB，核对书名、作者和目录后确认导入。EPUB 有可用的内嵌封面时，书架会显示原图，否则使用书名和作者排版的封面。旧版本已导入的书可重新选择同一个 EPUB 补上封面，阅读进度和书签会保留。
+- **导入**　在书架右上角点「＋ 导入图书」选择 TXT 或文字类 EPUB，核对书名、作者和目录后确认导入。EPUB 有可用的内嵌封面时，书架会显示原图，否则使用书名和作者排版的封面。旧版本已导入的书可重新选择同一个 EPUB 补上封面，阅读进度和书签会保留。
 - **阅读**　每页按可用屏幕高度排版。左滑读下一页，右滑回上一页，上下滑动不会移动正文。轻点正文可显示或隐藏目录、书签、翻页按钮和阅读设置。调整字号、行距或旋转屏幕后会重新分页。
 - **滚轮选择**　播讲人、播放倍速、藏书排序、反馈类型和 AI 写作的内容类型都可以上下滑动或点选。高亮行居中后点「确定」生效，点「取消」、轻点遮罩或按手机返回键可保留原选择。
 - **听书**　轻点阅读页，点底部的「听书」。选好播讲人和倍速后点播放，从当前位置所在的句子开始，正文同步高亮。切换播讲人后需重新点播放。可以拖动进度条、切换上一句或下一句。章节结束时可重听或点「下一章」。切到后台会暂停，关掉听书或离开页面会停止。阅读位置按句保存。
@@ -50,7 +50,7 @@ Android Studio 工程。包名为 `cn.aisunna.weekend`，最低系统为 Android
 
 安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。连接测试设备后运行 `./gradlew :app:installDebug` 即可安装。debug 包用于内部试用。正式分发需要使用项目持有者的发布签名。
 
-官网分发的 v1.1.0 是版本码 17 的 onlineTest 版本。运行 `./gradlew :app:assembleOnlineTest` 后，安装包在 `app/build/outputs/apk/onlineTest/app-onlineTest.apk`。该渠道沿用旧版的调试签名，换电脑构建前需核对原证书指纹。不要将签名密钥放入 Git。应用商店正式分发需独立的发布签名。
+官网分发的 v1.1.1 是版本码 18 的 onlineTest 版本。运行 `./gradlew :app:assembleOnlineTest` 后，安装包在 `app/build/outputs/apk/onlineTest/app-onlineTest.apk`。该渠道沿用旧版的调试签名，换电脑构建前需核对原证书指纹。不要将签名密钥放入 Git。应用商店正式分发需独立的发布签名。
 
 ## 运营联调版
 

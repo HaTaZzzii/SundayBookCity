@@ -1,5 +1,6 @@
 // Lucide icons. See icons-LICENSE.txt.
 const iconPaths = {
+  "lock": '<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>',
   "listen": '<path d="M3 15v-3a9 9 0 0 1 18 0v3M3 15a2 2 0 0 1 2-2h2v8H5a2 2 0 0 1-2-2zM21 15a2 2 0 0 0-2-2h-2v8h2a2 2 0 0 0 2-2z"/>',
   "listenPlay": '<path d="M7 4.5L19 12 7 19.5Z" fill="currentColor"/>',
   "listenPause": '<path d="M8.5 5.5v13m7-13v13" stroke-width="3.5"/>',

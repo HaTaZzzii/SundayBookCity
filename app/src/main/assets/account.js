@@ -242,7 +242,7 @@ async function acLogout(button) {
     if(window.drBeforeLogout && !(await drBeforeLogout()))return;
     if(acSession!==old || current!==page)return;
     acLoginName = acCurrent(); acRecovery = ''; acSwitch(null);
-    acHint = '已退出登录。'; go('login');
+    acGo('login');
     if (acBase && old) acApi('logout',{},old).catch(() => {});
   } catch (e) { acHint = e.message; }
   finally { if(button?.isConnected){button.disabled=false;button.textContent='确认退出';} }
@@ -438,7 +438,7 @@ function acReveal(button){
 }
 function acField(name,label,opts={}){
   let type=opts.password?'password':'text';
-  return '<label class="ac-field" for="ac-'+name+'">'+label+'</label><div class="ac-fieldbox"><input type="'+type+'" id="ac-'+name+'" name="'+name+'" value="'+acEsc(opts.value||'')+'" placeholder="'+acEsc(opts.placeholder||'')+'" autocomplete="'+(opts.complete||'off')+'" '+(opts.min?'minlength="'+opts.min+'" ':'')+'maxlength="'+(opts.max||96)+'" spellcheck="false" required>'+(opts.password?'<button type="button" class="ac-reveal" aria-label="显示密码" onclick="acReveal(this)">'+ic('eye',18)+'</button>':'')+'</div>';
+  return '<label class="ac-field" for="ac-'+name+'">'+label+'</label><div class="ac-fieldbox">'+(opts.icon?ic(opts.icon,20):'')+'<input autocapitalize="none" autocorrect="off" type="'+type+'" id="ac-'+name+'" name="'+name+'" value="'+acEsc(opts.value||'')+'" placeholder="'+acEsc(opts.placeholder||'')+'" autocomplete="'+(opts.complete||'off')+'" '+(opts.min?'minlength="'+opts.min+'" ':'')+'maxlength="'+(opts.max||96)+'" spellcheck="false" required>'+(opts.password?'<button type="button" class="ac-reveal" aria-label="显示密码" onclick="acReveal(this)">'+ic('eye',18)+'</button>':'')+'</div>';
 }
 function acAlert(){return '<p id="ac-message" class="ac-alert" role="status" '+(acHint?'':'hidden')+'>'+acEsc(acHint)+'</p>';}
 function acBrand(cls){return '<img class="'+cls+'" src="'+logo+'" alt="">';}
@@ -451,6 +451,52 @@ function acRow(icon,title,target,detail='',origin=''){
     target==='logout' ? "acOpenLogout('"+(origin||'me')+"')" : "acGo('"+target+"')";
   return '<button class="ac-row" onclick="'+action+'"><span class="ac-rowicon">'+ic(icon,20)+'</span><span>'+title+'</span><small>'+acEsc(detail)+'</small>'+ic('chevron-right',16)+'</button>';
 }
+// A quiet shoreline gives the sign-in page a visual link to the launch scene.
+function acShoreline(){
+  return `<svg class="ac-shore" viewBox="0 0 420 154" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="ac-sea" x2="0" y2="1">
+        <stop stop-color="#dfe9ff"/><stop offset="1" stop-color="#f5f7fc"/>
+      </linearGradient>
+    </defs>
+    <circle cx="291" cy="66" r="22" fill="#ffdfae"/>
+    <path d="M0 72L35 52q8-5 19-2l17 6 37-12q14-4 33 5l43 16 27-4q17-2 36 5l29 8 52-17 44-6 48-18v54H0Z" fill="#e6edfe"/>
+    <path d="M0 46q32 3 53 14l23 1q20 0 38 7l68 17H0M420 53l-39 10-27 1q-10 0-26 7l-46 14h138Z" fill="#d4e1fc"/>
+    <path d="M0 67l45 4q23 2 42 9l21 5H0m420-18-26 8-32 4-18 6h76" fill="#bacff7"/>
+    <path d="M0 84h420v70H0Z" fill="url(#ac-sea)"/>
+    <g fill="none" stroke-linecap="round">
+      <path stroke="#fff" stroke-width="2" d="M267 88h46m-33 5h21m-27 5h34m-23 7h10m-15 6h16m-13 9h6M26 91h66m-11 9h30m216-6h58m-47 17h20"/>
+      <path stroke="#c5d6fb" stroke-width="1.5" d="M0 102h40m-4 11h47m-20 10h16m47-13h45m-12-12h30m28 24h39m66-16h11m-20 17h49m19-20h39"/>
+      <path stroke="#819dd9" stroke-width="1.5" d="M175 44q5-1 9 3 2-6 8-7m14-11q3-1 6 2 1-4 5-5m-74 11q3-1 6 2 2-4 6-4"/>
+    </g>
+    <g transform="translate(232 56)">
+      <path d="M0 43 18 0v41Z" fill="#fff"/><path d="M20 11Q30 21 35 39H20Z" fill="#688af2"/>
+      <path d="M-4 46l43-4-8 8H4Z" fill="#3758b8"/>
+      <path d="M3 54h27l-13 2ZM13 60h19l-13 2Z" fill="#adc3fc"/>
+    </g>
+  </svg>`;
+}
+function acSignInPage(){
+  return `<main class="ac-login">
+    <div class="ac-entry">
+      <header>${acBrand('ac-sign-mark')}<h1>周末读书</h1>
+        <p>${acBase?'把今天，留给下一页。':'使用本机账号登录'}</p>
+      </header>
+      <form onsubmit="event.preventDefault();acSignIn(this)">
+        ${acField('user','账户名',{value:acLoginName,complete:'username',max:24,icon:'user-round',placeholder:'请输入账户名'})}
+        ${acField('password','密码',{password:true,complete:'current-password',icon:'lock',placeholder:'请输入密码'})}
+        ${acAlert()}
+        <button type="submit" class="primary ac-full">登录</button>
+      </form>
+      <div class="ac-entry-links">
+        <button type="button" onclick="acGo('register')">注册账号</button>
+        <button type="button" onclick="acOpenRecover('login')">找回密码</button>
+      </div>
+    </div>
+    ${acShoreline()}
+  </main>`;
+}
+
 function acTitle(title,subtitle){return '<div class="ac-title"><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'</div>';}
 function acMePage() {
   const workCount=wrEnsureAccount()?wrState.books.length:null;
@@ -488,8 +534,8 @@ function acMePage() {
       ${acRow('message-square','意见反馈','feedback')}
       ${acBase?acRow('download','检查更新','release',Android.versionName?.()||''):''}
       ${acRow('info','使用指南','guide')}
-      ${acRow('log-out','退出登录','logout')}
       ${acRow('trash-2','注销账号','deleteAccount')}
+      ${acRow('log-out','退出登录','logout')}
     </section>
   </main>${tabs('me')}`;
 }
@@ -497,7 +543,7 @@ pages.guide=()=>topbar('使用指南','me')+`<main class="pagebody ac-detail">
   <div class="ac-title"><h1>从书架开始</h1><p>周末读书 ${acEsc(Android.versionName?.()||'')}</p></div>
   ${[
     ['如何把摘录和书单带到新手机？','在「我的 → 阅读资料备份」导出文件，再在新设备选择文件，核对数量后合并。备份里没有图书正文，需要另外导入或从云端取回原书。'],
-    ['第一本书从哪里来？','轻点书架右上角的加号，选择无加密的文字版 EPUB 或 TXT。也可以在「选读」里打开内置短篇。书名旁的更多按钮可以设置读完状态、加入书单。'],
+    ['第一本书从哪里来？','轻点书架右上角的「导入图书」，选择无加密的文字版 EPUB 或 TXT。也可以在「选读」里打开内置短篇。书名旁的更多按钮可以设置读完状态、加入书单。'],
     ['怎样记下喜欢的句子？','在正文中长按选中文字，或轻点页面后从「摘录」选择本页句子。你可以选颜色、写批注，从书架的「摘录」找回原文。'],
     ['睡前如何听书？','从书架的耳机按钮或阅读页进入听书，选择播讲人和倍速后播放。可以设置定时停止，切到后台也会暂停。本机朗读需要已安装中文语音包。'],
     ['如何找回误删的章节？','打开「写作」里的回收站，找到对应作品或章节后恢复。重要书稿建议定期从「作品备份」导出，另存一份。'],
@@ -534,8 +580,7 @@ async function acLoadInbox(){
 Object.assign(pages,{
   release:()=>topbar('检查更新','me')+'<main class="pagebody ac-auth" id="reader-release">正在查询…</main>',
   inbox:()=>topbar('消息中心','me')+'<main class="pagebody ac-auth" id="reader-inbox" aria-live="polite">正在读取消息…</main>',
-  splash:()=>'<button class="ac-splash" aria-label="进入周末读书" onclick="go(acSessionActive()?\'home\':\'login\')">'+acBrand('ac-splashmark')+'<span class="ac-splash-title">周末读书</span>'+'<span class="ac-splashfoot">轻点进入 '+ic('arrow-right',14)+'</span></button>',
-  login:()=>'<main class="pagebody ac-auth ac-login">'+'<header class="ac-scene"><h1>'+acBrand('ac-sign-mark')+'周末读书</h1><p>把今天，留给下一页。</p></header>'+acTitle('欢迎回来',acBase?'登录后继续阅读与创作':'使用本机账号登录')+'<form onsubmit="event.preventDefault();acSignIn(this)">'+acField('user','账户名',{value:acLoginName,complete:'username',max:24})+acField('password','密码',{password:true,complete:'current-password'})+'<div class="ac-forgot"><button type="button" onclick="acOpenRecover(\'login\')">找回密码</button></div>'+acAlert()+'<button type="submit" class="primary ac-full">登录</button></form><div class="ac-join">还没有账号？ <button onclick="acGo(\'register\')">注册账号</button></div></main>',
+  login:acSignInPage,
   register:()=>topbar('注册','login')+'<main class="pagebody ac-auth">'+acTitle('注册账号',(acBase?'导入图书默认同步至运营后台，可在「云端藏书」的「同步设置」中关闭。自创作品自动保存到云端，换设备可继续写作。':'账号、书籍和草稿都保存在这台设备。'))+'<form onsubmit="event.preventDefault();acSignUp(this)">'+acField('user','账户名',{placeholder:'4–24 位字母、数字或下划线',complete:'username',min:4,max:24})+acField('password','密码',{placeholder:'设置至少 8 位密码',password:true,complete:'new-password',min:8})+acField('confirmation','确认密码',{placeholder:'再次输入密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">创建账号</button></form></main>',
   recoveryCode:()=>'<main class="pagebody ac-auth"><div class="ac-successicon">'+ic('key-round',26)+'</div>'+acTitle('保存你的恢复码','忘记密码时，用账号和这组恢复码重设密码。')+'<div class="ac-code">'+acEsc(acRecovery)+'</div><p class="ac-note">请抄下或截图保存，离开此页后将隐藏恢复码。</p><button class="primary ac-full ac-submit" onclick="acRecovery=\'\';acGo(\'home\')">已保存，进入书架</button></main>',
   recover:()=>topbar('找回密码',acRecoverBack)+'<main class="pagebody ac-auth">'+acTitle('重设密码','使用注册时保存的恢复码验证身份。')+'<form onsubmit="event.preventDefault();acReset(this)">'+acField('user','账户名',{value:acLoginName,complete:'username',max:24})+acField('recovery','恢复码',{placeholder:'输入保存的四组字符',max:24})+acField('password','新密码',{placeholder:'设置至少 8 位新密码',password:true,complete:'new-password',min:8})+acAlert()+'<button type="submit" class="primary ac-full ac-submit">重设密码</button></form></main>',

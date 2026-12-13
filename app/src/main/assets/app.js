@@ -24,6 +24,43 @@ function tabs(active) {
         '\')">' + ic(icon,23) + title + (id==='friends' ? '<small class="soTabCount" hidden></small>' : '') + '</button>').join('') + '</nav>';
 }
 
+// Sample rendered colors instead of keeping a second theme palette in Android.
+// Hidden controls expose the page itself, including the area around a cutout.
+let wkSurfaceObserver;
+function wkBindSurface(screen) {
+    if (!Android.setReadingSurface) {
+        Android.setBarsDark?.(Boolean(screen.querySelector('.rdReading.rdDark,.rdPanel.rdDark')));
+        return;
+    }
+    wkSurfaceObserver?.disconnect();
+    wkSurfaceObserver = null;
+    const root = screen.querySelector('.rdReading,.rdPanel,.wrShelfReader,.wrDraftPreview');
+    const rgb = color => color.match(/\d+/g).slice(0,3).reduce((n,c) => 256*n + Number(c), 0);
+    if (!root) {
+        document.documentElement.style.backgroundColor = document.body.style.backgroundColor = screen.style.backgroundColor = '';
+        const color = rgb(getComputedStyle(screen).backgroundColor);
+        Android.setReadingSurface(color, color, color, false);
+        return;
+    }
+    const update = () => {
+        const page = getComputedStyle(root.querySelector('.rdPageStage') || root).backgroundColor;
+        document.documentElement.style.backgroundColor = document.body.style.backgroundColor = screen.style.backgroundColor = page;
+        const edge = (node, fallback) => {
+            if (!node) return fallback;
+            const style = getComputedStyle(node);
+            return style.display !== 'none' && style.backgroundColor.startsWith('rgb(') ? style.backgroundColor : fallback;
+        };
+        const base = edge(root, page);
+        const top = edge(root.querySelector(':scope > .rdReadHead,:scope > .topbar'), base);
+        const bottom = edge(root.querySelector('.wkListener') || root.querySelector(':scope > .rdReadFoot,:scope > .wrPreviewFoot'), base);
+        Android.setReadingSurface(rgb(page), rgb(top), rgb(bottom), root.classList.contains('rdToolsHidden'));
+    };
+    update();
+    // Toolbars and the player can open or close in place without a route change.
+    wkSurfaceObserver = new MutationObserver(update);
+    wkSurfaceObserver.observe(root, {attributes:true, attributeFilter:['class']});
+}
+
 const publicPages = new Set(['splash','login','register','recover','recoveryCode']);
 function go(id) {
     if (!publicPages.has(id) && !acSessionActive()) id = 'login';
@@ -53,8 +90,7 @@ function go(id) {
     window.soAfterRender?.(id);
     window.pfAfterRender?.(id,previous);
     window.wkArtAfterRender?.(id,previous);
-    const dark = Boolean(screen.querySelector('.rdReading.rdDark, .rdReading.dark, .rdReading.rdNight, .rdPanel.rdDark'));
-    Android.setBarsDark(dark);
+    wkBindSurface(screen);
     acVisit(id, previous);
 }
 
