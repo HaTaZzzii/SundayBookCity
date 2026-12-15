@@ -27,7 +27,7 @@ let rdShelfSearchCounted=false;
 let rdPending=null,rdPicking=false,rdPickOwner='',rdIssue='',rdDuplicateId='',rdLastAdded='';
 let rdCurrentRoute='',rdSearchTurn=0,rdResults=[],rdSearchPage=0,rdNeedle='',rdSearchBook='';
 let rdSearchOffset=0,rdActiveHit=null,rdSearchBack='toc';
-let rdToolsShown=false,rdLookup=0,rdReaderBack='home';
+let rdToolsShown=false,rdLookup=0,rdReaderBack='home',rdSettingsFromProfile=false;
 function rdEsc(text){return String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function rdKey(){return typeof acLocalKey==='function'?acLocalKey(rdStoreName):rdStoreName;}
 function rdFresh(){return {books:[],selected:rdSampleBook.id,positions:{},marks:{},size:19,theme:'paper',leading:1.9,filter:'全部',order:'recent'};}
@@ -117,6 +117,8 @@ function rdNumber(i){return ['一','二','三','四','五','六','七','八','�
 function rdIco(name,label,act,cls=''){return `<button type="button" class="rdIco ${cls}" aria-label="${label}" title="${label}" onclick="${act}">${ic(name,20)}</button>`;}
 function rdCover(b,cls=''){
   if(b.kind==='自制' && b.id.startsWith('wr__')) return `<div class="rdCover rdOwnCover ${cls}">${wrCover(b)}</div>`;
+  const jacket=b.kind==='样书'&&window.wkShortCover?.(b.id);
+  if(jacket)return `<div class="rdCover rdJacket ${cls}" aria-hidden="true"><img src="${rdEsc(jacket)}" alt=""></div>`;
   const skin=b.skin||['river','rain','journal'][parseInt(b.id.slice(0,2),16)%3]||'river';
   const art=skin==='pine'&&typeof coverArt==='string'&&coverArt;
   const imported = b.kind === 'EPUB' || b.kind === 'TXT';
@@ -198,7 +200,7 @@ function rdOpen(id,countUsage=true,listen=false){
   }
   rdToolsShown=false;
   if(!['reader','nightReader'].includes(rdCurrentRoute)){
-    rdReaderBack=['discover','edition','listBooks','organize','readingLog','shelfSearch','cloudShelf'].includes(rdCurrentRoute)?rdCurrentRoute:'home';
+    rdReaderBack=['discover','edition','listBooks','organize','readingLog','shelfSearch','cloudShelf','paperSelection','paperChat','paperSearch'].includes(rdCurrentRoute)?rdCurrentRoute:'home';
   }
   const state=rdState();
   rdWithLocation(rdBook(id),state.positions[id],position=>{
@@ -242,15 +244,16 @@ function rdFeatured(entries){
 }
 function rdHomeFeature(entries){
   const s=rdState(),b=rdFeatured(entries),started=Boolean(s.positions[b.id]);
-  const subtitle=b.resource?'来自书库的推荐':started?rdSection(b,rdLocation(b).page).title:b.author||b.kind;
-  const pct=rdPercent(b);
+  const chapter=started&&!b.resource?rdSection(b,rdLocation(b).page):null;
+  const subtitle=b.resource?'来自书库的推荐':chapter?.title||b.author||b.kind;
+  const ordinal=chapter&&b.kind==='样书'?` data-ordinal="第${rdNumber(chapter.index)}章"`:'';
   return `<section class="rdFeature"><div class="rdFeatureCopy">
-    <div class="rdBadge">${ic('book-open',15)} ${started?'上次读到':b.kind==='样书'?'周末短篇':'最近加入'}
-    ${started?`<span class="rdFeatureFoot">${pct}%</span>`:''}</div>
-    <h2>${rdEsc(b.title)}</h2><p>${rdEsc(subtitle)}</p>
+    <div class="rdBadge">${started?'最近阅读':b.kind==='样书'?'周末短篇':'最近加入'}
+    ${started?`<span class="rdFeatureFoot">${rdPercent(b)}%</span>`:''}</div>
+    <h2>${rdEsc(b.title)}</h2><p${ordinal}>${rdEsc(subtitle)}</p>
     <div class="wkStart"><button class="rdContinue" data-id="${rdEsc(b.id)}" onclick="rdOpen(this.dataset.id)">${started?'继续阅读':'开始阅读'}${ic('arrow-right',16)}</button>
     ${b.resource?'':`<button class="wkHear" data-id="${rdEsc(b.id)}" aria-label="听书" onclick="rdOpen(this.dataset.id,true,true)">${ic('listen',20)}</button>`}</div>
-  </div>${started?`<div class="wkBookTrack"><i style="width:${pct}%"></i></div>`:''}</section>`;
+  </div></section>`;
 }
 function rdHomeTiles(entries){
   const s=rdState();
@@ -264,7 +267,8 @@ function rdHome(){
   return `${rdHead()}<div class="rdHome"><div class="rdPull" role="status"></div>${rdHomeFeature(entries)}
   ${window.wkShelfTools?.()||''}
   <section class="rdLibrary"><div class="rdLibraryHead"><h2>藏书 <small>${entries.length}</small></h2>
-    <div class="rdSortWrap"><button class="rdSort" aria-haspopup="dialog" onclick="rdPickOrder(this)">${ic('arrow-up-down',15)} ${s.order==='name'?'书名排序':'上架顺序'}</button>
+    <div class="rdSortWrap">${rdOnline()?rdIco('cloud','云端藏书',"go('cloudShelf')",'rdCloudLink'):''}
+      <button class="rdSort" aria-haspopup="dialog" onclick="rdPickOrder(this)">${ic('arrow-up-down',15)} ${s.order==='name'?'书名排序':'上架顺序'}</button>
       <button class="wkView" aria-label="切换为${s.rows?'封面':'列表'}模式" onclick="wkToggleView(this)">${ic(s.rows?'grid':'list',19)}</button>
       <button class="rdShelfManage" onclick="go('shelfManage')">管理</button></div></div>
   <div class="rdChips">${['全部','在读','未读','读完','导入','收到'].map(t=>`<button class="${s.filter===t?'on':''}" aria-pressed="${s.filter===t}" onclick="wkFilter('${t}')">${t}</button>`).join('')}</div>
@@ -562,7 +566,12 @@ function rdColumnAt(layout,i){
 }
 function rdPlace(layout,column){
   layout.column=Math.max(0,Math.min(layout.count-1,column));
-  layout.flow.style.transform='translateX('+(-layout.width*layout.column)+'px)';
+  rdPaintColumn(layout.body,layout.flow,layout.width,layout.column);
+}
+function rdPaintColumn(body,flow,width,column){
+  // The sheet behind a turning page and the current one must agree on the chapter art.
+  body.classList.toggle('rdOpening',column===0 && body.dataset.book===rdSampleBook.id && !!flow.querySelector('h1'));
+  flow.style.transform='translateX('+(-width*column)+'px)';
 }
 function rdFirstCharacter(layout){
   return rdLowerBound(layout.index.total,i=>rdColumnAt(layout,i)>=layout.column);
@@ -723,7 +732,7 @@ function rdNextFace(layout,target,container){
     const index=rdIndexText(flow);
     column=rdColumnAt({flow,index,width:layout.width},index.total-1);
   }
-  flow.style.transform='translateX('+(-layout.width*column)+'px)';
+  rdPaintColumn(face,flow,layout.width,column);
   return face;
 }
 function rdCommitTurn(layout,target){
@@ -932,7 +941,9 @@ function rdChapterHeading(b,section,page,content){
   const compact=value=>value.replace(/\s+/g,'');
   const title=compact(section.title);
   if(!title || compact(content).startsWith(title))return '';
-  return '<h1>'+rdEsc(section.title)+'</h1>';
+  // Decorative numbering stays outside the text index used by marks, search and speech.
+  const ordinal=b.kind==='样书'?` data-ordinal="第${rdNumber(section.index)}章"`:'';
+  return `<h1${ordinal}>${rdEsc(section.title)}</h1>`;
 }
 function rdGoPage(page,action,anchor=0){
   const b=rdCurrentBook(),previous=rdLocation(b).page;
@@ -1019,7 +1030,7 @@ function rdReader(){
         <button onclick="rdLeave('bookmarks')">${ic('book-marked',22)}书签</button>
         <button onclick="wkListenOpen()" class="rdAudio">${ic('listen',22)}听书</button>
         <button onclick="rdNotebook()">${ic('notebook-pen',22)}摘录</button>
-        <button onclick="rdLeave('readSettings')" aria-label="阅读设置">${ic('settings-2',22)}设置</button>
+        <button onclick="rdLeave('readSettings')" aria-label="阅读设置">${ic('settings-2',22)}排版</button>
       </div>
     </div>
   </div>`;
@@ -1167,11 +1178,16 @@ function rdWorkBookmarks(){
     (rows||'<p class="rdPanelHint">还没有书签。</p>')+'</div>');
 }
 function rdSettings(){
+  if(rdCurrentRoute!=='readSettings'){
+    rdSettingsFromProfile=rdCurrentRoute==='me';
+    rdNotice='';
+  }
+  const back=rdSettingsFromProfile?'me':rdReaderId();
   const s=rdState(),tones={paper:'纸白',mist:'薄荷',dark:'夜间'};
   function choices(key,values,labels,active){
     return `<div class="rdSeg">${values.map((v,i)=>`<button class="${active===v?'on':''}" aria-pressed="${active===v}" onclick="rdSettingChange(this,'${key}',${rdEsc(JSON.stringify(v))})">${labels[i]}</button>`).join('')}</div>`;
   }
-  return rdPanel('阅读设置',rdReaderId(),`
+  return rdPanel('阅读设置',back,`
     <div class="rdSettingSample ${rdSkin(s.theme)}">
       <span>${ic('book-open',16)}正文预览</span>
       <p class="${s.face==='sans'?'rdSans':''}" style="font-size:${s.size}px;line-height:${s.leading}">我给山下的朋友写信，说这几天过得很慢，慢到足够记住一阵风经过的方向。</p>
@@ -1186,7 +1202,7 @@ function rdSettings(){
     <section class="rdSetting"><h2>正文字体</h2>${choices('face',['serif','sans'],['宋体','黑体'],s.face||'serif')}</section>
     <section class="rdSetting"><h2>行距</h2>${choices('leading',[1.6,1.9,2.2],['紧凑','标准','宽松'],s.leading)}</section>
     <section class="rdSetting"><h2>翻页方式</h2>${choices('motion',['fold','instant'],['仿真翻页','无动画'],s.motion||'fold')}</section>
-    <button class="primary rdWide" onclick="go(rdReaderId())">返回阅读</button>`);
+    <button class="primary rdWide" onclick="go('${back}')">${rdSettingsFromProfile?'完成':'返回阅读'}</button>`);
 }
 function rdSettingChange(button,key,value){
   const panel=button.closest('.rdPad'),scroll=panel.scrollTop;

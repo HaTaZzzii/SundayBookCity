@@ -1,18 +1,21 @@
 <img src="brand/mark.svg" alt="周末读书" width="84">
 
-# 周末读书 1.1.1
+# 周末读书 1.2.0
 
 [官网与在线试读](https://aisunna.cn/) · [下载 Android 安装包](https://api.aisunna.cn/api/app/download) · [运营工作台](https://admin.aisunna.cn/admin) · [设计与素材说明](docs/design-1.1.md)
 
-<img src="website/assets/shelf-1.1.1.webp" alt="书架" width="24%"> <img src="website/assets/discover-1.1.0.webp" alt="周末选读" width="24%"> <img src="website/assets/notes-1.1.0.webp" alt="摘录" width="24%"> <img src="website/assets/check-1.1.0.webp" alt="创作台" width="24%">
+<img src="website/assets/v120/screen-2.webp" alt="我的书架" width="24%"> <img src="website/assets/v120/screen-7.webp" alt="周末选读" width="24%"> <img src="website/assets/v120/screen-10.webp" alt="创作台" width="24%"> <img src="website/assets/v120/screen-12.webp" alt="周末先生" width="24%">
 
-机内界面截图使用演示资料。官网与 APP 共用三篇短篇正文。运营可在[周末选读](server/README.md#周末选读)排期荐读、挑战和写作灵感，并查看打开与跳转情况。
+上图为 Android 1.2.0 在模拟器内的界面，内容为演示资料。官网和 APP 共用前三篇短篇正文。运营可在[周末选读](server/README.md#周末选读)排期荐读、挑战和写作灵感，并查看打开与跳转情况。
 
 Android Studio 工程。包名为 `cn.aisunna.weekend`，最低系统为 Android 8.0（API 26）。阅读与写作界面随 APK 打包，本地 WebView 负责排版，Java 负责图书解析、应用私有存储与系统文件选择。建议设备使用已更新的 Android System WebView。
 
 ## 安装体验
 
-安装后，打开「周末读书」。联网版使用服务端账号，离线版使用本机账号。请记下注册时一次展示的恢复码。进入「选读」，即可离线阅读《山窗来信》《末班渡船》和《钟表铺的雨》。
+安装后，打开「周末读书」。联网版使用服务端账号，离线版使用本机账号。请记下注册时一次展示的恢复码。进入「选读」，即可离线阅读《山窗来信》《末班渡船》《钟表铺的雨》。点「换一组」可读《雾中岛》《旷野来风》《夜航手记》。
+
+- **周末先生**　从选读或创作台进入，按题材和字数查找投稿建议，查看资料日期和原文。问答使用随安装包提供的本地资料与规则，不联网检索，也不发送稿件。打开原文需要网络。原有联网写作助手仍是单独的入口。
+- **创作台**　设定每日写作目标，继续上次编辑的章节，或从练笔题开始创作。写作目标和选读收藏按账号保存在本机。
 
 - **整理与续读**　书架支持列表、封面、读完状态和分类筛选。用书名旁的更多按钮将同一本书放入多个书单。阅读页可筛选目录、跳转进度、查找前后匹配，听书时可设定时停止。
 - **摘录与日历**　长按选文或在阅读工具中选择句子，保存带颜色的摘录与批注。书架上的「摘录」支持搜索和定位原文。在「今日阅读」设定每天 1 至 240 分钟的目标，查看本机前台阅读、听书与预览时长。目标按设备当地日期计算。
@@ -35,7 +38,7 @@ Android Studio 工程。包名为 `cn.aisunna.weekend`，最低系统为 Android
 - **个人页**　在「我的书房」点「编辑资料」可修改展示名称、从手机相册选头像，预览后点「保存资料」。联网账号换设备登录可取回资料。登录和添加好友始终使用注册时的账户名。此页还可查看藏书和作品数量、提交反馈、退出登录或注销账号。注销需输入当前密码并确认永久删除。
 - **藏书管理**　「我的书架 → 藏书」展示导入书、从好友处加入的书和运营推送的图书。自己的书稿从「写作」进入。联网后推送书目会自动上架，首次打开时取回文件。点「管理」可选择一本书并确认移除。已归档的普通导入书可从云端取回，移除推送书后会同步此选择。
 - **刷新书架**　在「我的书架」顶部下拉，看到「松开刷新」后松手，即可刷新本机藏书，联网时还会获取推送书目和阅读进度。取回图书时可以先返回书架，图书保存到本机后会自动出现，阅读进度随后更新。
-- **云端藏书**　在书架快捷入口点「云端」，可按需取回同账号已归档的文件，恢复已同步的阅读位置和书签。旧版仅存有正文的图书会标为 TXT 文字副本。
+- **云端藏书**　在书架「藏书」栏点云朵图标「云端藏书」，可按需取回同账号已归档的文件，恢复已同步的阅读位置和书签。旧版仅存有正文的图书会标为 TXT 文字副本。
 - **章节历史**　在章节编辑页可以预览已保存的云端历史版本，并恢复为副本。已同步的误删章节也可在同账号的另一台设备上从回收站恢复。
 - **导出**　在作品目录或预览点「导出作品」，选择带封面和目录的 EPUB 或纯文本 TXT，再用系统文件选择器指定保存位置。两种格式都支持离线导出。需要手动留存时，可在「写作 → 作品备份」导出 JSON，在新设备上恢复为独立副本。
 - **格式范围**　支持 UTF-8、GB18030 和 UTF-16 的 TXT（上限 16 MiB），以及无加密的文字类 EPUB（上限 48 MiB）。EPUB 按书脊顺序提取正文，并识别 EPUB 2 的 NCX 目录和 EPUB 3 的导航目录。作品封面接受 16 MiB 以内的可解码图片，在本机裁为竖版。作品 JSON 备份包含自定义封面，单次上限 32 MiB。
@@ -50,7 +53,7 @@ Android Studio 工程。包名为 `cn.aisunna.weekend`，最低系统为 Android
 
 安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。连接测试设备后运行 `./gradlew :app:installDebug` 即可安装。debug 包用于内部试用。正式分发需要使用项目持有者的发布签名。
 
-官网分发的 v1.1.1 是版本码 18 的 onlineTest 版本。运行 `./gradlew :app:assembleOnlineTest` 后，安装包在 `app/build/outputs/apk/onlineTest/app-onlineTest.apk`。该渠道沿用旧版的调试签名，换电脑构建前需核对原证书指纹。不要将签名密钥放入 Git。应用商店正式分发需独立的发布签名。
+本工程 v1.2.0 的版本码为 19，沿用官网 v1.1.1（版本码 18）的 onlineTest 安装渠道。运行 `./gradlew :app:assembleOnlineTest` 后，安装包在 `app/build/outputs/apk/onlineTest/app-onlineTest.apk`。该渠道沿用旧版的调试签名，换电脑构建前需核对原证书指纹。不要将签名密钥放入 Git。应用商店正式分发需独立的发布签名。
 
 ## 运营联调版
 
@@ -61,6 +64,8 @@ Android Studio 工程。包名为 `cn.aisunna.weekend`，最低系统为 Android
 各版本安装后均显示为「周末读书」。公网测试版连接 `https://api.aisunna.cn`，沿用包名 `cn.aisunna.weekend.onlinetest`，可与离线版、USB 联调版并存。首次使用需注册线上账号。
 
 默认构建使用本机账号，离线可注册、登录，并以恢复码找回密码。登录服务和运营后台位于 `server/`。服务使用 Node.js 与 SQLite 管理账号、好友、对话、运营书库、反馈和使用统计。在线构建通过 `-PweekendApiBase=https://你的服务域名` 连接部署的 HTTPS API。本机账号与在线账号各有独立书库。服务模式、启动命令与账号配置见 [后台运行说明](server/README.md)。
+
+新版工作台用四个指标入口切换运营趋势，折线图和柱状图共用原始统计数据。选读可以按阶段筛选，定时荐读显示对应书封。官网的两张后台截图来自隔离演示环境，页面不会请求运营数据。
 
 ## 验证
 
@@ -77,3 +82,7 @@ python3 -m unittest discover -s server/deploy -p 'test_*.py'
 ```
 
 更新机内短篇后运行 `node scripts/build-trial.mjs` 重新生成官网正文。发布包校验读取 Git 当前提交中的文件，提交安装包后执行 `npm ci --prefix server` 和 `python3 server/deploy/send-release.py --check`。校验会在临时目录启动隔离服务，比较安装包大小、版本和 SHA-256。
+
+### 官网发布
+
+官网与运营服务分开部署。先发布同一提交里的后台及 Android 版本并核对下载摘要，再运行 `bash server/deploy/publish-site.sh --check` 预检官网文件。网页使用本地字体，部署的站点策略见 [Caddy 配置](server/deploy/weekend-reader-site.caddyfile)。运行 `bash server/deploy/publish-site.sh` 会上传清单内的公开文件、验证校验值并原子切换站点。旧站点保留在独立的发布目录。

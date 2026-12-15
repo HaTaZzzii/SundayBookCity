@@ -130,6 +130,7 @@ async function verify(){
   Android.readPage=()=>{nativeReads++;return '本机藏书';};
   for(const [id,word] of [['sample-ferry','琴盒'],['sample-clock','水花']]){
     const story=wkShortBook(id);
+    if(!el('.wkShorts button[data-book="'+id+'"]'))click('.wkPaperMinor');
     click('.wkShorts button[data-book="'+id+'"]');
     check(rdCurrentBook().id===id&&rdLayout.flow.textContent.includes(story.parts[0].split('\n')[0]),'short story '+id);
     rdStartSearch();await rdFind(word);rdJumpHit(0);

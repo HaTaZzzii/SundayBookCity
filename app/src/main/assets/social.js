@@ -53,12 +53,22 @@ function soBadge(){
   if(badge){badge.hidden=!count;badge.textContent=count>99?'99+':String(count);badge.setAttribute('aria-label',count+' 条待处理');}
 }
 const soStatus='<p id="so-notice" class="soNotice" role="status" hidden></p>';
+
 function soFriends(){
-  if(!acBase)return '<main class="soPage"><h1>好友</h1><section class="soEmpty">'+ic('message-square',32)+'<h2>好友需要联网账号</h2><p>在公网测试版登录后，可以按账户名添加好友、聊天和交换书籍。</p></section></main>'+tabs('friends');
-  return `<main class="soPage soInbox"><header class="soMainHead"><h1>好友</h1>
-    <button type="button" class="soContacts" onclick="soOpenContacts()">${ic('user-round',18)}我的好友</button>
-    <button type="button" class="soAdd" aria-label="添加好友" onclick="soStartSearch()">${ic('plus',22)}</button></header>
-    ${soStatus}<div id="so-directory">${soRows()}</div></main>${tabs('friends')}`;
+  const selection=typeof wkOpenSelection==='function'?`<button type="button" class="soClub" onclick="wkOpenSelection()">
+    <small>一起读</small><strong>周末共读</strong>
+    <span>查看共读书单 ${ic('arrow-right',15)}</span>
+  </button>`:'';
+  const contactActions=acBase?`
+      <button type="button" class="soContacts" onclick="soOpenContacts()">${ic('user-round',17)}我的好友</button>
+      <button type="button" class="soAdd" aria-label="添加好友" onclick="soStartSearch()">${ic('plus',23)}</button>`:'';
+  const unavailable=`<section class="soEmpty">${ic('messages-square',30)}<h2>好友需要联网账号</h2>
+      <p>在联网版登录后，可以按账户名添加好友、聊天和交换书籍。</p></section>`;
+  return `<main class="soPage soInbox">
+    <header class="soMainHead"><h1>好友</h1>${contactActions}</header>
+    ${selection}
+    ${acBase?soStatus+'<div id="so-directory">'+soRows()+'</div>':unavailable}
+    </main>${tabs('friends')}`;
 }
 function soSelectView(view) {
   soView = view;
@@ -122,7 +132,7 @@ function soContactRows(){
       ${ic('message-square',18)}</button>`).join('')+blockList;
 }
 function soNoFriends(){
-  return `<div class="soEmpty">${ic('user-round',30)}<h3>还没有好友</h3><button class="secondary" onclick="soStartSearch()">添加好友</button></div>`;
+  return `<div class="soEmpty">${ic('user-round',30)}<h3>还没有好友</h3><p>用账户名找到朋友，聊聊刚读完的书。</p><button class="secondary" onclick="soStartSearch()">添加好友</button></div>`;
 }
 function soPaintDirectory(){
   const box=soNode('directory');

@@ -25,7 +25,7 @@ async function verify(){
   }
   async function ordinary(){
     await Promise.resolve();
-    check(surface.join()===[0xf5f7fc,0xf5f7fc,0xf5f7fc,false].join(),'ordinary page retained reader edges');
+    check(surface.join()===[0xffffff,0xffffff,0xffffff,false].join(),'ordinary page retained reader edges');
     check([screen,document.body,document.documentElement].every(node=>!node.style.backgroundColor),'inline background leaked');
   }
 

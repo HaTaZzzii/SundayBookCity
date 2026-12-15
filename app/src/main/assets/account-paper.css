@@ -1,0 +1,127 @@
+/* The account, bookmark and conversation pages share the same airy paper. */
+.ac-me>header,.soInbox>.soMainHead{
+  position:sticky;top:0;z-index:2;
+  min-height:76px;background:white;padding:0;
+}
+.ac-me>header h1,.soInbox>.soMainHead h1{
+  margin:0 auto 0 0;color:var(--ink);
+  font:700 clamp(23px,6.9vw,32px)/1.3 var(--paper-serif);letter-spacing:.03em;
+}
+.ac-me .ac-bell{margin-right:-7px}
+.ac-me .ac-reader-card{gap:12px;padding:15px 0 27px}
+.ac-reader-card:active,.ac-services .ac-row:active,.ac-mark:active{background:#f6f8fc}
+.ac-reader-card [data-pf-portrait]{display:flex;flex:none}
+.pf-avatar .pf-default{object-position:95% 70%}
+.ac-reader-card .ac-reader-identity strong{font:650 19px/1.38 var(--paper-sans)}
+.ac-reader-card .ac-reader-link{font-size:13px;font-weight:500;color:var(--muted)}
+.ac-reader-card .ac-reader-identity small{line-height:1.5}
+.ac-library-counts{
+  grid-template-columns:repeat(4,minmax(0,1fr));padding:17px 0;
+  background:white;border-radius:0;border-block:1px solid var(--line);
+}
+.ac-library-counts button{
+  min-width:0;border:0;color:var(--muted);font:400 13px/1.5 var(--paper-sans);
+}
+.ac-library-counts strong{
+  font:550 22px/1.4 var(--paper-num);color:var(--ink);margin-bottom:3px;
+}
+.ac-services,.ac-group{margin-top:16px}
+.ac-services h2,.ac-group h2{
+  display:flex;align-items:center;min-height:44px;
+  padding:0;margin:0 0 9px;color:var(--ink);font:650 19px/1.38 var(--paper-sans);
+}
+.ac-services .ac-row,.ac-group .ac-row{
+  min-height:53px;gap:12px;padding:12px 0;line-height:1.5;font-weight:400;
+  border-bottom:1px solid var(--line);
+}
+.ac-services .ac-row .ac-rowicon,.ac-group .ac-row .ac-rowicon{
+  flex:none;color:#4d6580;background:none;width:20px;height:20px;
+}
+.ac-row>svg:last-child{flex:none;color:#4d6580}
+.ac-services .ac-row small,.ac-group .ac-row small{font-size:13px;text-align:right;overflow-wrap:anywhere}
+.ac-profile>span:nth-child(2){min-width:0}
+.ac-profile>svg{flex:none}
+.ac-profile strong,.ac-title h1,.ac-storagehead h1{font-family:var(--paper-serif)}
+.ac-detail .ac-profile{padding:12px 0}
+.ac-auth .ac-full,.pf-editor .ac-full,.ac-detail>.secondary,.ac-detail>.primary{border-radius:28px;box-shadow:none}
+.ac-me .ac-row small:empty{width:0}
+.ac-mark-body{flex:1;min-height:0;overflow:auto;padding-top:16px}
+.ac-mark-body label{padding-left:14px;color:var(--muted);background:#f7f9fd}
+.ac-mark-body label input{height:46px}
+.ac-mark-count{font-size:13px;color:var(--muted);margin:19px 0 1px}
+.ac-mark{
+  width:100%;display:flex;align-items:center;gap:12px;padding:17px 0;
+  background:transparent;text-align:left;color:var(--ink);font-size:15px;
+  border:0;border-bottom:1px solid var(--line);
+}
+.ac-mark svg{flex:none;color:var(--muted)}
+.ac-mark svg:first-child{align-self:flex-start;color:var(--blue);margin-top:2px}
+.ac-mark>span{min-width:0;flex:1;line-height:1.5;overflow-wrap:anywhere}
+.ac-mark b,.ac-mark small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ac-mark small{margin:4px 0;color:var(--muted);font-size:13px}
+.ac-mark>span>span{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  margin-top:8px;font:400 16px/1.65 var(--paper-serif);white-space:pre-line;
+}
+.ac-no-marks{text-align:center;padding:clamp(36px,10vh,100px) 20px}
+.ac-no-marks h2{font-size:19px;margin:16px 0 8px}
+.ac-no-marks p{max-width:270px;margin:0 auto 22px;color:var(--muted);font-size:14px;line-height:1.7}
+.ac-no-marks svg{color:var(--blue)}
+.ac-mark-body .secondary,.soPage .secondary{border-radius:24px;padding-inline:24px}
+.ac-mark-body .ac-full{margin-top:16px}
+@media(max-width:360px){
+  .ac-me .ac-reader-card{gap:9px}
+  .ac-services .ac-row small{max-width:48%;font-size:12px}
+  .ac-reader-card .ac-reader-link{font-size:12px}
+}
+
+/* The club links directly to the same offline selection as 选读. */
+.soPage,.soChat,#screen[data-page="friendChat"]>.topbar{
+  --social-blue:var(--blue);--social-muted:var(--muted);--social-ink:var(--ink);
+  --social-line:var(--line);--social-tint:var(--soft);
+}
+.soPage{padding-inline:var(--gutter);background:var(--paper);scrollbar-width:none}
+.soPage::-webkit-scrollbar{display:none}
+.soInbox .soMainHead{gap:2px}
+.soMainHead .soContacts,.soMainHead .soAdd{background:none;position:relative;isolation:isolate}
+.soMainHead .soContacts{color:var(--action);padding:0 12px}
+.soMainHead .soAdd{color:var(--action);margin-right:-6px}
+.soMainHead .soContacts:before,.soMainHead .soAdd:before{
+  content:"";position:absolute;inset:4px 0;border-radius:26px;z-index:-1;background:#edf2ff;
+}
+.soMainHead .soAdd:before{inset:4px}
+.soInbox .soClub{
+  display:flex;flex-direction:column;align-items:flex-start;
+  color:white;background-color:#172b65;
+  background-image:linear-gradient(90deg,#03154062,transparent 85%),url(moonsea.jpg);
+  background-position:37% 50%;background-size:cover;
+  width:100%;padding:25px 18px;border-radius:18px;border:0;
+  margin:0 0 18px;text-align:left;
+}
+.soClub small{display:flex;gap:6px;align-items:center;font-size:12px;line-height:18px;font-weight:550;letter-spacing:.03em}
+.soClub small:before{content:"";width:18px;height:1.5px;background:currentColor}
+.soClub strong{font:700 27px/1.3 var(--paper-serif);letter-spacing:.025em;margin:6px 0 18px}
+.soClub span{
+  display:inline-flex;align-items:center;gap:8px;background:white;color:#173569;
+  padding:0 17px;border-radius:28px;min-height:44px;font:600 14px/1.5 var(--paper-sans);
+}
+.soInbox .soViewTabs{gap:clamp(16px,7vw,35px);margin-bottom:0}
+.soViewTabs button[aria-pressed=true]{color:var(--action)}
+.soViewTabs button[aria-pressed=true]:after{height:2px;background:var(--action)}
+.soPage .soPerson{gap:12px;padding:16px 0}
+.soPage .soRequests{padding:0 0 8px;border-radius:0}
+.soPage .soRequests .soPerson{padding-bottom:1px;gap:4px 10px}
+.soDetails .soPerson{padding:26px 0}
+.soPage .soEmpty{padding:clamp(30px,7vh,72px) 15px}
+.soPage .soEmpty h2,.soPage .soEmpty h3{font-size:18px}
+.soPage .soEmpty svg{border-radius:20px;padding:15px;background:#edf3ff;color:var(--action)}
+.soPage .soEmpty p{margin-bottom:19px}
+.soPage .soPerson strong{font-size:15px;line-height:1.5}
+.soPage .soField{background:#f8faff;border-color:var(--line)}
+.soChat{background:#f8fafd}
+.soChat .soMessage .soAvatar{border-radius:50%}
+.soChat .soBubble{box-shadow:0 0 0 1px #e8edf6}
+.soChat .soMine .soBubble:not(.soBookCard,.soFileCard){background:var(--blue);box-shadow:none}
+.soComposeRow .soPill,.soField .soPill,.soRequests .soPill{border-radius:24px;background:var(--blue)}
+.soChat .soComposeRow textarea{border-radius:20px}
+.soComposer .soIcon{color:var(--blue)}

@@ -31,6 +31,18 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 receiver['receive'](self.frame(body))
 
+    def test_admin_assets_only_accept_explicit_public_files(self):
+        sources = {'admin-ui/layout/grid.css': b'body{}', 'admin-ui/icon.webp': b'photo',
+                   'admin-ui/local.js': b'excluded'}
+        names = ['layout/grid.css', 'icon.webp']
+        sources['admin-ui/manifest.json'] = json.dumps(names).encode()
+        self.assertEqual(sender['admin_assets'](sources.__getitem__),
+                         {'layout/grid.css': b'body{}', 'icon.webp': b'photo'})
+        for invalid in [[], {}, ['../local.js'], ['other.txt'], names + names, [None], ['/image.webp']]:
+            sources['admin-ui/manifest.json'] = json.dumps(invalid).encode()
+            with self.subTest(names=invalid), self.assertRaises(ValueError):
+                sender['admin_assets'](sources.__getitem__)
+
     def test_timeout_reports_transfer_stage(self):
         with self.assertRaisesRegex(TimeoutError, '300 秒.*尚未切换版本'):
             receiver['receive_timeout'](None, None)

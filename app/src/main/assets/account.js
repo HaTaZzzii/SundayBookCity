@@ -26,6 +26,7 @@ function acLocalKey(key) {
   return key + ':' + (acSessionActive() ? (acBase ? 'remote.' + acSession.id : 'device.' + acSession.name) : 'signedout');
 }
 function acRefreshLibrary() {
+  acMarksView={back:'home',query:'',limit:32};
   window.wkClosePicker?.(null,false);
   if (typeof rdSwitchUser === 'function') rdSwitchUser();
   if (typeof wrSwitchUser === 'function') wrSwitchUser();
@@ -449,32 +450,10 @@ function acRow(icon,title,target,detail='',origin=''){
   const action = target==='trash' ? "acTrash('"+(origin||'me')+"')" :
     target==='recover' ? "acOpenRecover('"+(origin||'login')+"')" :
     target==='logout' ? "acOpenLogout('"+(origin||'me')+"')" : "acGo('"+target+"')";
-  return '<button class="ac-row" onclick="'+action+'"><span class="ac-rowicon">'+ic(icon,20)+'</span><span>'+title+'</span><small>'+acEsc(detail)+'</small>'+ic('chevron-right',16)+'</button>';
+  return acMenuRow(icon,title,action,detail);
 }
-// A quiet shoreline gives the sign-in page a visual link to the launch scene.
-function acShoreline(){
-  return `<svg class="ac-shore" viewBox="0 0 420 154" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="ac-sea" x2="0" y2="1">
-        <stop stop-color="#dfe9ff"/><stop offset="1" stop-color="#f5f7fc"/>
-      </linearGradient>
-    </defs>
-    <circle cx="291" cy="66" r="22" fill="#ffdfae"/>
-    <path d="M0 72L35 52q8-5 19-2l17 6 37-12q14-4 33 5l43 16 27-4q17-2 36 5l29 8 52-17 44-6 48-18v54H0Z" fill="#e6edfe"/>
-    <path d="M0 46q32 3 53 14l23 1q20 0 38 7l68 17H0M420 53l-39 10-27 1q-10 0-26 7l-46 14h138Z" fill="#d4e1fc"/>
-    <path d="M0 67l45 4q23 2 42 9l21 5H0m420-18-26 8-32 4-18 6h76" fill="#bacff7"/>
-    <path d="M0 84h420v70H0Z" fill="url(#ac-sea)"/>
-    <g fill="none" stroke-linecap="round">
-      <path stroke="#fff" stroke-width="2" d="M267 88h46m-33 5h21m-27 5h34m-23 7h10m-15 6h16m-13 9h6M26 91h66m-11 9h30m216-6h58m-47 17h20"/>
-      <path stroke="#c5d6fb" stroke-width="1.5" d="M0 102h40m-4 11h47m-20 10h16m47-13h45m-12-12h30m28 24h39m66-16h11m-20 17h49m19-20h39"/>
-      <path stroke="#819dd9" stroke-width="1.5" d="M175 44q5-1 9 3 2-6 8-7m14-11q3-1 6 2 1-4 5-5m-74 11q3-1 6 2 2-4 6-4"/>
-    </g>
-    <g transform="translate(232 56)">
-      <path d="M0 43 18 0v41Z" fill="#fff"/><path d="M20 11Q30 21 35 39H20Z" fill="#688af2"/>
-      <path d="M-4 46l43-4-8 8H4Z" fill="#3758b8"/>
-      <path d="M3 54h27l-13 2ZM13 60h19l-13 2Z" fill="#adc3fc"/>
-    </g>
-  </svg>`;
+function acMenuRow(icon,title,action,detail=''){
+  return '<button class="ac-row" onclick="'+action+'"><span class="ac-rowicon">'+ic(icon,20)+'</span><span>'+acEsc(title)+'</span><small>'+acEsc(detail)+'</small>'+ic('chevron-right',16)+'</button>';
 }
 function acSignInPage(){
   return `<main class="ac-login">
@@ -493,36 +472,121 @@ function acSignInPage(){
         <button type="button" onclick="acOpenRecover('login')">找回密码</button>
       </div>
     </div>
-    ${acShoreline()}
+    <div class="ac-shore" aria-hidden="true"></div>
   </main>`;
 }
 
 function acTitle(title,subtitle){return '<div class="ac-title"><h1>'+title+'</h1>'+(subtitle?'<p>'+subtitle+'</p>':'')+'</div>';}
+// Only list books and chapters that can actually be opened on this device.
+// Resolve against the current library again on tap. Sync may reorder bookmarks.
+let acMarksView={back:'home',query:'',limit:32};
+function acOpenMarks(back='me'){
+  acMarksView={back:back==='home'?'home':'me',query:'',limit:32};
+  go('allMarks');
+}
+function acBookMarks(){
+  if(typeof rdState!=='function')return [];
+  const state=rdState();
+  const books=new Map(state.books.map(b=>[b.id,b]));
+  const works=wrEnsureAccount()?new Map(wrState.books.map(b=>['wr__'+b.id,b])):new Map();
+  const rows=[];
+  for(const [id,marks] of Object.entries(state.marks||{})){
+    if(!Array.isArray(marks)||!marks.length)continue;
+    const work=works.get(id), book=work||books.get(id)||window.wkShortBook?.(id);
+    if(!book)continue;
+    const chapters=work?new Map(book.chapters.map(c=>[c.id,c])):null;
+    for(const mark of marks){
+      if(!mark)continue;
+      const chapter=work?chapters.get(mark.chapter):rdSection(book,mark.page);
+      if(chapter)rows.push({id,title:book.title,chapter:chapter.title,mark});
+    }
+  }
+  return rows;
+}
+function acMarkRows(){
+  const q=acMarksView.query.trim().toLocaleLowerCase();
+  const rows=acBookMarks().filter(row=>!q||[row.title,row.chapter,row.mark.excerpt]
+    .some(value=>String(value||'').toLocaleLowerCase().includes(q)));
+  if(rdReadFault)return '<p class="ac-alert" role="alert">无法读取书签，请重新打开应用。</p>';
+  if(!rows.length)return `<div class="ac-no-marks">${ic('bookmark',28)}
+    <h2>${q?'没有匹配的书签':'还没有书签'}</h2>
+    <p>${q?'试试不同的书名或关键词。':'阅读时，轻点右上角的书签图标，留住想重读的那一页。'}</p>
+    ${q?'':'<button class="secondary" onclick="go(\'home\')">去书架</button>'}</div>`;
+  return `<p class="ac-mark-count" role="status">共 ${rows.length} 枚书签</p>`+
+    rows.slice(0,acMarksView.limit).map(({id,title,chapter,mark})=>
+      `<button class="ac-mark" data-book="${acEsc(id)}" data-key="${acEsc(rsMarkKey(mark))}" onclick="acJumpMark(this)">
+        ${ic('bookmark',18)}<span><b>${acEsc(title)}</b><small>${acEsc(chapter)}</small>
+        ${mark.excerpt?'<span>'+acEsc(mark.excerpt)+'</span>':''}</span>${ic('chevron-right',16)}</button>`
+    ).join('')+
+    (rows.length>acMarksView.limit?'<button class="secondary ac-full" onclick="acFilterMarks()">查看更多</button>':'');
+}
+function acFilterMarks(query){
+  if(query===undefined)acMarksView.limit+=32;
+  else{acMarksView.query=query;acMarksView.limit=32;}
+  document.getElementById('ac-mark-rows').innerHTML=acMarkRows();
+}
+function acJumpMark(button){
+  const {book:id,key}=button.dataset;
+  const marks=rdState().marks[id]||[],index=marks.findIndex(m=>rsMarkKey(m)===key);
+  if(index<0)return go('allMarks');
+  if(id.startsWith('wr__')){
+    if(!wrEnsureAccount()||!wrSelectBook(id.slice(4))||
+      !wrBook().chapters.some(c=>c.id===marks[index].chapter))return go('allMarks');
+    wrPreviewBack='home';wrShelfBack='allMarks';rdWorkScreen={book:id};rdToolsShown=false;
+    rdOpenWorkMark(index);
+    return;
+  }
+  if(!rdBook(id))return go('allMarks');
+  rdReaderBack='allMarks';rdToolsShown=false;rdState().selected=id;
+  rdJumpMark(index);
+}
+pages.allMarks=()=>topbar('我的书签',acMarksView.back)+`<main class="pagebody ac-mark-body">
+  <label class="ac-fieldbox">${ic('search',18)}<input type="search" placeholder="搜索书名、章节或原文"
+    aria-label="搜索书签" value="${acEsc(acMarksView.query)}" oninput="acFilterMarks(this.value)"></label>
+  <div id="ac-mark-rows">${acMarkRows()}</div></main>`;
+function acSetReadGoal(){
+  wkLogBack='me';wkLogDate=wkDate();go('goals');
+}
 function acMePage() {
   const workCount=wrEnsureAccount()?wrState.books.length:null;
-  const days=window.wkDays?.().days||{};
+  const {goal,days={}}=window.wkDays?.()||{};
   const minutes=Math.floor(Object.values(days).reduce((total,row)=>total+row.seconds,0)/60);
-  const notes=window.rdNoteCount?.()||0;
+  const notes=window.rdNoteCount?.()||0,lists=window.wkAllLists?.().length||0;
+  const theme={paper:'纸白',mist:'薄荷',dark:'夜间'}[window.rdState?.().theme]||'';
   return `<main class="pagebody ac-me">
-    <header><h1>我的书房</h1>${acBase?`<button class="ac-bell" aria-label="消息中心" onclick="acGo('inbox')">${ic('bell',21)}</button>`:''}</header>
+    <header><h1>我的书房</h1>${acBase?
+      `<button class="ac-bell" aria-label="消息中心" onclick="acGo('inbox')">${ic('bell',21)}</button>`:
+      `<button class="ac-bell" aria-label="使用指南" onclick="acGo('guide')">${ic('book',20)}</button>`}</header>
     <button type="button" class="ac-reader-card" onclick="pfOpenEdit('me')">
       <span data-pf-portrait>${pfAvatar(pfSelf(),'ac-reader-portrait')}</span>
       <span class="ac-reader-identity">
         <strong data-pf-name>${acEsc(acLabel())}</strong>
-        <small>${acBase?'账户名':'本机账号'}　${acEsc(acCurrent())}</small>
+        <small>${acBase?'账户名 · '+acEsc(acCurrent()):'周末读书 · 本地书房'}</small>
       </span>
       <span class="ac-reader-link">编辑资料 ${ic('chevron-right',15)}</span>
     </button>
     <div class="ac-library-counts">
       <button onclick="acGo('home')"><strong>${rdReadFault?'—':acShelfCount()}</strong>藏书</button>
-      <button onclick="acGo('studio')"><strong>${workCount??'—'}</strong>作品</button>
+      <button onclick="acOpenMarks('me')"><strong>${rdReadFault?'—':acBookMarks().length}</strong>书签</button>
       <button onclick="rdNotebook('me')"><strong>${notes}</strong>摘录</button>
-      <button onclick="wkLog('me')"><strong>${minutes}</strong>阅读分钟</button>
+      <button onclick="acGo('studio')"><strong>${workCount??'—'}</strong>作品</button>
     </div>
     <section class="ac-services">
-      <h2>阅读与创作</h2>
-      <button class="ac-row" onclick="wkLog('me')"><span class="ac-rowicon">${ic('chart')}</span>阅读日历<small>连续 ${window.wkStreak?.(days)||0} 天</small>${ic('chevron-right',16)}</button>
-      <button class="ac-row" onclick="wkLists('me')"><span class="ac-rowicon">${ic('layers')}</span>我的书单<small>${window.wkAllLists?.().length||0} 个</small>${ic('chevron-right',16)}</button>
+      <h2>我的收藏</h2>
+      ${acMenuRow('layers-3','阅读书单',"wkLists('me')",lists?lists+' 个':'')}
+      ${typeof wkOpenSavedCalls==='function'?acMenuRow('bookmark','收藏的征稿','wkOpenSavedCalls()'):''}
+      ${typeof wkOpenAdvisor==='function'?acMenuRow('sparkles','周末先生','wkOpenAdvisor()'):''}
+    </section>
+    <section class="ac-services">
+      <h2>偏好设置</h2>
+      ${acMenuRow('chart-column','阅读目标','acSetReadGoal()',goal?goal+' 分钟':'')}
+      ${typeof wkWritingGoal==='function'?acMenuRow('feather','写作目标','wkWritingGoal()',wkWritingTarget().toLocaleString()+' 字'):''}
+      ${acRow('type','阅读排版','readSettings',theme)}
+      ${acRow('book','使用指南','guide')}
+    </section>
+    <section class="ac-services">
+      <h2>阅读与存储</h2>
+      ${acMenuRow('calendar-days','阅读日历',"wkLog('me')",'连续 '+(window.wkStreak?.(days)||0)+' 天 · 累计 '+minutes.toLocaleString()+' 分钟')}
       ${acRow('hard-drive','本机存储','storage')}
       ${acRow('file-output','阅读资料备份','readingBackup')}
       ${acRow('archive','作品备份','wrBackup')}
@@ -533,7 +597,6 @@ function acMePage() {
       ${acBase?acRow('bell','消息中心','inbox'):''}
       ${acRow('message-square','意见反馈','feedback')}
       ${acBase?acRow('download','检查更新','release',Android.versionName?.()||''):''}
-      ${acRow('info','使用指南','guide')}
       ${acRow('trash-2','注销账号','deleteAccount')}
       ${acRow('log-out','退出登录','logout')}
     </section>

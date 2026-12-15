@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const trial = document.getElementById('trial');
+  const trial = document.querySelector('#trial .wrap');
   if (!trial || typeof trialBooks === 'undefined' || !trialBooks.length) return;
   const key = 'weekend.trial.v1';
   const state = {book:trialBooks[0].id, size:1, dark:false, positions:{}};
@@ -55,18 +55,18 @@
       <span class="sample-percent"></span>
     </div>`;
   document.body.appendChild(reader);
-  trial.innerHTML=`<div class="sample-heading">
-      <h2>短篇试读</h2><p></p>
+  trial.innerHTML=`<div class="sample-heading grid grid--top">
+      <h2 class="span-5">三篇在线试读</h2><p class="span-6 start-7"></p>
     </div>
-    <div class="sample-collection">
-      <div class="sample-shelf" role="group" aria-label="选择试读篇目"></div>
-      <div class="sample-paper">
+    <div class="ui-reader ui app app-frame fill" data-visual role="group" aria-label="短篇阅读器">
+      <div class="sample-shelf app__pane app__pane--list" role="group" aria-label="选择试读篇目"></div>
+      <div class="sample-paper app__pane app__pane--open">
         <div class="sample-bar">
           <div class="sample-byline"></div>${tools}
         </div>
         <div class="sample-prose" aria-live="polite" aria-atomic="true"></div>
         <div class="sample-actions">
-          <button type="button" class="sample-read" aria-haspopup="dialog"><span></span>${arrow}</button>
+          <button type="button" class="sample-read btn btn--primary" aria-haspopup="dialog"><span></span>${arrow}</button>
           <button type="button" class="sample-reset" aria-haspopup="dialog">从头读</button>
         </div>
       </div>
@@ -105,7 +105,13 @@
     const button=document.createElement('button');
     button.type='button';
     button.dataset.book=book.id;
-    const jacket=textNode('span',book.title);
+    const jacket=document.createElement('img');
+    const covers={'sample-mountain':1,'sample-ferry':2,'sample-clock':3};
+    jacket.src='assets/v120/trial'+covers[book.id]+'.webp';
+    jacket.width=120;
+    jacket.height=180;
+    jacket.alt='';
+    jacket.loading='lazy';
     jacket.className='sample-jacket';
     jacket.setAttribute('aria-hidden','true');
     button.append(jacket,textNode('strong',book.title),document.createElement('small'));

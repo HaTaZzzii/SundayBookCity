@@ -9,7 +9,7 @@ let wrState,
   wrJournal = null,
   wrJournalBase = '',
   wrReadError = false;
-let wrPreviewAnchor = 0, wrPreviewBack = 'editor',
+let wrPreviewAnchor = 0, wrPreviewBack = 'editor', wrShelfBack = 'home',
   wrTrashBack = 'studio',
   wrManage = '',
   wrPreviewToc = false;
@@ -106,6 +106,7 @@ function wrSwitchUser() {
   wrManage = '';
   wrPreviewToc = false;
   wrPreviewBack = 'editor';
+  wrShelfBack = 'home';
   wrTrashBack = 'studio';
   wrExportBack = 'chapters';
   wrExportComplete = '';
@@ -321,6 +322,7 @@ function wrPreview(from, button) {
   if (from === 'editor') wrRememberPreviewPlace(button);
   else wrEditorPlace = null;
   wrPreviewBack = from;
+  wrShelfBack = 'home';
   wrPreviewAnchor = 0;
   if (from === 'home') {
     rdToolsShown = false;
@@ -391,16 +393,61 @@ function wrSaveGoal(form, remove = false) {
     go('chapters');
   }
 }
+// The studio tracks all current works. Keep this separate from each book's
+// private goal, cloud payload, and manuscript backups.
+function wkWritingTarget() {
+  try {
+    const value = acRead(acLocalKey('writer-target-v1'), 500);
+    if (Number.isSafeInteger(value) && value >= 1 && value <= 99999999) return value;
+  } catch { /* Allow an invalid local preference to be reset. */ }
+  return 500;
+}
+function wkWritingGoal() {
+  if (!acSessionActive() || !['me','studio'].includes(current) || document.querySelector('#wr-target')) return;
+  const key = acLocalKey('writer-target-v1');
+  const sheet = document.createElement('dialog');
+  sheet.id = 'wr-target';
+  sheet.className = 'wrPanel';
+  sheet.setAttribute('aria-labelledby', 'wr-target-title');
+  sheet.innerHTML = `<form>
+    <header><h2 id="wr-target-title">写作目标</h2>${wrBtn('listenClose','关闭',"this.closest('dialog').close()")}</header>
+    <label for="wr-target-value">累计目标字数</label>
+    <input id="wr-target-value" name="target" type="number" inputmode="numeric" min="1" max="99999999" step="1" required value="${wkWritingTarget()}">
+    <div class="wrPresets">${[500,1000,3000,10000].map(n=>`<button type="button" onclick="this.form.elements.target.value=${n}">${n===10000?'1 万':n}</button>`).join('')}</div>
+    <p class="wrHint">统计创作台全部作品的正文字数，包含标点，不含空格和换行。这个目标保存在本机当前账号下，单本作品的目标可在作品目录中单独设置。</p>
+    <p role="alert"></p><button type="submit" class="primary wrAction">保存目标</button></form>`;
+  sheet.addEventListener('close', () => sheet.remove(), {once:true});
+  sheet.addEventListener('submit', event => {
+    event.preventDefault();
+    const total = Number(event.target.elements.target.value);
+    if (!sheet.isConnected || !acSessionActive() || key !== acLocalKey('writer-target-v1') ||
+        !Number.isSafeInteger(total) || total < 1 || total > 99999999) return;
+    try { acStore(key, total); }
+    catch {
+      sheet.querySelector('[role="alert"]').textContent = '未能保存目标，请检查本机可用空间后再试。';
+      return;
+    }
+    sheet.close();
+    window.wkMeasure?.('writing_goal_set');
+    go(current);
+  });
+  document.getElementById('screen').append(sheet);
+  sheet.showModal();
+}
 function wrEntry(b, count) {
-  const stamp = wrDate(b.edited);
-  return `<div class="wrBookRow"><button class="wrOpenRow" onclick="wrOpenBook('${b.id}')">${wrCover(b, true)}
-    <span><b>${wrEsc(b.title)}</b><small>${b.chapters.length} 章 · ${count.toLocaleString()} 字${stamp ? '　' + stamp : ''}</small>
+  const c = b.chapters.find(c=>c.id===b.lastChapterId) || b.chapters[0];
+  const label = c ? c.title.trim() || '无题' : '还没有章节';
+  const cover = b.coverImage ? wrCover(b, true)
+    : `<i class="wrPad ${wrColors.includes(b.color) ? b.color : 'teal'}" aria-hidden="true">${ic('feather',25)}</i>`;
+  return `<div class="wrBookRow"><button class="wrOpenRow" onclick="wrContinue('${b.id}')" aria-label="继续写作，${wrEsc(b.title)}，${wrEsc(label)}">
+    ${cover}<span><b>${wrEsc(b.title)}</b><small><span>${wrEsc(label)}</span> · ${count.toLocaleString()} 字</small>
+    ${wrManage === 'books' ? `<small>${b.chapters.length} 章　${wrDate(b.edited)}</small>` : ''}
     ${wrGoalBar(b,count)}</span></button>${wrManage === 'books' ? wrBtn('trash-2', '移至回收站', `wrRemove('book','${b.id}')`) : wrBtn('chevron-right', '查看作品章节', `wrOpenBook('${b.id}')`)}</div>`;
 }
-function wrListEntries(query='', sort='edited') {
+function wrListEntries(query='', sort='edited', totals) {
   const key = query.trim().toLowerCase();
   const entries = wrState.books.filter(b => !key || [b.title, b.author].some(text => text.toLowerCase().includes(key)))
-    .map(book => ({book, count:wrTotal(book)}));
+    .map(book => ({book, count:totals?.get(book) ?? wrTotal(book)}));
   entries.sort((a,b)=> sort === 'title' ? a.book.title.localeCompare(b.book.title,'zh-CN')
     : sort === 'count' ? b.count-a.count : (b.book.edited||0)-(a.book.edited||0));
   return entries.map(({book,count})=>wrEntry(book,count)).join('') || '<p class="wrHint">没有找到作品，换个书名或笔名试试。</p>';
@@ -411,38 +458,47 @@ function wrShowEntries(toggle=false) {
   document.getElementById('wr-manage').textContent=wrManage==='books'?'完成':'管理';
   document.getElementById('wr-list').innerHTML=wrListEntries(document.getElementById('wr-search').value,document.getElementById('wr-sort').value);
 }
-
+function wrToggleFilters(button) {
+  const filters=document.getElementById('wr-filters');
+  filters.hidden=!filters.hidden;
+  button.setAttribute('aria-expanded', String(!filters.hidden));
+  if (!filters.hidden) return document.getElementById('wr-search').focus();
+  document.getElementById('wr-search').value='';
+  document.getElementById('wr-sort').value='edited';
+  wrShowEntries();
+}
 function wrStudio() {
-  const b = wrState.books.reduce((last, book) => (!last || book.edited > last.edited ? book : last), null),
-    c = b?.chapters.find((c) => c.id === b.lastChapterId) || b?.chapters[0];
-  const chapter = c && ('第' + wrNum(b.chapters.indexOf(c)+1) + '章');
-  return `<main class="wrBody wrStudio"><header class="wrStudioHead"><h1>创作台</h1>${wrAction('新建作品','wrNew()','plus')}</header>
-    <section class="wrLead">
-      <div class="wrLeadInfo"><div class="wrLeadLabel">${ic('notebook-pen',16)}${b ? '最近写作' : '第一部作品'}</div>
-        <h2>${b ? wrEsc(b.title) : '从第一句开始'}</h2>
-        <p>${!b ? '写下故事，设定字数目标。' : c ? chapter + (chapter===c.title ? '' : ' · ' + wrEsc(c.title)) : '还没有章节'}</p>
-        <button onclick="${b ? `wrContinue('${b.id}')` : 'wrNew()'}">${b ? '继续写作' : '创建作品'} ${ic('arrow-right',16)}</button>
-      </div>${b ? wrCover(b) : wrQuill()}
-    </section>
+  const books=wrState.books, totals=new Map(books.map(b=>[b,wrTotal(b)]));
+  const total=books.reduce((n,b)=>n+totals.get(b),0), target=wkWritingTarget();
+  const percent=Math.min(100,total*100/target);
+  const stacked=total>=10000 || String(total).length+String(target).length>7;
+  const shortcuts=[
+    ['mail','投稿清单','wkOpenCall()'],['newspaper','文学期刊','wkDirectory(2)'],
+    ['layers-3','写作平台','wkDirectory(3)'],['quote','摘录本',"rdNotebook('studio')"]
+  ];
+  return `<main class="wrBody wrStudio">
+    <header class="wrStudioHead"><h1>创作台</h1>${wrAction('新作品','wrNew()','plus','wrCreateAction')}</header>
+    <button type="button" class="wrTargetCard" aria-haspopup="dialog" onclick="wkWritingGoal()">
+      <span class="wrLegend">写作目标</span>
+      <span class="wrTargetTotal ${stacked?'wrTargetLong':''}"><b>${total}</b> <span>/ ${target} 字</span></span>
+      <span class="wrTargetTrack"><i style="width:${percent}%"></i></span>
+      <span class="wrTargetLink">调整目标 ${ic('chevron-right',14)}</span>
+    </button>
+    <div class="wrResources">${shortcuts.map(([icon,label,action])=>`<button type="button" onclick="${action}"><i>${ic(icon,22)}</i>${label}</button>`).join('')}</div>
+    ${window.wkAskCard?.('写完了，下一步投给谁？') || ''}
+    ${books.length ? `<div class="wrSection wrWorksHead"><h2>我的作品 <small>${books.length}</small></h2>
+      <button type="button" class="wrIcon" aria-label="搜索和排序作品" aria-controls="wr-filters" aria-expanded="false" onclick="wrToggleFilters(this)">${ic('search',18)}</button>
+      <button id="wr-manage" class="wrText" onclick="wrShowEntries(true)">${wrManage === 'books' ? '完成' : '管理'}</button></div>
+    <div id="wr-filters" hidden class="wrFilters"><label>${ic('search',18)}<input id="wr-search" type="search" aria-label="搜索作品" placeholder="搜索书名或作者" oninput="wrShowEntries()"></label>
+      <label>${ic('arrow-up-down',16)}<select id="wr-sort" aria-label="作品排序" onchange="wrShowEntries()">
+        <option value="edited">最近编辑</option><option value="title">按书名</option><option value="count">字数最多</option>
+      </select></label>
+    </div><div id="wr-list">${wrListEntries('','edited',totals)}</div>` : wrIdeas()}
     <div class="wrShortcuts">
       <button type="button" onclick="go('wrBackup')">${ic('archive',18)}作品备份</button>
       <button type="button" onclick="wrOpenTrash('studio')">${ic('archive-restore',18)}回收站 ${wrState.trash.length || ''}</button>
     </div>
-    ${b ? `<div class="wrSection"><h2>我的作品 <small>${wrState.books.length}</small></h2><button id="wr-manage" class="wrText" onclick="wrShowEntries(true)">${wrManage === 'books' ? '完成' : '管理'}</button></div>
-    <div class="wrFilters"><label>${ic('search',18)}<input id="wr-search" type="search" aria-label="搜索作品" placeholder="搜索书名或作者" oninput="wrShowEntries()"></label>
-      <label>${ic('arrow-up-down',16)}<select id="wr-sort" aria-label="作品排序" onchange="wrShowEntries()">
-        <option value="edited">最近编辑</option><option value="title">按书名</option><option value="count">字数最多</option>
-      </select></label>
-    </div><div id="wr-list">${wrListEntries()}</div>` : wrIdeas()}
   </main>${tabs('studio')}`;
-}
-function wrQuill() {
-  return `<svg class="wrQuill" viewBox="0 0 126 150" fill="none" aria-hidden="true">
-    <path d="M16 100Q29 18 114 8L98 36L78 43L95 43L82 61L56 73L76 70Q55 97 16 100Z" fill="#f3faff"/>
-    <path d="M16 100Q57 50 114 8L98 36L78 43L95 43L82 61L56 73L76 70Q55 97 16 100Z" fill="#8ce6db"/>
-    <path d="M5 126Q27 78 86 35M2 139Q41 120 92 128T65 143" stroke="#f3faff" stroke-width="3" stroke-linecap="round"/>
-    <path d="M18 13Q20 26 32 28Q20 30 18 43Q16 30 5 28Q16 26 18 13M97 78Q99 97 116 99Q99 101 97 119Q95 101 78 99Q95 97 97 78" fill="#8ce6db"/>
-  </svg>`;
 }
 const wrPrompts = [
   {title:'寄给明天的信',body:'信箱里有一封你十年后写给自己的信，信里只有一个地址。你决定去看看。'},
@@ -709,6 +765,13 @@ function wrTyping() {
   return !wrUnsaved;
 }
 
+function wrVisitAdvisor(button, call) {
+  if (current !== 'editor' || (wrUnsaved && !wrTyping())) return;
+  wrRememberPreviewPlace(button);
+  if (call) wkOpenCall();
+  else wkOpenAdvisor();
+}
+
 function wrEditor() {
   const b = wrBook(),
     c = wrChapter(b);
@@ -716,7 +779,8 @@ function wrEditor() {
   if (!c) return wrChapters();
   return `<main class="wrDesk">
     <header class="wrDeskBar">
-      <button type="button" class="wrDeskBack" onclick="wrBack('editor')">${ic('chevron-left',19)}目录</button>
+      <button type="button" class="wrDeskBack" aria-label="返回作品目录" onclick="wrBack('editor')">${ic('chevron-left',22)}</button>
+      <button type="button" aria-label="章节历史" onclick="wrOpenHistory()">${ic('history',19)}</button>
       <h1>编辑章节</h1>
       <button type="button" aria-label="查找与替换" aria-haspopup="dialog" onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenFind(this)">${ic('search',20)}</button>
       <button type="button" aria-label="读者预览" onpointerdown="wrRememberEditorSelection(this)"
@@ -724,7 +788,9 @@ function wrEditor() {
     </header>
     <div class="wrDeskScroll">
       <div class="wrDeskPage">
-        <div class="wrDeskFolio"><span>第${wrNum(b.chapters.indexOf(c)+1)}章</span><span>${wrEsc(b.title)}</span></div>
+        <div class="wrDeskFolio"><span>第${wrNum(b.chapters.indexOf(c)+1)}章</span><span>${wrEsc(b.title)}</span>
+          ${window.wkAiTextButton?.() || ''}
+        </div>
         <textarea id="wr-title" rows="1" class="wrDeskTitle" aria-label="章节标题" placeholder="章节标题"
           maxlength="60" enterkeyhint="next" onkeydown="wrTitleKey(event)" oninput="wrTitleInput(this)">${wrEsc(c.title)}</textarea>
         <div class="wrDeskRule" aria-hidden="true"></div>
@@ -734,10 +800,10 @@ function wrEditor() {
     <div id="wr-saved" role="status" aria-atomic="true"></div>
     <footer class="wrDeskFoot" aria-label="章节工具">
       <span id="wr-count">${wrCount(c.body)} 字</span>
-      ${window.wkAiTextButton?.() || ''}
-      <button type="button" class="wrDeskLayoutOpen" onclick="wrOpenHistory()"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.2 7M3 5v6h6M12 7v5l3 2"/></svg>历史</button>
+      <button type="button" class="wrDeskLayoutOpen wrAdvisorBtn" onpointerdown="wrRememberEditorSelection(this)" onclick="wrVisitAdvisor(this,false)">${ic('sparkles',17)}周末先生</button>
+      <button type="button" class="wrDeskLayoutOpen" onpointerdown="wrRememberEditorSelection(this)" onclick="wrVisitAdvisor(this,true)">${ic('mail',17)}投稿</button>
       <button id="wr-layout-open" class="wrDeskLayoutOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="wr-layout"
-        onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('settings-2',19)}排版</button>
+        onpointerdown="wrRememberEditorSelection(this)" onclick="wrOpenLayout(this)">${ic('type',17)}排版</button>
     </footer>
     ${wrLayoutPanel()}${wrFindPanel()}
   </main>`;
@@ -1118,7 +1184,7 @@ function wrTopBack(title, page, tools, backLabel = '') {
 
 function wrBack(page) {
   if (page==='editor' && window.wkTextBack?.()) return true;
-  if (page==='editor' || page==='chapters') {
+  if (page==='editor' || page==='chapters' || page==='studio' || page==='me') {
     const panel = document.querySelector('.wrPanel[open]');
     if (panel) { panel.close(); return true; }
   }
@@ -1146,7 +1212,7 @@ function wrBack(page) {
     newBook: 'studio',
     chapters: 'studio',
     editor: 'chapters',
-    preview: wrPreviewBack,
+    preview: wrPreviewBack === 'home' ? wrShelfBack : wrPreviewBack,
     exportBook: wrExportBack,
     exportDone: 'studio',
     trash: wrTrashBack,

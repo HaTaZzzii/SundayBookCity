@@ -31,22 +31,43 @@
 
 /* Quiet folio when the tools are put away. Do not overlay or scroll the paginated text. */
 .rdReading .rdReadHead,.rdReading .rdReadFoot{
-  color:var(--page-ink);background:var(--control);letter-spacing:normal
+  color:var(--page-ink);background:var(--page-face);letter-spacing:normal
 }
-.rdReading .rdReadHead{padding:6px 8px;border-bottom:1px solid var(--rule)}
-.rdReading .rdReadHead>div{flex:1;min-width:0;padding:0 4px}
+.rdReading .rdReadHead{padding:5px 8px}
+.rdReading .rdReadHead>div{flex:1;min-width:0;padding:0 4px;margin-left:48px;text-align:center}
+.rdReading:has(.rdOpening) .rdReadHead small{display:none}
 .rdReadHead strong,.rdReadHead small,.rdFolio span,.rdPager [data-location],.rdHitBar button span{
   display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
-.rdReadHead strong{font-size:15px;font-weight:650}
+.rdReadHead strong{font:600 15px/1.4 var(--serif);color:var(--secondary)}
 .rdReadHead small{font-size:12px;color:var(--secondary);margin-top:3px}
 .rdReadHead .rdMarked svg{color:var(--accent)}
 .rdReading .rdReadBody{padding:18px var(--reader-pad) 14px}
 .rdReading.rdToolsHidden .rdReadBody{padding-top:clamp(20px,4vh,42px)}
-.rdReading .rdReadBody article p{margin-bottom:.68em;line-break:strict}
+.rdReading .rdReadBody article{font-family:var(--serif);letter-spacing:.028em}
+.rdReading .rdReadBody article p{margin-bottom:.7em;line-break:strict}
 .rdReading .rdReadBody article.rdSans,.rdPanel .rdSettingSample p.rdSans{font-family:var(--sans)}
 .rdReading .rdReadBody article h1{
-  font:700 1.24em/1.45 var(--rd-serif);margin:0 0 1em;letter-spacing:.03em
+  font:700 1.24em/1.45 var(--serif);margin:0 0 1em;letter-spacing:.03em
+}
+/* Keep decorative elements outside the column flow so moving the paper never changes pagination. */
+@media(min-height:570px){
+  .rdReading:not(.wkListening) .rdReadBody article h1[data-ordinal]{
+    font:700 clamp(25px,1.55em,34px)/1.4 var(--serif);margin:0 0 30px;letter-spacing:.04em;
+    padding-top:14px;break-inside:avoid;break-after:avoid
+  }
+  .rdReading:not(.wkListening) h1[data-ordinal]::before{
+    content:attr(data-ordinal);display:block;font:550 13px/1.5 var(--sans);letter-spacing:.03em;margin-bottom:5px
+  }
+  .rdReading:not(.wkListening) .rdReadBody.rdOpening::before{
+    content:"";position:absolute;inset:0 0 auto;height:130px;pointer-events:none;
+    background:url(paper/mountain.jpg) center 52%/cover no-repeat;
+    -webkit-mask-image:linear-gradient(transparent,#000 30%,#000 76%,transparent);
+    mask-image:linear-gradient(transparent,#000 30%,#000 76%,transparent)
+  }
+  .rdReading:not(.wkListening).rdToolsHidden .rdReadBody.rdOpening::before{height:150px}
+  .rdReading.rdDark .rdReadBody.rdOpening::before{opacity:.12}
+  .rdReading:not(.rdDark) .rdReadBody.rdOpening h1{color:#224337}
 }
 .rdFolio{display:none}
 .rdReading.rdToolsHidden:not(.wkListening) .rdFolio{
@@ -72,9 +93,13 @@
   appearance:none;width:12px;height:12px;border-radius:50%;background:var(--accent);margin-top:-4px;box-shadow:0 0 0 2px var(--control)
 }
 .rdReading .rdPager button{font-size:13px;font-weight:550}
-.rdReading .rdReadActions{border-top:1px solid var(--rule);padding-top:6px;margin-top:5px}
+.rdReading .rdReadActions{border-top:1px solid var(--rule);padding-top:4px;margin-top:2px}
 .rdReading .rdReadActions button{flex-direction:column;gap:4px;font-size:12px;padding:4px;min-width:48px}
 .rdReading .rdReadActions .rdAudio{color:var(--accent);font-weight:650}
+@media(min-width:355px) {
+  .rdReading .rdReadActions button{flex-direction:row;gap:5px;font-size:13px;padding:0}
+  .rdReading .rdReadActions svg{flex:none;width:19px;height:19px}
+}
 .rdReading .rdMessage{font-size:13px;color:var(--accent);background:var(--tint);max-width:100%;overflow-wrap:anywhere}
 .rdReading .rdHitBar{
   display:flex;align-items:center;gap:2px;justify-content:space-between;
@@ -238,5 +263,5 @@
 .rdPanel .rdTocBook .rdImported small{display:none}
 .rdMarkStatus{
   position:absolute;left:0;right:0;top:5px;padding-block:2px;font-size:12px;white-space:nowrap;
-  color:var(--accent);background:var(--control);pointer-events:none;overflow:hidden;text-overflow:ellipsis
+  color:var(--accent);background:var(--page-face);pointer-events:none;overflow:hidden;text-overflow:ellipsis
 }

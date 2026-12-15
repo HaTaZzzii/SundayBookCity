@@ -1,0 +1,62 @@
+/* A single credential window. Keep the controls in view even when a keyboard reduces the viewport. */
+:root{color-scheme:light;--nav:0px}
+body{background:#d6eaf6;font-family:var(--font-text),"PingFang SC","Microsoft YaHei",sans-serif}
+main>.entrance.hero{
+  display:grid;align-items:center;justify-content:stretch;padding:40px 0;
+  background:#d6eaf6 url('sea.webp') 47% 50% / cover no-repeat;
+  --mo-light:rgba(255,255,255,.28);--h:1;
+  min-height:100vh;min-height:100svh;height:auto
+}
+.entrance.hero>.wrap{display:block;height:auto;min-height:0;padding:0;margin:auto}
+.entrance.hero>.wrap>.hero-text{display:flex;gap:0;min-height:0;justify-content:center;width:100%;max-width:452px;margin-inline:auto;padding:34px 38px 21px;align-items:stretch;background:#fffffffa;border:1px solid white;border-radius:23px;box-shadow:0 24px 88px #102f5633,0 2px 8px #1837660d}
+.identity{display:flex;align-items:center;justify-content:center;gap:11px;color:var(--p-ink);font:700 22px/1.3 "Songti SC","STSong","SimSun",serif;letter-spacing:.06em}
+.identity img{width:40px;height:40px;border-radius:10px}
+.entrance .app-frame{display:block;width:100%;margin-top:23px;background:none;border:0;box-shadow:none}
+.entrance .hero__c{display:block}
+.entrance.hero .hero__lead{padding-top:7px}
+.entrance .wrap .skip-link{position:fixed}
+#login input:focus-visible{outline:2px solid var(--p-accent);border-radius:5px;outline-offset:0}
+.entrance.hero h1{font-family:inherit;color:var(--p-ink);font-weight:660;font-size:24px;max-width:none;letter-spacing:0;line-height:1.35;margin:0 -22px}
+.entrance.hero .hero__lead{color:var(--p-muted);font-size:14px;line-height:1.7;margin:0;letter-spacing:0}
+#login{margin-top:26px;color:var(--p-ink);text-align:left}
+#login .field{display:block;margin:0}
+#login .field+.field{margin-top:18px}
+#login label{display:flex;align-items:baseline;gap:9px;justify-content:space-between;margin:0 0 8px;font-size:14px;font-weight:600;letter-spacing:.01em;line-height:1.5}
+#login label small{font-size:12px;letter-spacing:0;color:var(--p-muted);font-weight:400}
+.entry{display:flex;align-items:center;min-height:48px;border:1px solid #d8e1ef;border-radius:11px;background:#f7f9fc;padding-inline:14px 5px;gap:10px;transition:box-shadow .15s,background-color .15s}
+.entry:focus-within{background:white;border-color:var(--p-accent);box-shadow:0 0 0 3px #2351dc16}
+.entry svg{stroke:#617394;stroke-width:1.7;fill:none;stroke-linejoin:round;stroke-linecap:round;width:18px;height:18px;flex:none}
+.entry:focus-within svg{stroke:var(--p-accent)}
+#login input{flex:1;min-width:0;width:100%;border:0;background:none;padding:10px 0;min-height:46px;font:inherit;line-height:1.4;font-size:15px;letter-spacing:0;color:var(--p-ink);box-shadow:none;outline-offset:2px}
+#login input::placeholder{color:#697893;opacity:1}
+#login .reveal{font-size:13px;font-weight:520;min-height:44px;min-width:48px;border:0;border-radius:7px;background:transparent;color:var(--p-accent);cursor:pointer}
+#login .reveal:hover{background:#eaf1ff}
+#login .action{width:100%;display:flex;justify-content:center;align-items:center;border-radius:11px;min-height:49px;margin-top:26px;font-size:16px;letter-spacing:.035em;font-weight:600;box-shadow:0 5px 14px #2351dc22}
+#login .action:disabled{background:var(--p-muted);cursor:wait}
+.home-link{align-self:center;margin-top:9px;min-height:44px;padding:0 14px;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:510;color:var(--p-muted)}
+.home-link:hover{color:var(--p-accent)}
+.home-link svg{transition:transform .16s}
+@media(prefers-reduced-motion:no-preference){.home-link:hover svg{transform:translate(1px,-2px)}}
+.status{margin:16px 0 0;padding:10px 14px;background:#e5f8f4;color:#0a645c;font-size:14px;border-radius:8px}
+.status.error{background:#fff1ed;color:#9d331e}
+.status:empty{display:none}
+@media(max-height:780px),(max-width:620px){
+  main>.entrance.hero{padding:22px 0;background-position:58% center}
+  .entrance.hero>.wrap>.hero-text{padding:26px 30px 14px}
+  .entrance .app-frame{margin-top:15px}
+  .entrance.hero h1{font-size:25px}
+  .entrance.hero .hero__lead{font-size:13px}
+  #login{margin-top:19px}
+  #login .field+.field{margin-top:14px}
+  #login .action{margin-top:21px}
+}
+@media(max-width:620px){
+  main>.entrance.hero{background-image:url('shore.webp');background-position:center}
+
+  .entrance.hero>.wrap>.hero-text{padding-inline:22px}
+  .entrance.hero h1{margin-inline:0;font-size:22px}
+  .identity{font-size:20px}
+  .identity img{width:36px;height:36px}
+  #login input{font-size:16px}
+}
+@media(max-width:360px){.entrance.hero>.wrap>.hero-text{padding-inline:15px}.entrance.hero .hero__lead{font-size:12px}}

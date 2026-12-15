@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
                     if (START.equals(request.getUrl().toString())) {
                         String connect = BuildConfig.API_BASE.isEmpty() ? "'none'" : BuildConfig.API_BASE + "/";
                         java.util.Map<String,String> headers = new java.util.HashMap<>();
-                        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; connect-src " + connect + "; frame-src 'none'; base-uri 'none'; form-action 'none'");
+                        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src blob:; connect-src " + connect + "; frame-src 'none'; base-uri 'none'; form-action 'none'");
                         response.setResponseHeaders(headers);
                     }
                     return response;
@@ -164,17 +164,17 @@ public final class MainActivity extends Activity {
         web.loadUrl(START);
     }
 
-    /** Serve only the bundled, flat asset directory at a secure origin. */
+    /** Serve flat app resources and the packaged illustration directory only. */
     private WebResourceResponse packagedAsset(Uri uri) {
         if (!ASSET_ORIGIN.getScheme().equals(uri.getScheme()) ||
                 !ASSET_ORIGIN.getAuthority().equals(uri.getAuthority())) return null;
         String path = uri.getPath();
-        if (path == null || !path.matches("/assets/[A-Za-z0-9_-]+\\.(js|html|css|png|jpg)")) return null;
+        if (path == null || !path.matches("/assets/(?:[A-Za-z0-9_-]+\\.(?:js|html|css|png|jpg)|paper/[A-Za-z0-9_-]+\\.(?:woff2|jpg))")) return null;
         String name = path.substring("/assets/".length());
         String ext = name.substring(name.lastIndexOf('.')+1);
-        String mime = "js".equals(ext) ? "application/javascript" : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        String mime = "woff2".equals(ext) ? "font/woff2" : "js".equals(ext) ? "application/javascript" : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
         try {
-            return new WebResourceResponse(mime, mime != null && mime.startsWith("image/") ? null : "UTF-8", getAssets().open(name));
+            return new WebResourceResponse(mime, mime != null && (mime.startsWith("image/") || mime.startsWith("font/")) ? null : "UTF-8", getAssets().open(name));
         } catch (IOException absent) { return null; }
     }
 
@@ -647,6 +647,24 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean saveData(String key,String value) { return records.save(key,value); }
         @JavascriptInterface public int versionCode() { return BuildConfig.VERSION_CODE; }
         @JavascriptInterface public String versionName() { return BuildConfig.VERSION_NAME; }
+        // Only the editorial references bundled with the application may open outside the WebView.
+        @JavascriptInterface public void openReadingSource(String ref) {
+            if (ref == null) return;
+            final String url;
+            switch (ref) {
+                case "court": url = "https://www.chinawriter.com.cn/n1/2026/1118/c403988-40836321.html"; break;
+                case "awards": url = "https://wyb.chinawriter.com.cn/Pad/content/202607/17/content84610.html"; break;
+                case "platform": url = "https://fanqienovel.com/writer/zone/article/7587262439981318169"; break;
+                default: return;
+            }
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (android.content.ActivityNotFoundException e) {
+                    android.widget.Toast.makeText(MainActivity.this, "本机没有可用的浏览器", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         @JavascriptInterface public void downloadUpdate() {
             runOnUiThread(() -> {
                 try {

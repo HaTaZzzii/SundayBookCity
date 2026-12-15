@@ -16,7 +16,12 @@ async function verify(){
   Android.saveData=(k,v)=>{saved.set(k,v);return true;};
   Android.loadData=k=>saved.get(k)||'';
   acSwitch({base:'',name:'reviewer'});
+  // The empty shelf offers sample reading. Sort is available on a populated shelf.
+  rdState().books=['乙','甲'].map((title,i)=>({
+    id:String(i+1).repeat(64),title,author:'测试',kind:'TXT',pageCount:1,chapters:[{start:0,title:'正文'}],added:2-i
+  }));
   go('home');
+  check(item('.rdSort').getClientRects().length>0,'sort trigger visible');
   item('.rdSort').click();
   check(selected()==='上架顺序','initial sort');
   key('End');

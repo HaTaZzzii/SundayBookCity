@@ -17,8 +17,8 @@ android {
         applicationId 'cn.aisunna.weekend'
         minSdk 26
         targetSdk 36
-        versionCode 18
-        versionName '1.1.1'
+        versionCode 19
+        versionName '1.2.0'
         buildConfigField 'boolean', 'LOCAL_OPERATIONS', 'false'
         buildConfigField 'String', 'API_BASE', '"' + apiRoot + '"'
     }

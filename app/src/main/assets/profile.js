@@ -44,7 +44,7 @@ function pfAvatar(user,className){
   const photo=(own && self.avatarVersion===version && self.photo) || pfPhotos.get(key);
   const remote=acBase && user.id && pfVersion.test(version) && !photo;
   const attr=remote?' data-pf-id="'+acEsc(user.id)+'" data-pf-version="'+version+'"':'';
-  const fallback=own?'<img class="pf-logo" alt="" src="logo.png">':acEsc(Array.from(pfDisplayName(user))[0]?.toUpperCase() || '·');
+  const fallback=own?'<img class="pf-default" alt="" src="paper/sea.jpg">':acEsc(Array.from(pfDisplayName(user))[0]?.toUpperCase() || '·');
   return '<span class="pf-avatar '+acEsc(className)+'" aria-hidden="true"'+attr+'>'+
     (photo?'<img src="'+acEsc(photo)+'" alt="">':fallback)+'</span>';
 }

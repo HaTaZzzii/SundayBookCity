@@ -1,105 +1,45 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-type="software" data-radius="soft" data-buttons="solid" data-motion="on" data-ground="sand">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#e1eff9">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="noindex,nofollow">
 <title>管理员登录 · 周末读书运营后台</title>
+<meta name="description" content="周末读书运营工作台，供管理员安排选读、跟进读者反馈和查看服务状态。">
+<meta property="og:title" content="周末读书运营工作台">
+<meta property="og:description" content="管理员登录后，可按账号权限管理选读内容和读者服务。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://admin.aisunna.cn/admin/ui/sea.webp">
+<meta property="og:url" content="https://admin.aisunna.cn/admin/login">
 <link rel="icon" href="/admin/logo.png" type="image/png">
-<style>
-:root{color-scheme:light;--ink:#162142;--muted:#556581;--blue:#365BEB}
-*{box-sizing:border-box}
-body{margin:0;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
-main{display:grid;grid-template-columns:1fr 1fr;min-height:100vh;min-height:100svh}
-.shelf{display:grid;place-items:center;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 53% 61%,#344ace 0,#162863 39%,#10193a 77%)}
-.shelf:before{content:'';position:absolute;inset:0;background:radial-gradient(circle,#8eabff44 1px,transparent 1.4px) center/24px 24px;mask-image:linear-gradient(120deg,#000,transparent 65%);z-index:-1}
-.shelf svg{width:min(96%,760px);height:auto;overflow:visible}
-.access{display:grid;place-items:center;padding:clamp(36px,8vh,90px) clamp(34px,7vw,128px)}
-.inner{width:100%;max-width:400px}
-.identity{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px;font-weight:500;margin-bottom:46px}
-.app-mark{width:43px;height:43px;overflow:hidden;display:block;border-radius:12px}
-.app-mark img{width:100%;height:100%;display:block}
-.wordmark{font-size:21px;letter-spacing:.04em;font-weight:700;color:var(--ink)}
-.divider{height:16px;width:1px;background:#ccd4e6}
-h1{font-size:31px;font-weight:700;margin:0 0 6px}
-.intro{margin:0;color:var(--muted);font-size:14px}
-form{margin-top:30px}.field+.field{margin-top:20px}
-label{display:block;margin-bottom:7px;font-size:14px;font-weight:600}
-label small{font-weight:400;font-size:13px;color:var(--muted);margin-left:5px}
-input,button{font:inherit}
-button{border:none;cursor:pointer}
-.entry{display:flex;align-items:center;min-height:50px;border:1px solid #ccd4e6;border-radius:10px;padding-left:15px;background:#fafbff}
-.entry svg{stroke:#5a6e93;stroke-width:1.7;fill:none;stroke-linejoin:round;stroke-linecap:round;width:19px;height:19px;flex:none}
-.entry:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px #365beb20;background:#fff}
-input{color:inherit;background:transparent;border:0;min-width:0;flex:1;width:100%;padding:13px;border-radius:inherit}
-input:focus{outline:0}
-input::placeholder{color:#647390;opacity:1}
-.reveal{border-radius:7px;margin:0 5px 0 0;background:transparent;color:#3050cc;font-size:14px;min-width:52px;min-height:44px}
-.reveal:hover{background:#edf2ff}
-button:focus-visible{outline:3px solid #365beb;outline-offset:3px}
-.action{display:block;width:100%;min-height:51px;margin-top:30px;color:white;font-weight:600;background:var(--blue);border-radius:10px;box-shadow:0 7px 18px -5px #365beb60}
-.action:hover{background:#2444c7}
-.action:disabled{background:#546588;cursor:wait}
-.status{margin:18px 0 0;padding:10px 14px;background:#e5f8f4;color:#0a645c;font-size:14px;border-radius:8px}
-.status.error{background:#fff1ed;color:#9d331e}
-.status:empty{display:none}
-@media(max-width:800px){
-  main{display:block}.shelf{height:clamp(124px,25vw,176px)}
-  .shelf svg{width:clamp(156px,31vw,222px);position:relative;top:-4%}
-  .access{padding:30px 24px 44px}
-  h1{font-size:25px}.identity{margin-bottom:23px;gap:10px}.wordmark{font-size:18px}.app-mark{width:36px;height:36px}
-  input{font-size:16px}form{margin-top:22px}.field+.field{margin-top:16px}
-}
-@media(max-height:650px) and (max-width:800px){.shelf{display:none}.access{border-top:5px solid var(--blue)}}
-</style>
+<link rel="preload" href="/admin/ui/sea.webp" as="image" media="(min-width:621px)">
+<link rel="stylesheet" href="/admin/ui/system.css">
+<link rel="stylesheet" href="/admin/ui/layout/layout.css">
+<link rel="stylesheet" href="/admin/ui/motion/motion.css">
+<link rel="stylesheet" href="/admin/ui/theme.css">
+<link rel="stylesheet" href="/admin/ui/login.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script type="module" src="/admin/ui/motion/motion.js"></script>
+<script type="module" src="/admin/ui/moments/moments.js"></script>
 </head>
 <body>
-<main>
-  <div class="shelf" aria-hidden="true">
-    <svg viewBox="0 0 640 560" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="moon" x2=".1" y2="1"><stop stop-color="#7bfae2"/><stop offset=".65" stop-color="#45cae1"/><stop offset="1" stop-color="#59caff" stop-opacity=".12"/></linearGradient>
-        <linearGradient id="spread" x2=".85" y2="1"><stop stop-color="#86a6ff"/><stop offset=".46" stop-color="#466bfc"/><stop offset="1" stop-color="#182ebb"/></linearGradient>
-        <linearGradient id="paper" x2="1" y2=".2"><stop stop-color="#edf8ff"/><stop offset=".56" stop-color="#cedaff"/><stop offset="1" stop-color="#7297ff"/></linearGradient>
-        <linearGradient id="cover" x2="0" y2="1"><stop stop-color="#5a85ff"/><stop offset="1" stop-color="#2034aa"/></linearGradient>
-        <path id="ray" d="M0 -15Q0 0 11 0Q0 0 0 15Q0 0 -11 0Q0 0 0 -15" fill="#b8fcf5" stroke="#b8fcf5" stroke-width="2"/>
-        <path id="edge" d="M106 308q132 -32 214 60q82 -92 214 -60"/>
-        <g id="leaf" stroke="#b7d9ff" stroke-width="1.5">
-          <path d="M91 334Q196 318 320 399V338Q229 240 91 260Z" fill="url(#cover)"/>
-          <path d="M104 317Q208 293 320 385V343Q237 231 104 246Z" fill="url(#spread)"/>
-          <path d="M112 303Q208 266 320 373Q257 248 118 238Z" fill="url(#paper)"/>
-          <path d="M133 282Q235 271 320 373Q281 249 145 204Z" fill="url(#spread)"/>
-          <path d="M151 264Q267 284 320 373Q282 258 183 171Z" fill="url(#paper)"/>
-          <path d="M178 246Q266 274 320 373Q295 266 232 156Z" fill="url(#spread)"/>
-          <path d="M204 232Q298 296 320 373Q313 287 280 135Z" fill="url(#paper)"/>
-          <path d="M226 216Q313 306 320 373Q323 211 286 91Z" fill="url(#spread)"/>
-        </g>
-      </defs>
-      <g fill="none" stroke="#7095ff" opacity=".45">
-        <circle cx="320" cy="277" r="222" stroke-dasharray="4 7"/>
-        <circle cx="320" cy="277" r="181"/>
-        <ellipse cx="320" cy="298" rx="290" ry="124" transform="rotate(-23 320 298)"/>
-      </g>
-      <circle cx="451" cy="160" r="73" fill="url(#moon)"/>
-      <g transform="translate(0 36)">
-        <g fill="none" stroke="#7194ff">
-          <use href="#edge" y="92" opacity=".16"/><use href="#edge" y="72" opacity=".4"/><use href="#edge" y="54" opacity=".7"/>
-          <use href="#edge" y="37" stroke-width="3" stroke="#53f0d8"/>
-        </g>
-        <use href="#leaf" transform="translate(640 0) scale(-1 1)"/>
-        <use href="#leaf"/>
-        <path d="M374 222Q411 180 440 128l23 39q-48 53 -89 55" fill="#63f8d8"/>
-      </g>
-      <use href="#ray" x="151" y="140"/><use href="#ray" x="521" y="402"/><use href="#ray" x="349" y="67"/>
-      <g fill="#7df6dd"><circle cx="80" cy="424" r="6"/><circle cx="527" cy="197" r="4"/><circle cx="394" cy="485" r="4"/></g>
-    </svg>
-  </div>
-  <section class="access" aria-labelledby="heading">
-    <div class="inner">
-      <div class="identity"><span class="app-mark"><img src="/admin/logo.png" alt=""></span><span class="wordmark">周末读书</span><span class="divider" aria-hidden="true"></span><span>运营后台</span></div>
-      <h1 id="heading">管理员登录</h1>
-      <p class="intro">使用负责人或操作员账号进入工作台。</p>
-      <p id="notice" class="status" role="status"></p>
+<!-- software / centred / weekend brand / Host Grotesk / sand / soft / solid / cursor-spotlight. Single-screen access. -->
+<main id="top">
+  <section class="hero hero--centred entrance" data-enter aria-labelledby="heading">
+    <div class="wrap" data-moment="cursor-spotlight" data-moment-opts='{"radius":390,"rest":[0.34,0.25],"grid":false}'>
+      <div class="hero-text">
+        <a class="skip-link" href="#account">跳到登录表单</a>
+        <div class="identity"><img alt="" src="/admin/logo.png" width="45" height="45"><span>周末读书</span></div>
+        <div class="app-frame">
+          <div class="hero__c">
+            <h1 id="heading" data-enter-whole>运营工作台</h1>
+            <p class="hero__lead">使用管理员账号登录，会话有效期为 8 小时。</p>
+          </div>
+          <p id="notice" class="status" role="status"></p>
       <form id="login" action="/admin/login" method="post">
         <div class="field">
           <label for="account">管理员账号</label>
@@ -109,11 +49,14 @@ button:focus-visible{outline:3px solid #365beb;outline-offset:3px}
           <label for="password">密码</label>
           <div class="entry"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></svg><input id="password" name="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required><button type="button" id="reveal" class="reveal" aria-controls="password" aria-label="显示密码">显示</button></div>
         </div>
-        <div class="field"><label for="otp">动态验证码<small>已绑定时填写</small></label><div class="entry"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5l9-3 9 3v6q0 6-9 11Q3 17 3 11ZM8 12l3 3 5-6"/></svg><input id="otp" autocomplete="one-time-code" maxlength="16" placeholder="6 位动态码或备用恢复码"></div></div>
+        <div class="field"><label for="otp">动态验证码<small>已绑定时填写</small></label><div class="entry"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5l9-3 9 3v6q0 6-9 11Q3 17 3 11ZM8 12l3 3 5-6"/></svg><input id="otp" name="otp" type="text" autocapitalize="none" spellcheck="false" autocomplete="one-time-code" maxlength="16" placeholder="6 位动态码或备用恢复码"></div></div>
         <p id="error" class="status error" role="alert"></p>
-        <button type="submit" id="submit" class="action">登录后台</button>
+        <button type="submit" id="submit" class="btn btn--primary action">登录工作台</button>
         <noscript><p>请在浏览器中启用 JavaScript，再登录后台。</p></noscript>
       </form>
+        </div>
+        <a class="home-link" href="https://aisunna.cn/">返回官网 <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      </div>
     </div>
   </section>
 </main>
@@ -191,7 +134,7 @@ form.addEventListener('submit', async event => {
     clearTimeout(timeout);
     if (!navigating) {
       submit.disabled = false;
-      submit.textContent = '登录后台';
+      submit.textContent = '登录工作台';
     }
   }
 });

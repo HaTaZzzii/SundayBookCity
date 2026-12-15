@@ -18,7 +18,7 @@ function topbar(title, back, right = '') {
 }
 
 function tabs(active) {
-    const items = [['home','library','书架'], ['discover','compass','选读'], ['studio','notebook-pen','写作'], ['friends','message-square','好友'], ['me','user-round','我的']];
+    const items = [['home','library-big','书架'], ['discover','compass','选读'], ['studio','square-pen','写作'], ['friends','messages-square','好友'], ['me','user-round','我的']];
     return '<nav class="tabbar" aria-label="底部导航">' + items.map(([id, icon, title]) =>
         '<button ' + (id===active?'aria-current="page" ':'') + 'class="' + (id === active ? 'active' : '') + '" onclick="go(\'' + id +
         '\')">' + ic(icon,23) + title + (id==='friends' ? '<small class="soTabCount" hidden></small>' : '') + '</button>').join('') + '</nav>';
@@ -34,7 +34,7 @@ function wkBindSurface(screen) {
     }
     wkSurfaceObserver?.disconnect();
     wkSurfaceObserver = null;
-    const root = screen.querySelector('.rdReading,.rdPanel,.wrShelfReader,.wrDraftPreview');
+    const root = screen.querySelector('.rdReading,.rdPanel,.wrShelfReader,.wrDraftPreview,.wrDesk');
     const rgb = color => color.match(/\d+/g).slice(0,3).reduce((n,c) => 256*n + Number(c), 0);
     if (!root) {
         document.documentElement.style.backgroundColor = document.body.style.backgroundColor = screen.style.backgroundColor = '';
@@ -58,7 +58,7 @@ function wkBindSurface(screen) {
     update();
     // Toolbars and the player can open or close in place without a route change.
     wkSurfaceObserver = new MutationObserver(update);
-    wkSurfaceObserver.observe(root, {attributes:true, attributeFilter:['class']});
+    wkSurfaceObserver.observe(root, {attributes:true, attributeFilter:['class','style']});
 }
 
 const publicPages = new Set(['splash','login','register','recover','recoveryCode']);
@@ -78,12 +78,13 @@ function go(id) {
     screen.scrollTop = 0;
     if (id === 'editor') {
         wrInitEditor();
-        if (previous === 'preview') wrRestorePreviewPlace();
+        if (previous === 'preview' || previous.startsWith('paper')) wrRestorePreviewPlace();
     }
     if(id==='release')acCheckRelease();
     if(id==='inbox')acLoadInbox();
     if(id==='myTickets')wkLoadTickets();
     window.wkWeekendPage?.(id, previous);
+    window.wkPaperAfter?.(id, previous);
     window.wkBackupPageChanged?.(id);
     window.rdAfterRender?.(id);
     window.arAfterRender?.(id);
@@ -96,6 +97,7 @@ function go(id) {
 
 function handleBack() {
     if (window.wkClosePicker?.()) return true;
+    if (current.startsWith('paper') && window.wkPaperBack) { wkPaperBack(); return true; }
     if (window.soBack?.()) return true;
     if (window.wkListenClose?.()) return true;
     if (typeof wrBack === 'function' && wrBack(current)) return true;

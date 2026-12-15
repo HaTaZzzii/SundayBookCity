@@ -5,6 +5,7 @@
 let wkDayRecord=null, wkDayOwner='', wkDayFault=false, wkLogBack='home', wkLogDate='';
 let wkEdition=null, wkFeed=[], wkRequest=0;
 function wkResetWeekend(){
+  window.wkResetPaper?.();
   wkDayRecord=null;wkDayOwner='';wkDayFault=false;wkLogDate='';wkLogBack='home';
   wkEdition=null;wkFeed=[];wkRequest++;
   wkSelectedBook='';wkSelectedList='';wkBookBack='home';wkListBack='home';
@@ -85,10 +86,9 @@ function wkShelfTools(){
   const {goal,days}=wkDays(),sec=days[wkDate()]?.seconds||0;
   return `<div class="wkQuick">
     <button class="wkToday" onclick="wkLog()">${wkGoalRing(sec,goal)}<span>今日阅读<b>${wkDayFault?'记录异常':Math.floor(sec/60)+' / '+goal+' 分'}</b></span></button>
-    <button onclick="rdNotebook('home')">${ic('quotes',21)}摘录</button>
-    <button onclick="wkLists()">${ic('layers',21)}书单</button>
-    ${rdOnline()?`<button class="rdCloudLink" aria-label="云端藏书" onclick="go('cloudShelf')">${ic('cloud',23)}云端</button>`:
-      `<button onclick="go('discover')">${ic('compass',22)}选读</button>`}
+    <button onclick="acOpenMarks('home')">${ic('bookmark',20)}书签</button>
+    <button onclick="wkLists()">${ic('layers',20)}书单</button>
+    <button onclick="rdNotebook('home')">${ic('quotes',20)}摘录</button>
     </div>`;
 }
 function wkMonth(delta){
@@ -141,11 +141,11 @@ const wkShorts=[
     ]}
 ];
 function wkShortBook(id){return wkShorts.find(b=>b.id===id);}
-function wkShortGrid(){
-  return `<div class="wkShorts">${wkShorts.map(b=>`<button data-book="${b.id}" onclick="rdOpen('${b.id}')">${rdCover(b)}<b>${b.title}</b><small>${rdState().positions[b.id]?'已读 '+rdPercent(b)+'%':b.chapters.length+' 章'}</small></button>`).join('')}</div>`;
+function wkShortGrid(items=[wkShorts[1],wkShorts[0],wkShorts[2]]){
+  return `<div class="wkShorts">${items.map(b=>`<button data-book="${b.id}" onclick="rdOpen('${b.id}')">${rdCover(b)}<b>${b.title}</b><small>${rdState().positions[b.id]?'已读 '+rdPercent(b)+'%':b.author}</small></button>`).join('')}</div>`;
 }
 function wkShelfWelcome(){
-  return `<section class="wkWelcome"><div><b>书架上还没有藏书</b><button onclick="rdStartImport()">导入第一本 ${ic('plus',15)}</button></div><p>也可以先读一篇周末短篇</p>${wkShortGrid()}</section>`;
+  return `<section class="wkWelcome"><div><span>试读一篇周末短篇</span><button onclick="rdStartImport()">导入第一本 ${ic('plus',15)}</button></div>${wkShortGrid()}</section>`;
 }
 
 const wkLocalPicks=[
@@ -200,11 +200,7 @@ async function wkFetchEditions(){
     if(active())target.innerHTML=`<button class="wkLink" onclick="wkFetchEditions()">暂时无法获取选读，点此重试 ${ic('refresh-cw',17)}</button>`;
   }
 }
-pages.discover=()=>`<main class="wkBody wkExplore">
-  <header><h1>周末选读</h1>${rdOnline()?rdIco('refresh-cw','刷新选读','wkFetchEditions()'):''}</header>
-  <h2>随身短篇 <small>离线可读</small></h2>${wkShortGrid()}
-  <div id="wkEditions"></div><h2>周末练习</h2>${wkPickRows(wkLocalPicks,false)}
-  <button class="wkLink" onclick="wkLists('discover')">${ic('layers')}我的书单 ${ic('chevron-right',17)}</button></main>${tabs('discover')}`;
+pages.discover=()=>wkDiscover();
 pages.edition=()=>{
   const item=wkEdition;
   if(!item)return pages.discover();

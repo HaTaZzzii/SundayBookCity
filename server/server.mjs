@@ -1,6 +1,7 @@
 import {billingFor} from './billing.mjs';
 import {createEngagement} from './engagement.mjs';
 import {androidRelease,deliverApk} from './app-release.mjs';
+import {serveAdminAsset} from './admin-assets.mjs';
 import {createConsole} from './console.mjs';
 import http from 'node:http';
 import {isIP} from 'node:net';
@@ -180,6 +181,7 @@ export function createService({file,adminPassword,allowLocalAndroid=false,existi
   },60000).unref();
   const server = http.createServer({requestTimeout:300000,headersTimeout:10000},async (req,res) => {
     try {
+      if(req.url.startsWith('/admin/ui/'))return serveAdminAsset(req,res);
       const url = new URL(req.url,'http://localhost');
       const path = url.pathname, method = req.method, origin = req.headers.origin;
       if (path === '/' || path === '/admin' || path.startsWith('/admin/')) {

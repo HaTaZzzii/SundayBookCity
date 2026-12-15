@@ -1,0 +1,14 @@
+:root {
+  --p-bg: #f5f7fb; --p-surface: #ffffff; --p-ink: #14213b; --p-muted: #576984;
+  --p-accent: #2351dc; --p-accent-ink: #f5f7fb; --p-action: #2351dc; --p-action-ink: #f5f7fb;
+  --p-inv-bg: #14213b; --p-inv-surface: #212e47; --p-inv-ink: #f5f7fb; --p-inv-muted: #979fae;
+  --p-inv-accent: #f5f7fb; --p-inv-accent-ink: #14213b; --p-inv-action: #f5f7fb; --p-inv-action-ink: #14213b;
+  --font-display: "Host Grotesk", system-ui, sans-serif;
+  --font-text: "Host Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.04em;
+}
+@font-face{font-family:"Host Grotesk";font-weight:100 900;font-display:swap;src:url('host.woff2') format('woff2')}
+@font-face{font-family:"JetBrains Mono";font-weight:100 800;font-display:swap;src:url('jetbrainsmono.woff2') format('woff2')}

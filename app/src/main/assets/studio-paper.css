@@ -1,0 +1,92 @@
+/* Shared paper and typography across the writing desk and manuscript tools. */
+.wrBody,.wrPanel,.wrDraftPreview,.wrShelfReader {
+  --wr-ink:#14213b; --wr-sub:#58677f; --wr-line:#e6e9ee;
+  --wr-blue:#2851db; --wr-tint:#eef3ff;
+  --wr-serif:var(--paper-serif,var(--serif));
+}
+.wrBody,.wrPanel {background:white;font-family:var(--paper-sans,var(--sans))}
+.wrBody {padding-inline:clamp(16px,5.13vw,28px)}
+.wrStudio {scroll-padding-top:76px;scrollbar-width:none}
+.wrStudio>.wrStudioHead {min-height:76px;padding:12px 0 15px;background:white}
+.wrStudioHead h1 {font:700 27px/1.24 var(--wr-serif);letter-spacing:.02em}
+.wrStudioHead .wrCreateAction {
+  width:auto;min-height:44px;padding:0 12px;gap:4px;
+  border:0;background:none;color:var(--wr-blue);font-size:14px;
+  border-radius:30px;position:relative;isolation:isolate;
+}
+.wrCreateAction::before {content:"";position:absolute;inset:4px 0;z-index:-1;border-radius:inherit;background:#edf2ff}
+.wrTargetCard {
+  display:flex;flex-direction:column;align-items:start;justify-content:center;
+  padding:21px 20px 8px;width:100%;min-height:154px;
+  border:0;border-radius:18px;text-align:left;color:#62351c;
+  background:#fce3b8 url('paper/typewriter.jpg') 74% 38%/cover no-repeat;
+}
+.wrLegend,.wrTargetLink {display:inline-flex;align-items:center;gap:7px;font-size:13px;line-height:1.5;font-weight:550}
+.wrLegend::before {content:"";width:18px;height:2px;background:currentColor}
+.wrTargetTotal {margin:10px 0 9px;font:500 14px/1.3 Epilogue,var(--paper-sans,var(--sans))}
+.wrTargetTotal b {font-size:32px;font-weight:600;letter-spacing:-.03em}
+.wrTargetLong {display:flex;align-items:start;flex-direction:column;margin:6px 0}
+.wrTargetLong b {font-size:22px}
+.wrTargetTrack,.wrTargetTrack i {display:block;border-radius:4px;height:5px;background:#77452e25}
+.wrTargetTrack {width:39%}
+.wrTargetTrack i {background:#9e480e}
+.wrTargetLink {min-height:44px}
+#wr-target [role=alert]:not(:empty) {margin:12px 0;font-size:14px;color:#9e2f3f}
+
+.wrResources {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:20px -9px 19px}
+.wrResources button {
+  border:0;background:none;color:inherit;font-size:13px;line-height:1.5;font-weight:550;
+  display:flex;align-items:center;flex-direction:column;gap:8px;padding:0;
+}
+.wrResources i {display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#edf3ff;color:#315acb}
+.wrResources button:nth-child(2) i {background:#e5f5ee;color:#206b57}
+.wrResources button:nth-child(3) i {background:#fff2db;color:#a86310}
+.wrResources button:nth-child(4) i {background:#ffebe4;color:#b8522c}
+.wrResources svg {fill:currentColor;fill-opacity:.08}
+.wrStudio .wrSection {min-height:44px;margin:16px 0 -5px;gap:2px}
+.wrStudio .wrSection h2 {margin-right:auto;font-size:19px}
+.wrStudio .wrWorksHead [aria-expanded=true] {color:var(--wr-blue)}
+.wrWorksHead .wrText {font-size:13px}
+.wrStudio .wrFilters[hidden] {display:none}
+.wrStudio .wrFilters {margin-top:12px}
+.wrOpenRow b,.wrOpenRow small span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrOpenRow b {font:600 15px/1.5 var(--paper-sans,var(--sans))}
+.wrOpenRow small {display:flex;gap:5px;font-size:13px;white-space:nowrap}
+.wrBookRow .wrIcon {justify-content:flex-end}
+.wrBookRow .wrIcon svg {width:16px}
+.wrBookRow .wrIcon[aria-label="移至回收站"] svg {width:19px}
+.wrPad,.wrBookRow .wrCoverSmall {
+  width:50px;height:62px;flex:none;display:grid;place-items:center;
+  border-radius:3px 9px 9px 3px;box-shadow:none;
+}
+.wrPad {color:#58677f;background:#deebff;border-left:4px solid #1831623b}
+.wrPad.sand {background:#f5e5c9}
+.wrPad.clay {background:#dfede5}
+.wrBookRow .wrCoverImage {min-height:0}
+.wrStudio .wrShortcuts {background:#f7f9fc;margin:18px 0}
+.wrBookHead,.wrNewCover,.wrFileCard {background:#f6f8fc}
+.wrChActions {background:white}
+.wrDirectory .wrGoalSummary {background:white}
+.wrDirectory .wrChapterList {padding-bottom:10px}
+.wrChapterRow .wrIndex {color:#64768f;font-size:14px}
+.wrTitleBtn b {font:650 17px/1.5 var(--wr-serif)}
+.wrTitleBtn em {font-size:12px;white-space:nowrap}
+.wrDraftPreview,.wrDraftPreview .topbar,.wrDraftPreview .rdReadFoot {
+  --wr-line:#e8e4dc;--wr-ink:#282c28;--page-face:#fcfaf5;background:var(--page-face);
+}
+.wrDraftPreview .rdPageStage {background:#fcfaf5}
+.wrDraftPreview .wrPreviewWrap {color:var(--wr-ink)}
+.wrDraftPreview .wrPreviewWrap h1 {font-size:28px}
+.wrDraftPreview .wrProse {font-size:18px}
+.wrDraftPreview .wrPreviewLabel i {background:#96ade5}
+.wrDraftPreview .wrTocSheet {--wr-ink:#14213b;--wr-line:#e6e9ee;color:var(--wr-ink)}
+@media(max-width:359px) {
+  .wrTargetCard {padding-inline:16px}
+  .wrTargetTotal:not(.wrTargetLong) b {font-size:27px}
+  .wrResources button {font-size:12px}
+  .wrStudio .wrSection h2 {font-size:18px}
+}
+@media(max-height:480px) {
+  .wrStudio>.wrStudioHead {min-height:54px;padding:5px 0}
+  .wrStudioHead h1 {font-size:23px}
+}
