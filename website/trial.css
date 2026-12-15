@@ -1,3 +1,5 @@
+.trial-sampler{display:flex;gap:12px;margin-block:24px}
+.trial-sampler img{max-width:calc((100% - 24px) / 3);height:auto}
 .sample-heading,.sample-bar,.sample-tools,.sample-actions,.sample-end{display:flex;align-items:center}
 .sample-heading{justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:30px}
 .sample-heading p{color:var(--quiet);font-size:14px}

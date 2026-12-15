@@ -18,7 +18,7 @@
 }
 body{line-break:strict}
 button{cursor:pointer}
-.nav__logo img{width:32px;height:32px}
+.nav__logo::before{content:"";flex:none;width:32px;height:32px;background:url(assets/brand.png) center / contain no-repeat}
 .nav__link.qr{border:0;background:none;cursor:pointer}
 .menu-card img{width:100%;height:auto;border-radius:var(--r-md)}
 .hero h1,h2,.close__word{font-family:var(--serif);line-height:1.17;letter-spacing:0}
@@ -90,7 +90,7 @@ button{cursor:pointer}
   .shelf-hero{aspect-ratio:2.7;padding:4cqw}
 }
 @media(max-width:639px){
-  .nav__logo img{width:27px;height:27px}
+  .nav__logo::before{width:27px;height:27px}
   .hero__proof{font-size:var(--t-label)}
   .hero__text>.btn-row{margin-top:var(--s-4)}
   .hero__text>*+*{margin-top:var(--s-4)}
@@ -112,7 +112,7 @@ button{cursor:pointer}
 @media(max-width:370px){
   .nav__logo{font-size:17px}
   .nav__bar{gap:8px}
-  .nav__logo img{width:24px;height:24px}
+  .nav__logo::before{width:24px;height:24px}
   .hero .hero__lead{font-size:16px}
   .shelf-bar span{padding:.55em .7em}
   .footer .close__word{letter-spacing:.2em}

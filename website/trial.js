@@ -55,6 +55,8 @@
       <span class="sample-percent"></span>
     </div>`;
   document.body.appendChild(reader);
+  // Preserve the server-rendered covers when enhancing the reading shelf.
+  const jackets = new Map(Array.from(trial.querySelectorAll('[data-jacket]'), img => [img.dataset.jacket, img]));
   trial.innerHTML=`<div class="sample-heading grid grid--top">
       <h2 class="span-5">三篇在线试读</h2><p class="span-6 start-7"></p>
     </div>
@@ -105,16 +107,13 @@
     const button=document.createElement('button');
     button.type='button';
     button.dataset.book=book.id;
-    const jacket=document.createElement('img');
-    const covers={'sample-mountain':1,'sample-ferry':2,'sample-clock':3};
-    jacket.src='assets/v120/trial'+covers[book.id]+'.webp';
-    jacket.width=120;
-    jacket.height=180;
-    jacket.alt='';
-    jacket.loading='lazy';
-    jacket.className='sample-jacket';
-    jacket.setAttribute('aria-hidden','true');
-    button.append(jacket,textNode('strong',book.title),document.createElement('small'));
+    const jacket=jackets.get(book.id);
+    if (jacket) {
+      jacket.className='sample-jacket';
+      jacket.alt='';
+      button.append(jacket);
+    }
+    button.append(textNode('strong',book.title),document.createElement('small'));
     button.insertAdjacentHTML('beforeend',icon('M9 5l7 7-7 7'));
     button.addEventListener('click',()=>{
       state.book=book.id;

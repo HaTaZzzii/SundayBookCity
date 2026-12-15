@@ -36,7 +36,7 @@
 <header class="nav">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">跳到正文</a>
-    <a class="nav__logo" href="#top"><img src="assets/brand.png" width="32" height="32" alt="">周末读书</a>
+    <a class="nav__logo" href="#top">周末读书</a>
     <nav class="nav__links" aria-label="主要导航">
       <div class="nav__item">
         <a class="nav__link" href="#features">应用功能 <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
@@ -79,7 +79,7 @@
         <div class="ly-piece ly-piece--main shelf-ui" role="img" aria-label="书架示意，正在阅读山窗来信第二章">
           <div class="shelf-bar"><img width="32" height="32" src="assets/brand.png" alt="">我的书架<span>＋ 导入图书</span></div>
           <div class="shelf-hero">
-            <img src="assets/v120/mountain.webp" width="950" height="500" alt="" fetchpriority="high">
+            <img src="assets/v120/mountain.webp" srcset="assets/v120/sm-mountain.webp 608w, assets/v120/mountain.webp 950w" sizes="(max-width: 639px) calc(100vw - 96px), (max-width: 1023px) calc(100vw - 150px), (max-width: 1440px) calc(46vw - 140px), 510px" width="950" height="413" alt="" fetchpriority="high">
             <div>最近阅读　16%</div>
             <strong>山窗来信</strong>
             <div>第二章　窗外的雾</div>
@@ -87,7 +87,7 @@
           </div>
           <div class="shelf-links"><span>今日阅读　6 / 20 分</span><span>书签</span><span>书单</span><span>摘录</span></div>
           <div class="shelf-label">藏书 <span>6</span><small>上架顺序　　 管理</small></div>
-          <div class="shelf-books"><img src="assets/v120/cover1.webp" width="260" height="390" alt=""><img src="assets/v120/cover2.webp" width="260" height="390" alt=""><img src="assets/v120/cover3.webp" width="260" height="390" alt=""></div>
+          <div class="shelf-books"><picture><source media="(min-width: 1024px)" srcset="assets/v120/cover1.webp"><img src="assets/v120/trial1.webp" loading="lazy" width="260" height="390" alt=""></picture><picture><source media="(min-width: 1024px)" srcset="assets/v120/cover2.webp"><img src="assets/v120/trial2.webp" loading="lazy" width="260" height="390" alt=""></picture><picture><source media="(min-width: 1024px)" srcset="assets/v120/cover3.webp"><img src="assets/v120/trial3.webp" loading="lazy" width="260" height="390" alt=""></picture></div>
         </div>
         <div class="ly-piece ly-piece--note shelf-note" data-ly-steps="700">
           <div>我的摘录<span data-step data-step-at="3">山窗来信</span></div>
@@ -96,7 +96,15 @@
       </div>
     </div></div>
   </section>
-  <section id="trial" class="trial" aria-label="在线试读"><div class="wrap"><noscript><h2>短篇试读</h2>请开启 JavaScript 使用网页阅读器，或下载 Android 版阅读。</noscript></div></section>
+  <section id="trial" class="trial" aria-label="在线试读"><div class="wrap">
+    <h2>短篇试读</h2>
+    <div class="trial-sampler">
+      <img data-jacket="sample-ferry" loading="lazy" src="assets/v120/trial2.webp" width="120" height="180" alt="末班渡船">
+      <img data-jacket="sample-mountain" loading="lazy" src="assets/v120/trial1.webp" width="120" height="180" alt="山窗来信">
+      <img data-jacket="sample-clock" loading="lazy" src="assets/v120/trial3.webp" width="120" height="180" alt="钟表铺的雨">
+    </div>
+    <noscript>请开启 JavaScript 使用网页阅读器，或下载 Android 版阅读。</noscript>
+  </div></section>
   <section id="features" aria-labelledby="features-h">
     <div class="wrap"><div class="grid grid--top fill">
       <div class="tour-text span-5">
@@ -117,12 +125,12 @@
         <div class="tour-topic" id="profile" role="tabpanel" aria-labelledby="tab-profile" hidden><h3>读书记录和作品分开备份</h3><p>设定阅读目标，查看每天读了多久。换手机前，在「我的」分别导出阅读资料和作品。</p><p>登录联网账号后可添加好友，交流读后感，分享自己的作品或有权分享的书。</p></div>
       </div>
       <div class="tour-visual span-6 start-7">
-        <div class="phone-pair" id="shot-discover"><a href="assets/v120/screen-7.webp" class="shot m-zoom" aria-label="放大周末选读和文学索引"><img src="assets/v120/screen-7.webp" width="648" height="1440" loading="lazy" alt="周末选读和文学索引"></a><a href="assets/v120/screen-8.webp" class="shot m-zoom" aria-label="放大去海边读书主题书单"><img src="assets/v120/screen-8.webp" width="648" height="1440" loading="lazy" alt="去海边读书主题书单"></a></div>
-        <div class="phone-pair" id="shot-shelf" hidden><a href="assets/v120/screen-2.webp" class="shot m-zoom" aria-label="放大书架与续读进度"><img src="assets/v120/screen-2.webp" width="648" height="1440" loading="lazy" alt="书架与续读进度"></a><a href="assets/v120/screen-6.webp" class="shot m-zoom" aria-label="放大书签定位原文"><img src="assets/v120/screen-6.webp" width="648" height="1440" loading="lazy" alt="书签定位原文"></a></div>
-        <div class="phone-pair" id="shot-listen" hidden><a href="assets/v120/screen-4.webp" class="shot m-zoom" aria-label="放大听书与书签工具"><img src="assets/v120/screen-4.webp" width="648" height="1440" loading="lazy" alt="听书与书签工具"></a><a href="assets/v120/screen-5.webp" class="shot m-zoom" aria-label="放大字号行距和翻页设置"><img src="assets/v120/screen-5.webp" width="648" height="1440" loading="lazy" alt="字号行距和翻页设置"></a></div>
-        <div class="phone-pair" id="shot-check" hidden><a href="assets/v120/screen-10.webp" class="shot m-zoom" aria-label="放大写作目标和创作台"><img src="assets/v120/screen-10.webp" width="648" height="1440" loading="lazy" alt="写作目标和创作台"></a><a href="assets/v120/screen-11.webp" class="shot m-zoom" aria-label="放大带行号的章节编辑器"><img src="assets/v120/screen-11.webp" width="648" height="1440" loading="lazy" alt="带行号的章节编辑器"></a></div>
-        <div class="phone-pair" id="shot-submission" hidden><a href="assets/v120/screen-12.webp" class="shot m-zoom" aria-label="放大周末先生查询征稿要求"><img src="assets/v120/screen-12.webp" width="648" height="1440" loading="lazy" alt="周末先生查询征稿要求"></a><a href="assets/v120/screen-13.webp" class="shot m-zoom" aria-label="放大投稿前的四项自查"><img src="assets/v120/screen-13.webp" width="648" height="1440" loading="lazy" alt="投稿前的四项自查"></a></div>
-        <div class="phone-pair" id="shot-profile" hidden><a href="assets/v120/screen-15.webp" class="shot m-zoom" aria-label="放大个人书房与偏好设置"><img src="assets/v120/screen-15.webp" width="648" height="1440" loading="lazy" alt="个人书房与偏好设置"></a><a href="assets/v120/screen-14.webp" class="shot m-zoom" aria-label="放大好友与共读书单"><img src="assets/v120/screen-14.webp" width="648" height="1440" loading="lazy" alt="好友与共读书单"></a></div>
+        <div class="phone-pair" id="shot-discover"><a href="assets/v120/screen-7.webp" class="shot m-zoom" aria-label="放大周末选读和文学索引"><img src="assets/v120/screen-7.webp" srcset="assets/v120/sm-screen-7.webp 342w, assets/v120/screen-7.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="周末选读和文学索引"></a><a href="assets/v120/screen-8.webp" class="shot m-zoom" aria-label="放大去海边读书主题书单"><img src="assets/v120/screen-8.webp" srcset="assets/v120/sm-screen-8.webp 342w, assets/v120/screen-8.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="去海边读书主题书单"></a></div>
+        <div class="phone-pair" id="shot-shelf" hidden><a href="assets/v120/screen-2.webp" class="shot m-zoom" aria-label="放大书架与续读进度"><img src="assets/v120/screen-2.webp" srcset="assets/v120/sm-screen-2.webp 342w, assets/v120/screen-2.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="书架与续读进度"></a><a href="assets/v120/screen-6.webp" class="shot m-zoom" aria-label="放大书签定位原文"><img src="assets/v120/screen-6.webp" srcset="assets/v120/sm-screen-6.webp 342w, assets/v120/screen-6.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="书签定位原文"></a></div>
+        <div class="phone-pair" id="shot-listen" hidden><a href="assets/v120/screen-4.webp" class="shot m-zoom" aria-label="放大听书与书签工具"><img src="assets/v120/screen-4.webp" srcset="assets/v120/sm-screen-4.webp 342w, assets/v120/screen-4.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="听书与书签工具"></a><a href="assets/v120/screen-5.webp" class="shot m-zoom" aria-label="放大字号行距和翻页设置"><img src="assets/v120/screen-5.webp" srcset="assets/v120/sm-screen-5.webp 342w, assets/v120/screen-5.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="字号行距和翻页设置"></a></div>
+        <div class="phone-pair" id="shot-check" hidden><a href="assets/v120/screen-10.webp" class="shot m-zoom" aria-label="放大写作目标和创作台"><img src="assets/v120/screen-10.webp" srcset="assets/v120/sm-screen-10.webp 342w, assets/v120/screen-10.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="写作目标和创作台"></a><a href="assets/v120/screen-11.webp" class="shot m-zoom" aria-label="放大带行号的章节编辑器"><img src="assets/v120/screen-11.webp" srcset="assets/v120/sm-screen-11.webp 342w, assets/v120/screen-11.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="带行号的章节编辑器"></a></div>
+        <div class="phone-pair" id="shot-submission" hidden><a href="assets/v120/screen-12.webp" class="shot m-zoom" aria-label="放大周末先生查询征稿要求"><img src="assets/v120/screen-12.webp" srcset="assets/v120/sm-screen-12.webp 342w, assets/v120/screen-12.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="周末先生查询征稿要求"></a><a href="assets/v120/screen-13.webp" class="shot m-zoom" aria-label="放大投稿前的四项自查"><img src="assets/v120/screen-13.webp" srcset="assets/v120/sm-screen-13.webp 342w, assets/v120/screen-13.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="投稿前的四项自查"></a></div>
+        <div class="phone-pair" id="shot-profile" hidden><a href="assets/v120/screen-15.webp" class="shot m-zoom" aria-label="放大个人书房与偏好设置"><img src="assets/v120/screen-15.webp" srcset="assets/v120/sm-screen-15.webp 342w, assets/v120/screen-15.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="个人书房与偏好设置"></a><a href="assets/v120/screen-14.webp" class="shot m-zoom" aria-label="放大好友与共读书单"><img src="assets/v120/screen-14.webp" srcset="assets/v120/sm-screen-14.webp 342w, assets/v120/screen-14.webp 648w" sizes="(max-width: 639px) calc(50vw - 30px), (max-width: 1023px) calc(50vw - 68px), (max-width: 1440px) calc(25vw - 56px), 304px" width="648" height="1440" loading="lazy" alt="好友与共读书单"></a></div>
       </div>
     </div></div>
   </section>
@@ -140,8 +148,8 @@
         </div>
       </div>
       <div class="ops-stage fill">
-        <a class="dashboard m-zoom" id="console-shot" href="assets/console-1.2.0.webp" aria-label="放大运营概览和每日趋势"><img src="assets/console-1.2.0.webp" width="1440" height="900" loading="lazy" alt="运营概览和每日趋势，使用演示数据"></a>
-        <a class="dashboard m-zoom" id="editions-shot" href="assets/editions-1.2.0.webp" aria-label="放大周末选读的内容排期" hidden><img src="assets/editions-1.2.0.webp" width="1440" height="900" loading="lazy" alt="周末选读的内容排期，使用演示数据"></a>
+        <a class="dashboard m-zoom" id="console-shot" href="assets/console-1.2.0.webp" aria-label="放大运营概览和每日趋势"><img src="assets/console-1.2.0.webp" srcset="assets/v120/sm-console.webp 720w, assets/console-1.2.0.webp 1440w" sizes="(max-width: 639px) max(100vw, 80vh), (max-width: 1023px) calc(100vw - 128px), 840px" width="1440" height="900" loading="lazy" alt="运营概览和每日趋势，使用演示数据"></a>
+        <a class="dashboard m-zoom" id="editions-shot" href="assets/editions-1.2.0.webp" aria-label="放大周末选读的内容排期" hidden><img src="assets/editions-1.2.0.webp" srcset="assets/v120/sm-editions.webp 720w, assets/editions-1.2.0.webp 1440w" sizes="(max-width: 639px) max(100vw, 80vh), (max-width: 1023px) calc(100vw - 128px), 840px" width="1440" height="900" loading="lazy" alt="周末选读的内容排期，使用演示数据"></a>
       </div>
     </div>
   </section>
@@ -170,7 +178,7 @@
     </div>
     <div class="closing__links">
       <div class="grid">
-        <div class="span-4"><a class="nav__logo" href="#top"><img src="assets/brand.png" width="32" height="32" alt="" loading="lazy">回到顶部</a></div>
+        <div class="span-4"><a class="nav__logo" href="#top">回到顶部</a></div>
         <div class="footer__col span-2"><h3>阅读</h3><a href="#trial">在线试读</a><a href="#discover">周末选读</a></div>
         <div class="footer__col span-2"><h3>写作</h3><a href="#check">创作台</a><a href="#submission">周末先生</a></div>
         <div class="footer__col span-2"><h3>服务</h3><a href="#operations">运营后台</a><a href="#faq">使用指南</a></div>
